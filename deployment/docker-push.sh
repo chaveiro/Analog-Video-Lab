@@ -1,0 +1,54 @@
+#!/usr/bin/env sh
+# Build the Analog Video Lab image for several platforms and push it to the GitHub Container Registry.
+#
+#   GITHUB_TOKEN=<token with write:packages> ./docker-push.sh          # pushes :latest
+#   TAG=1.0 ./docker-push.sh                                           # pushes :1.0 and :latest
+#
+# Afterwards, on any computer:
+#   docker run -d --name analog-video-lab -p 8080:8080 --restart unless-stopped ghcr.io/chaveiro/analog-video-lab:latest
+set -eu
+
+REGISTRY="${REGISTRY:-ghcr.io/chaveiro}"
+NAME="${NAME:-analog-video-lab}"
+TAG="${TAG:-latest}"
+# Also move :latest when pushing a version tag (set ALSO_LATEST=0 to skip).
+ALSO_LATEST="${ALSO_LATEST:-1}"
+PLATFORMS="${PLATFORMS:-linux/amd64,linux/arm64}"
+GHCR_USER="${GHCR_USER:-chaveiro}"
+# Links the package to its repository on GitHub.
+SOURCE_URL="${SOURCE_URL:-https://github.com/chaveiro/TVCABO-Encoder-Decoder}"
+BUILDER="${BUILDER:-analog-video-lab-builder}"
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+REPOSITORY_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
+WEB_DIR="$REPOSITORY_ROOT/web"
+IMAGE="$REGISTRY/$NAME"
+
+if [ -n "${GITHUB_TOKEN:-}" ]; then
+  printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GHCR_USER" --password-stdin
+else
+  echo "GITHUB_TOKEN not set: using the existing docker login for ghcr.io"
+fi
+
+# Multi-platform builds need a buildx builder with the docker-container driver.
+if ! docker buildx inspect "$BUILDER" >/dev/null 2>&1; then
+  docker buildx create --name "$BUILDER" --driver docker-container >/dev/null
+fi
+
+set -- --tag "$IMAGE:$TAG"
+if [ "$TAG" != "latest" ] && [ "$ALSO_LATEST" = "1" ]; then
+  set -- "$@" --tag "$IMAGE:latest"
+fi
+
+printf 'Building %s (%s) from %s and pushing to %s\n' "$IMAGE:$TAG" "$PLATFORMS" "$WEB_DIR" "$REGISTRY"
+docker buildx build \
+  --builder "$BUILDER" \
+  --platform "$PLATFORMS" \
+  --label "org.opencontainers.image.source=$SOURCE_URL" \
+  --label "org.opencontainers.image.title=Analog Video Lab + Encoder/Decoder" \
+  "$@" \
+  --file "$WEB_DIR/Dockerfile" \
+  --push \
+  "$WEB_DIR"
+
+printf '\nPushed. Run it anywhere with:\n  docker run -d --name %s -p 8080:8080 --restart unless-stopped %s:%s\n' "$NAME" "$IMAGE" "$TAG"

@@ -1,20 +1,20 @@
 # Analog Video Lab + Encoder/Decoder
 
-A browser laboratory for analog PAL video, built around the preserved firmware of the **V41** TV Cabo box
+A browser laboratory for analog PAL video, built around the preserved firmware of the **V41** box
 scrambler / descrambler and a new compatible encoder.
 
 ![Analog Video Lab: original, encoded and decoded PAL pictures, firmware emulator and full-frame scope](docs/img/analog-video-lab.png)
 
 ## Analog Video Lab
 
-The lab (`web/`) runs the **real encoder and decoder firmware** (Intel HEX) on two emulated AT90S1200 cores
-in real time and shows what each one does to a PAL signal:
+The lab is a web application (`web/`) that runs the **real encoder and decoder firmware** (Intel HEX) on two emulated AT90S1200 cores
+in real time and shows what each one does to a video  signal:
 
 - **Original / Encoded / Decoded** pictures. The encoded and decoded pictures are rebuilt only from the
   firmware's 4051 mux switching (`PORTD`), never from the source picture. Each panel can show the TV picture or
   the raw signal (all 625 lines), in colour or B&W, and can be expanded.
-- **Sources:** test cards, still images, local video files (converted in the browser with FFmpeg WASM),
-  http(s) video links, live HLS (`.m3u8`) streams and M3U playlists. Presets come from
+- **Sources:** video links, live HLS (`.m3u8`) streams, M3U playlists, test cards still images, local video files (converted in the browser with FFmpeg WASM),
+  http(s). Presets come from
   `web/public/config/sources.json`; the first entry is the default picture.
 - **Test cards:** 4:3 and 16:9 recreations of classic patterns (EBU bars, Philips PM5544 / PM5644 widescreen,
   FuBK, grey scale + multiburst + PLUGE, crosshatch), with gratings at their real frequencies. Regenerate them
@@ -36,9 +36,22 @@ npm install
 npm run dev          # http://localhost:5173
 ```
 
-Docker deployment: see [deployment/docker/README.md](deployment/docker/README.md).
+Or run it with Docker, on any computer, from the published image (no build needed):
 
-## About the project
+```
+docker run -d --name analog-video-lab -p 8080:8080 --restart unless-stopped ghcr.io/chaveiro/analog-video-lab:latest
+```
+
+Then open `http://localhost:8080`. To build the image locally instead, from the repository root:
+
+```
+docker compose -f deployment/docker/docker-compose.yml up -d --build      # http://localhost:8080
+```
+
+Stop it with `docker compose -f deployment/docker/docker-compose.yml down`. More options (port, image name,
+plain `docker run` scripts, publishing the image): see [deployment/docker/README.md](deployment/docker/README.md).
+
+## About the decoder project
 
 The **V41** was a small video processor built around an Atmel AT90S1200
 microcontroller, a 4051 analog multiplexer, 4066 analog switches and a 10 MHz crystal pulled to lock onto the incoming line synchronisation.
@@ -71,8 +84,6 @@ It contains:
 It is aimed at retro-video enthusiasts, people studying analog TV and embedded
 firmware, and anyone who wants a private, self-contained scrambler / descrambler
 pair for their own signals. 
-
-> **Status:** validated only in an emulator, not on real hardware.
 
 
 ### Purpose of this repository
@@ -145,12 +156,12 @@ Full details: **[USAGE.md](USAGE.md)**.
 
 ## Status – read this
 
-* Everything was validated **only in an emulator** (AVR core + a simple analog
+* Everything was validated **on the emulator** (AVR core + a analog
   model of the board). The Analog Video Lab uses the same kind of software model:
   its waveforms and pictures are emulated, not measured on hardware.
 * The sources use an AVRASM-style dialect (`.def .equ exp2() low() high() .eseg .db .include`).
   They were assembled/run with the bundled Python mini-assembler, **not yet with
-  Atmel AVRASM2**. Expect to fix small syntax details.
+  Atmel AVRASM2**.
 * The encoder fills the AT90S1200 flash completely (512/512 words) and uses all
   3 hardware stack levels; the decoder ISR has ~34 cycles of margin left in the
   data-line routine with the key mixer (`KEYLEN = 4`).
