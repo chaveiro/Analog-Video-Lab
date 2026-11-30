@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type HTMLAttributes } from 'react'
-import type { AvrRun } from '../avrRuntime'
-import type { RenderMessage } from '../renderWorker'
+import type { AvrRun } from '../avr-emulator/avrRuntime'
+import type { RenderLockMessage, RenderMessage } from '../video-driver/renderWorker'
 import { isImageUrl } from '../videoSource'
-import { videoDriver } from '../videoStandard'
+import { videoDriver } from '../video-driver/videoStandard'
 
 export type PanelView = { displayMode: 'raw' | 'tv'; colorMode: 'bw' | 'color' }
 
@@ -36,15 +36,25 @@ function PanelViewToggles({ title, view, onChange }: { title: string; view: Pane
   </div>
 }
 
+/** Without vertical lock, a TV shows NO SIGNAL after this long (a countdown runs until then). */
+const NO_SIGNAL_DELAY_MS = 10000
+
 /**
  * Encoded/decoded output, drawn by its own render worker on an OffscreenCanvas: the UI thread never
  * blocks on the per-pixel signal model, and the two panels render in parallel. The mux timelines go
  * from the firmware worker to the render worker over a MessageChannel, bypassing the UI thread.
+ * In TV view the render worker reports the receiver's vertical lock: while it is lost the picture rolls
+ * under a countdown, then NO SIGNAL covers it (the canvas keeps rendering, so a lock shows at once).
  */
 function FirmwareOutputCanvas({ kind, pixels, displayMode, colorMode, onConnect }: { kind: 'encoded' | 'decoded'; pixels: Uint8ClampedArray | null; displayMode: 'raw' | 'tv'; colorMode: 'bw' | 'color'; onConnect: ConnectRenderer }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const workerRef = useRef<Worker | null>(null)
   const post = (message: RenderMessage, transfer: Transferable[] = []) => workerRef.current?.postMessage(message, transfer)
+  /** When vertical lock was lost (performance.now), or null while locked / in raw view. */
+  const [lostSince, setLostSince] = useState<number | null>(null)
+  const [now, setNow] = useState(0)
+  /** `lostSince` of the loss the user chose to ignore ("show anyway"); a new loss shows the overlay again. */
+  const [ignoredLoss, setIgnoredLoss] = useState<number | null>(null)
 
   // The canvas is created here, not in JSX: control of a canvas can be transferred only once.
   useEffect(() => {
@@ -56,7 +66,13 @@ function FirmwareOutputCanvas({ kind, pixels, displayMode, colorMode, onConnect 
     canvas.height = videoDriver.rasterHeight
     canvas.setAttribute('aria-label', `${kind} ${videoDriver.name} firmware output`)
     host.appendChild(canvas)
-    const worker = new Worker(new URL('../renderWorker.ts', import.meta.url), { type: 'module' })
+    const worker = new Worker(new URL('../video-driver/renderWorker.ts', import.meta.url), { type: 'module' })
+    worker.onmessage = ({ data }: MessageEvent<RenderLockMessage>) => {
+      if (data.type !== 'lock') return
+      const time = performance.now()
+      setLostSince((since) => data.vertical === false ? since ?? time : null)
+      setNow(time)
+    }
     const offscreen = canvas.transferControlToOffscreen()
     worker.postMessage({ type: 'canvas', canvas: offscreen } satisfies RenderMessage, [offscreen])
     const channel = new MessageChannel()
@@ -80,7 +96,22 @@ function FirmwareOutputCanvas({ kind, pixels, displayMode, colorMode, onConnect 
     post({ type: 'view', layer: kind, displayMode, colorMode })
   }, [kind, displayMode, colorMode])
 
-  return <div ref={hostRef} className="firmware-output-host" />
+  // Countdown clock while the vertical lock is lost.
+  useEffect(() => {
+    if (lostSince === null) return
+    const timer = setInterval(() => setNow(performance.now()), 250)
+    return () => clearInterval(timer)
+  }, [lostSince])
+
+  const remaining = lostSince === null || lostSince === ignoredLoss ? null : Math.max(0, NO_SIGNAL_DELAY_MS - (now - lostSince))
+
+  return <>
+    <div ref={hostRef} className="firmware-output-host" />
+    {remaining !== null && (remaining > 0
+      ? <div className="vsync-countdown" role="status">Lost Vertical Sync {Math.ceil(remaining / 1000)} s</div>
+      : <div className="no-signal screen-overlay"><b>NO SIGNAL</b><span>TV cannot lock to this signal</span>
+        <button className="show-anyway" onClick={() => setIgnoredLoss(lostSince)} title="Show anyway until lock returns and is lost again">Ignore</button></div>)}
+  </>
 }
 
 /** One video panel: the original source, or the encoded / decoded firmware output. */
@@ -130,7 +161,7 @@ export function VideoPanel({
   const hasOutput = Boolean(validOutput)
 
   return <section className={`video-panel ${variant}${expanded ? ' expanded' : ''}`}>
-    <header {...headerProps}><span>{title}</span><div className="panel-tools">{view && onViewChange && <PanelViewToggles title={title} view={view} onChange={onViewChange} />}<button className="panel-expand" aria-label={expanded ? `Restore ${title}` : `Expand ${title}`} onClick={onToggleExpanded}>{expanded ? '↙' : '↗'}</button></div></header>
+    <header {...headerProps}><span>{title}</span><div className="panel-tools">{view && onViewChange && <PanelViewToggles title={title} view={view} onChange={onViewChange} />}<button className="panel-expand" aria-label={expanded ? `Restore ${title}` : `Expand ${title}`} title={expanded ? `Restore ${title}` : `Expand ${title}`} onClick={onToggleExpanded}>{expanded ? '↙' : '↗'}</button></div></header>
     <div className="screen">
       {isOriginal && stillUrl
         ? <div className="bitmap-source"><img src={stillUrl} alt={sourceLabel} onLoad={(event) => setMediaSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} /></div>

@@ -1,6 +1,10 @@
 {
   "sources": [
     {
+      "label": "Telefunken FuBK style",
+      "url": "media/test-cards/fubk-style.png"
+    },
+    {
       "label": "PAL test card",
       "url": "media/test-cards/pal-test-card.png"
     },
@@ -19,10 +23,6 @@
     {
       "label": "Philips circle pattern 16:9 (letterbox)",
       "url": "media/test-cards/philips-circle-16x9-letterbox.png"
-    },
-    {
-      "label": "Telefunken FuBK style",
-      "url": "media/test-cards/fubk-style.png"
     },
     {
       "label": "Grey scale · multiburst · PLUGE",

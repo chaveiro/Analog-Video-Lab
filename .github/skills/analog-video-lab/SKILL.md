@@ -52,14 +52,15 @@ Never bypass this chain by hard-coding an encoded or decoded image.
 
 | File | Role |
 |---|---|
-| `videoDriver.ts` | Driver contract (`VideoStandardDriver`) and standard-independent helpers: 4051 mux chain, mux timelines, line ranges. |
-| `pal.ts`, `videoStandard.ts` | PAL driver (timing, levels, zones, raster, `drawFrame`) and the selected driver. Replace here for e.g. NTSC. |
-| `avrRuntime.ts`, `ihex.ts` | Two AT90S1200 cores (avr8js), EEPROM, PORTD event capture, snapshots; Intel HEX parsing. |
-| `signalWorker.ts` | Firmware worker: steps both cores in real time, posts snapshots (with ack back-pressure) and feeds the render workers. |
-| `renderWorker.ts` | One per output panel: draws encoded / decoded frames on an OffscreenCanvas. |
+| `video-driver/videoDriver.ts` | Driver contract (`VideoStandardDriver`) and standard-independent helpers: 4051 mux chain, mux timelines, line ranges. |
+| `video-driver/pal.ts`, `video-driver/videoStandard.ts` | PAL driver (timing, levels, zones, raster, `drawFrame`) and the selected driver. Replace here for e.g. NTSC. |
+| `avr-emulator/avrRuntime.ts`, `avr-emulator/ihex.ts` | AT90S1200 boards (avr8js core, EEPROM, PORTD event capture, snapshots; encoder PORTD writes feed the decoder's X1 pin 20 video input); `createFirmwareRuntime` runs both in one thread for headless use. Intel HEX parsing. |
+| `avr-emulator/signalWorker.ts` | Firmware worker: runs the encoder board in real time, drives the decoder worker (at most two steps ahead), pairs both boards' states into snapshots (with ack back-pressure) and feeds the render workers. |
+| `avr-emulator/decoderWorker.ts` | Decoder board in its own worker (started by `signalWorker.ts`), one step behind the encoder, in parallel. |
+| `video-driver/renderWorker.ts` | One per output panel: draws encoded / decoded frames on an OffscreenCanvas. |
 | `videoSource.ts`, `sourceRaster.ts`, `media.ts` | Source handling: hls.js / native playback, `sources.json` + M3U playlists, still images, FFmpeg WASM conversion. |
 | `App.tsx` | Shared state, source sampling, worker wiring, toolbar, ☰ menu, drag-to-reorder sections. |
-| `panels/` | `VideoPanel`, `ScopePanel`, `FirmwareEmulatorPanel` (+ `FirmwareConfig`, `FirmwareStatus` content), `panelChrome`. |
+| `panels/` | `VideoPanel` (output canvas, NO SIGNAL countdown / overlay), `ScopePanel`, `FirmwareEmulatorPanel` (+ `FirmwareConfig`, `FirmwareStatus` content), `CreditsPanel` (credits and the `DancingLogo`, also the top-left logo), `panelChrome`. |
 | `SourcePresetSelect.tsx` | Memoized preset dropdown (about a thousand entries). |
 | `scripts/make-test-cards.mjs` | Generates the test cards (`npm run test-cards`). |
 
@@ -87,7 +88,7 @@ Never bypass this chain by hard-coding an encoded or decoded image.
 - support replace the PAL component with a different implementation if needed like NTSC, but not implement it directly in this skill
 - Map source luminance into active PAL video windows.
 - Preserve separate line and field identity: field 1 uses lines 1-312 and field 2 uses 313-625.
-- X1 pin 20 receives the composite source/CVBS level. The visual original panel shows the source raster, not scope data.
+- X1 pin 20 receives the composite source/CVBS level: X1 is the board's input SCART connector and pin 20 its composite video input (hardware/README.md). Do not confuse it with the 4051 input X1 (`pr`, black). The visual original panel shows the source raster, not scope data.
 
 ### 2. Encoder firmware boundary
 
@@ -121,14 +122,14 @@ Never bypass this chain by hard-coding an encoded or decoded image.
 - Color burst phase is modeled separately from luminance when the implementation adds chroma.
 - Comparator threshold is configurable and emulator-only until calibrated against a real board/scope.
 
-### PAL model values (`pal.ts`)
+### PAL model values (`video-driver/pal.ts`)
 
 - 625 lines, 25 frames / 50 fields per second, 64 µs lines; levels: sync tip 0 V, blanking = black 0.3 V, peak white 1.0 V, burst ±150 mV.
 - Horizontal timing (µs): front porch 1.5, sync 4.7, breezeway 0.6, burst 2.5, back porch 1.6, active video 52.6, right blanking 0.5.
 - Equalizing pulses 2.35 µs, broad pulses 27.3 µs; burst blanking per ITU-R BT.470; VBI lines 6–22; picture lines 23–310 and 336–622 interlaced into 576 rows.
 - Sync slicer at 0.15 V (midway sync tip / blanking). Chroma is visual only (inverting stages invert the picture; an inverted burst flips a per-line hue error); the real 4.43 MHz subcarrier is not modelled.
 
-## AT90S1200 emulation (`avrRuntime.ts`)
+## AT90S1200 emulation (`avr-emulator/avrRuntime.ts`)
 
 - avr8js `CPU` per board, 512-word flash programmed over erased `0xFFFF`.
 - EEPROM 64 bytes via `EEAR` / `EECR` / `EEDR`, 4-cycle read stall; all `0xFF` = standard mode; K0–K3 = shared key.
@@ -137,7 +138,8 @@ Never bypass this chain by hard-coding an encoded or decoded image.
 - 3-level hardware stack (4th push drops the oldest, counted); watchdog with 15 ms base timeout resets the core (counted).
 - `ACSR.ACO` = composite above the slice level at the board's own time; `PORTD` / `PORTB` writes recorded with time.
 - Each board has its own clock: crystal error ± 40 ppm VCXO pull selected by PB3, and a start phase offset (from `sim/harness.py`), so the decoder must lock to the incoming sync. Both share one source time axis; the decoder input replays encoder `PORTD` writes up to its time (+1 cycle mux settling).
-- Port-write history: two frames per core; snapshots carry the last frame as typed-array mux timelines.
+- Port-write history: four frames per core (the encoder may run up to two steps ahead of the decoder worker); snapshots pair the decoder's last frame with the encoder's frame ending at the same step, as typed-array mux timelines.
+- Boards (`createBoard`) run in two workers: the encoder in `signalWorker.ts`, the decoder in the nested `decoderWorker.ts`, fed each step with the encoder's `PORTD` writes. `createFirmwareRuntime` runs both in one thread (headless checks). A paused board's snapshot is its latched `PORTD` code.
 
 ## Scope responsibilities
 
@@ -153,16 +155,17 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
 - Line zones (sync tip, burst, back porch, active video, ...) are shaded per line; line boundaries are marked.
 - Mouse hover reports frame offset (ms), PAL line, position in the line (us), line type (`lineZoneName`), line zone (`LineZone`) and the voltage of each visible layer.
 - Axis edge labels show the start and end of the visible view as line + position in line (e.g. `Line 250 · 0.00 us` ... `Line 250 · 64.00 us`).
-- Horizontal zoom ranges from the whole frame to a single line; the mouse wheel zooms around the pointer.
-- Left-button drag on the trace pans; double-click zooms to the full line under the pointer.
+- Horizontal zoom ranges from the whole frame to a single line; the mouse wheel zooms around the pointer, a two-finger pinch around the point between the fingers.
+- Drag on the trace (left button or one finger) pans; double-click or double-tap zooms to the full line under the pointer. Canvas input uses pointer events (`touch-action: none`).
 - A range bar under the trace has two draggable knobs (left / right edge of the view); dragging the window between them pans, pressing the track centres the window there; a "Full frame" button resets the view.
 - Line numbering and field sync must remain stable across zoom/pan.
 
 
 ## Real-time firmware performance
 
-- Maintain two persistent AVR cores: one encoder and one decoder.
-- Use `avrInstruction(cpu)` plus `cpu.tick()` as the execution unit.
+- Maintain two persistent AVR cores: one encoder and one decoder, each in its own worker.
+- Use `avrInstruction(cpu)` as the execution unit; `cpu.tick()` only when an interrupt is pending (no avr8js clock events are used). Clock scale and watchdog limit are cached and updated on `PORTB` / `WDTCR` writes.
+- The comparator reads `videoDriver.sourceVoltageAtCycle` (allocation-free) on every `in ACSR`.
 - Step cores in bounded batches, not a full 625-line run inside one React render.
 - Target the PAL cadence: 625 lines x 640 cycles x 10 MHz = 40 ms line/frame time.
 - Decouple CPU simulation from UI rendering.
@@ -180,9 +183,9 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
 
 ## UI responsiveness
 
-- Page toolbar: Load video, link box (any URL, local path or dropped file), preset dropdown (loads on selection), and **Start / Pause Emulators** (both cores) on the right.
-- Sections are page panels that can be closed (reopen from the ☰ menu) and reordered by dragging their header: videos, Firmware Emulator, Scope.
-- The Firmware Emulator panel holds the per-core run controls and Reset in its header, and a ⚙ button for its configuration area (hidden by default) with a left menu: Running status (Runtime, CPU stats) and Configuration (Firmware HEX, Encoder EEPROM, Decoder EEPROM).
+- Page toolbar: preset dropdown (loads on selection) on the left, **Load Url** (opens the link box `[Load][input][×]`: any URL or local path; Esc / × closes it), **Open** (local video file; files can be dropped anywhere on the toolbar; Cancel in the converting box), and **Start / Reset Emulators** (starts both cores; once started, resets both; pausing is per core in the Firmware Emulator panel) on the right. Top-bar status messages fade out after 5 s; on phones the status is a toast under the top bar.
+- Sections are page panels that can be closed (reopen from the ☰ menu) and reordered by dragging their header: videos, Firmware Emulator, Scope. The ☰ menu also opens **Credits** (`panels/CreditsPanel.tsx`, full-height overlay: dancing logo, faster on hover; credits scrolling in green, scrollable by wheel / drag / touch, hover pauses; Esc closes; no auto-scroll with reduced motion).
+- The Firmware Emulator panel holds the per-core run controls and Reset in its header, and a ▼ / ▲ toggle for its configuration area (hidden by default) with a left menu: Running status (Runtime, CPU stats) and Configuration (Firmware HEX, Encoder EEPROM, Decoder EEPROM).
 - Runtime shows the firmware frame rate, dropped UI frames, dropped CPU cycles and mux switches per frame, plus the UI refresh rate selector: 50, 25, 15, 10, 5, 1 fps.
 - Static bitmap uses the same frame pipeline as video but repeats one frame.
 - Video conversion remains browser-local with FFmpeg WASM.
@@ -197,6 +200,7 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
 - Decoded panel: PAL raster reconstructed exclusively from decoder 4051/mux output.
 - Output panels: TV (visible picture) / Raw (all 625 lines incl. sync, burst, VBI, interlaced) and Color / B&W toggles; ↗ expands a panel to the row (4:3, fitted to the window).
 - NO SIGNAL means encoder/decoder did not emit valid `PORTD` mux/video states; NO SOURCE means no source is loaded.
+- TV view is a receiver model (`checkSync` in `pal.ts`): sync pulses are checked against PAL (a constant line phase is accepted). Non-standard V sync rolls the picture; lines without a standard H sync are shifted by a random walk; `drawFrame` returns the `ReceiverLock`. Without vertical lock the panel shows a 10 s countdown, then a semi-transparent NO SIGNAL overlay with **Ignore, show anyway**. Raw view is never moved.
 - Format overlay reports the source (preset group and name, kind, host, raster size) for original; PAL 625/50i/720x576 for simulated outputs.
 
 ## Firmware status
@@ -239,7 +243,8 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
 ## Deployment
 
 - `web/Dockerfile`: Node 22 build stage (`npm ci`, `npm run build`) and runtime running `server.ts` with `tsx` (Express: `dist/`, SPA fallback, `/healthz`, `PORT` default 8080).
-- `deployment/`: `docker-build.sh`, `docker-run.sh`, `docker-compose.yml` (image and container `analog-video-lab`, context `../web`), `docker-push.sh` (buildx `linux/amd64,linux/arm64`, pushes to `ghcr.io/chaveiro/analog-video-lab`, `GITHUB_TOKEN` login, `TAG` / `ALSO_LATEST` / `PLATFORMS` overrides, OCI source label).
+- `deployment/`: `docker-build.sh`, `docker-run.sh`, `docker-compose.yml` (image and container `analog-video-lab`, context `../web`), `docker-push.sh` (buildx, default `PLATFORMS=linux/amd64`, pushes to `ghcr.io/chaveiro/analog-video-lab`, `GITHUB_TOKEN` login, `TAG` / `ALSO_LATEST` / `PLATFORMS` overrides, OCI source label).
+- GitHub Pages: `.github/workflows/pages.yml` builds `web/` and publishes `dist/` to <https://chaveiro.github.io/Analog-Video-Lab/>; Vite `base: './'` and relative asset paths make one build work at a root and under a subpath.
 - Run anywhere: `docker run -d --name analog-video-lab -p 8080:8080 --restart unless-stopped ghcr.io/chaveiro/analog-video-lab:latest`; local build: `docker compose -f deployment/docker-compose.yml up -d --build`.
 - Custom presets in a container: mount `sources.json` at `/app/dist/config/sources.json`.
 

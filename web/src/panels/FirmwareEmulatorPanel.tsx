@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { sameBytes, type AvrRun, type CoreRunState, type FirmwareCore } from '../avrRuntime'
-import { videoDriver } from '../videoStandard'
+import { sameBytes, type AvrRun, type CoreRunState, type FirmwareCore } from '../avr-emulator/avrRuntime'
+import { videoDriver } from '../video-driver/videoStandard'
 import { EepromEditor, FirmwareSelection } from './FirmwareConfig'
 import { FirmwareCoreStatus, RunControls, RuntimeMetrics, type UiFps } from './FirmwareStatus'
 import type { PanelChrome } from './panelChrome'
@@ -64,7 +64,7 @@ export function FirmwareEmulatorPanel({
     <header {...headerProps}>
       <div><h2>Firmware Emulator</h2><p>AT90S1200 emulator · Software analog model · Loaded with {videoDriver.name} driver.</p></div>
       <RunControls running={running} onToggle={onToggle} onReset={onReset} />
-      <button className="details-toggle" aria-expanded={configOpen} aria-controls="firmware-emulator-body" aria-label={configOpen ? 'Hide configuration' : 'Show configuration'} title={configOpen ? 'Hide configuration' : 'Show configuration'} onClick={() => setConfigOpen((open) => !open)}>⚙</button>
+      <button className="details-toggle" aria-expanded={configOpen} aria-controls="firmware-emulator-body" aria-label={configOpen ? 'Hide configuration' : 'Show configuration'} title={configOpen ? 'Hide configuration' : 'Show configuration'} onClick={() => setConfigOpen((open) => !open)}>{configOpen ? '▲' : '▼'}</button>
       <button className="panel-close" aria-label="Close firmware emulator" title="Close (reopen from ☰)" onClick={onClose}>×</button>
     </header>
     {configOpen && <div className="panel-body" id="firmware-emulator-body">

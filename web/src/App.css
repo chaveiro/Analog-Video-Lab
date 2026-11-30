@@ -22,10 +22,12 @@ main h3 {
 }
 
 .topbar {
-  height: 72px;
+  position: relative;
+  min-height: 72px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 0 28px;
   border-bottom: 1px solid var(--line);
   background: #0d1319cc;
@@ -37,15 +39,17 @@ main h3 {
     /* Title and subtitle left-aligned; #root centres text by default. */
     text-align: left;
   }
+  /* Logo: the favicon's PAL line, at rest; hovering makes it dance fast (DancingLogo). */
   .mark {
-    display: grid;
-    place-items: center;
+    flex: none;
     width: 38px;
     height: 38px;
-    border: 1px solid #4fd7bd;
-    border-radius: 8px;
-    color: var(--cyan);
-    font-weight: 700;
+
+    .mark-logo {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
   }
   h1 {
     font-size: 15px;
@@ -61,6 +65,8 @@ main h3 {
 .status {
   font-size: 12px;
   color: #91a5aa;
+  /* Each message fades out 5 s after it appears (the element is remounted per message). */
+  animation: status-hide 0.4s ease 5s forwards;
 
   i {
     display: inline-block;
@@ -73,9 +79,17 @@ main h3 {
   }
 }
 
+@keyframes status-hide {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
 .toolbar {
-  height: 58px;
+  min-height: 58px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 8px 28px;
@@ -86,17 +100,18 @@ main h3 {
   border: 1px solid #36444b;
   border-radius: 6px;
   padding: 8px 12px;
+  font: inherit;
   font-size: 12px;
+  line-height: 1.25;
   background: #151d24;
-}
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
 
-.source-button input {
-  display: none;
-}
-
-.source-button.disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
 }
 
 .source-link {
@@ -104,12 +119,12 @@ main h3 {
   min-width: 0;
   flex: 0 1 340px;
 
+  /* Group: [Load][link input][×]. */
   input {
     min-width: 0;
     flex: 1;
     border: 1px solid #36444b;
-    border-right: 0;
-    border-radius: 6px 0 0 6px;
+    border-radius: 0;
     padding: 8px 10px;
     font-size: 12px;
     background: #0f151a;
@@ -118,18 +133,26 @@ main h3 {
 
   button {
     border: 1px solid #36444b;
-    border-radius: 0 6px 6px 0;
+    border-radius: 0;
     padding: 8px 12px;
     font-size: 12px;
     background: #151d24;
     color: inherit;
     cursor: pointer;
+  }
 
-    &.cancel {
-      border-color: #8a3b3b;
-      background: #3a1a1c;
-      color: #ffb4b4;
-    }
+  /* Load: first of the group, rounded left corners. */
+  button.load {
+    border-right: 0;
+    border-radius: 6px 0 0 6px;
+  }
+
+  /* Close (×): last of the group, rounded right corners. */
+  button.close {
+    border-left: 0;
+    border-radius: 0 6px 6px 0;
+    padding: 8px 10px;
+    color: #91a5aa;
   }
 
   input:disabled {
@@ -167,6 +190,17 @@ main h3 {
   span {
     font: 11px 'IBM Plex Mono';
     padding: 0 12px;
+  }
+
+  button.cancel {
+    align-self: stretch;
+    border: 0;
+    border-left: 1px solid #8a3b3b;
+    padding: 0 12px;
+    background: #3a1a1c;
+    color: #ffb4b4;
+    font-size: 12px;
+    cursor: pointer;
   }
 }
 
@@ -674,10 +708,66 @@ main h3 {
   .page-panel {
     margin-inline: 12px;
   }
-  .status {
-    display: none;
+
+  /* Top bar: compact title; the status floats below it as a toast (it fades out after 5 s). */
+  .topbar {
+    min-height: 56px;
+    padding-block: 8px;
+
+    > div:first-child {
+      min-width: 0;
+      gap: 8px;
+    }
+    .mark {
+      flex: none;
+      width: 32px;
+      height: 32px;
+      font-size: 12px;
+    }
+    h1 {
+      font-size: 13px;
+    }
+    p {
+      font-size: 10px;
+    }
   }
-  .transport {
+  .status {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 12px;
+    right: 12px;
+    z-index: 25;
+    padding: 8px 10px;
+    border: 1px solid #35444a;
+    border-radius: 6px;
+    background: #10171d;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+    font-size: 11px;
+    text-align: left;
+  }
+  .app-menu {
+    flex: none;
+    margin-left: 0;
+  }
+
+  /* Toolbar: presets on their own row, the link box too when open; buttons share the next row. */
+  .toolbar {
+    gap: 8px;
+  }
+  .source-presets,
+  .source-link {
+    flex: 1 1 100%;
+  }
+  .source-button,
+  .run {
+    height: 34px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 420px) {
+  .topbar p {
     display: none;
   }
 }
@@ -717,6 +807,55 @@ main h3 {
 .no-signal b { color: #a3b1b4; letter-spacing: 0.18em; font: 600 18px 'IBM Plex Mono', monospace; }
 .no-signal span { font-size: 11px; }
 
+/* NO SIGNAL over a still-rendering output canvas (TV view without vertical lock for 5 s). */
+.no-signal.screen-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  height: auto;
+  /* Same scanlines at 60 % opacity: the rolling picture shows through; text and button stay opaque. */
+  background: repeating-linear-gradient(0deg, rgba(8, 11, 14, 0.6) 0, rgba(8, 11, 14, 0.6) 3px, rgba(13, 18, 22, 0.6) 3px, rgba(13, 18, 22, 0.6) 6px);
+
+  b,
+  span {
+    color: #fff;
+  }
+}
+
+.no-signal .show-anyway {
+  justify-self: center;
+  margin-top: 4px;
+  padding: 6px 12px;
+  border: 1px solid #36444b;
+  border-radius: 5px;
+  background: #151d24;
+  color: #b7c5c5;
+  font-size: 11px;
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--cyan);
+    color: var(--cyan);
+  }
+}
+
+/* Countdown while the TV view has no vertical lock, before NO SIGNAL. */
+.vsync-countdown {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  z-index: 3;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border: 1px solid #8a5a3b;
+  border-radius: 4px;
+  background: rgba(9, 13, 18, 0.85);
+  color: var(--orange);
+  font: 600 10px 'IBM Plex Mono', monospace;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 /* Format label, centred below the video screen, inside the panel's rounded border. */
 .format-overlay {
   padding: 6px 10px;
@@ -725,6 +864,7 @@ main h3 {
   border-radius: 0 0 7px 7px;
   background: #111820;
   text-align: center;
+  white-space: pre-line;
   color: #b9c8c7;
   font: 500 9px 'IBM Plex Mono', monospace;
 }
@@ -780,6 +920,20 @@ main h3 {
 .firmware-choice-title span {
   color: #78928a;
   font: 9px 'IBM Plex Mono', monospace;
+}
+
+/* Default HEX button and upload label side by side, centered. */
+.firmware-choice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.firmware-choice-actions .default-firmware,
+.firmware-choice-actions .upload-firmware {
+  margin: 0;
 }
 
 .upload-firmware {
@@ -864,6 +1018,109 @@ main h3 {
   }
 }
 
+/* Credits (☰ menu): full-height panel over the page; dancing logo and the credits rolling upwards in green. */
+.page-panel.credits-panel {
+  position: fixed;
+  inset: 12px;
+  z-index: 50;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+
+.credits-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: 32px;
+  padding: 16px 32px;
+}
+
+.credits-logo {
+  /* Top-left corner of the panel body. */
+  align-self: start;
+  justify-self: start;
+  width: 160px;
+  height: 160px;
+  filter: drop-shadow(0 0 10px rgba(80, 227, 194, 0.35));
+}
+
+/* Scrolled by script (auto) and by the user (wheel, drag, touch, scrollbar). */
+.credits-scroll {
+  container-type: size;
+  min-height: 0;
+  overflow-y: auto;
+  cursor: grab;
+  user-select: none;
+  scrollbar-width: thin;
+  scrollbar-color: #1d5a35 transparent;
+  /* Lines fade in at the bottom and out at the top. */
+  mask-image: linear-gradient(transparent, #000 12%, #000 88%, transparent);
+
+  &:active {
+    cursor: grabbing;
+  }
+  &:focus-visible {
+    outline: 1px solid #1d5a35;
+  }
+}
+
+.credits-roll {
+  color: #3ef07a;
+  font: 13px/1.7 'IBM Plex Mono', monospace;
+  text-align: center;
+  text-shadow: 0 0 6px rgba(62, 240, 122, 0.55);
+
+  /* A box-high blank before and after the text: the roll starts below the box and ends above it. */
+  &::before,
+  &::after {
+    content: '';
+    display: block;
+    height: 100cqh;
+  }
+  h3 {
+    margin: 8px 0 2px;
+    color: #7dffa6;
+    font: 600 14px 'IBM Plex Mono', monospace;
+    letter-spacing: 0.12em;
+  }
+  p {
+    margin: 0;
+  }
+  a {
+    color: #7dffa6;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+
+    &:hover {
+      color: #b8ffd0;
+    }
+  }
+}
+
+@media (max-width: 600px) {
+  .page-panel.credits-panel {
+    inset: 6px;
+  }
+  .credits-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 12px;
+    padding: 12px;
+  }
+  .credits-logo {
+    width: 80px;
+    height: 80px;
+  }
+  .credits-roll {
+    font-size: 11px;
+  }
+}
+
 /* Page panels (firmware emulator, scope): rounded card with a header and a body. */
 .page-panel {
   margin: 0 28px 16px;
@@ -914,7 +1171,7 @@ main h3 {
   border-radius: 5px;
   background: #151d24;
   color: #b7c5c5;
-  font-size: 16px;
+  font-size: 11px;
   line-height: 1;
 }
 
@@ -1051,10 +1308,26 @@ main h3 {
   font-style: normal;
 }
 
-.port-status strong {
-  display: block;
+/* Port value and 4051 input in fixed halves: the input starts mid-panel and neither moves when the other's text changes length. */
+.port-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 6px;
   margin-bottom: 4px;
   font-size: 9px;
+  text-align: left;
+}
+
+.port-head strong {
+  white-space: nowrap;
+}
+
+.port-head span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .port-bits {
@@ -1225,6 +1498,22 @@ main h3 {
   }
 }
 
+/* Touch screens: bigger knobs and track, easier to grab with a finger. */
+@media (pointer: coarse) {
+  .scope-range {
+    height: 22px;
+    border-radius: 11px;
+  }
+  .scope-range-knob {
+    width: 20px;
+    height: 30px;
+  }
+  .scope-range-row button {
+    height: 30px;
+    padding: 0 12px;
+  }
+}
+
 @media (max-width: 900px) {
   .firmware-status-grid {
     grid-template-columns: 1fr;
@@ -1253,7 +1542,7 @@ main h3 {
 .firmware-runtime-metrics span { color: #7f9297; font-size: 9px; }
 .firmware-runtime-metrics strong { color: var(--cyan); font: 600 12px 'IBM Plex Mono', monospace; }
 .firmware-runtime-metrics select {
-  justify-self: start;
+  justify-self: center;
   height: 24px;
   padding: 0 4px;
   border: 1px solid #36444b;

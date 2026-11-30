@@ -27,5 +27,6 @@ lines.append("\tout\tPORTD,zonaB\t; back to black\n")
 data = ''.join(lines)
 import os
 D = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware')
-tpl = open(os.path.join(D, 'encoder.tpl')).read()
-open(os.path.join(D, 'encoder.asm'), 'w').write(tpl.replace('@@DATA@@', data))
+# The firmware sources keep their original Windows-1252 (Portuguese) comments: latin-1 round-trips every byte.
+tpl = open(os.path.join(D, 'encoder.tpl'), encoding='latin-1').read()
+open(os.path.join(D, 'encoder.asm'), 'w', encoding='latin-1', newline='').write(tpl.replace('@@DATA@@', data))

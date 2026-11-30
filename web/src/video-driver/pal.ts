@@ -1,0 +1,790 @@
+import {
+  EMPTY_TIMELINE,
+  MUX,
+  clamp,
+  createLevelNamer,
+  createMuxChain,
+  inRanges,
+  isInvertingPath,
+  layerMuxCodes,
+  lineInSequence,
+  type ColorMode,
+  type CycleGeometry,
+  type DisplayMode,
+  type FrameContext,
+  type LineClass,
+  type LineRange,
+  type LineZone,
+  type LineZoneSpan,
+  type MuxCode,
+  type MuxTimeline,
+  type PortStreams,
+  type ReceiverLock,
+  type SignalLayer,
+  type SignalLevel,
+  type SignalSample,
+  type VideoStandardDriver,
+} from './videoDriver'
+
+// ---------------------------------------------------------------------------
+// PAL B/G parameters. Every PAL-specific number lives in this block.
+// ---------------------------------------------------------------------------
+
+const LINES = 625
+const FRAME_RATE = 25
+const LINE_US = 64
+const HALF_LINE_US = LINE_US / 2
+/** AT90S1200 runs at 10 MHz: one 64 µs line = 640 cycles. */
+const CPU_CYCLES_PER_US = 10
+const LINE_CYCLES = LINE_US * CPU_CYCLES_PER_US
+const FRAME_CYCLES = LINE_CYCLES * LINES
+const CYCLES: CycleGeometry = { lineCycles: LINE_CYCLES, frameCycles: FRAME_CYCLES }
+
+const RASTER_WIDTH = 720
+const RASTER_HEIGHT = 576
+/** BT.601 625-line pixel aspect for a 16:9 picture on the 720×576 raster. */
+const PIXEL_ASPECT = [64, 45] as const
+
+/** Composite levels in volts (1 V p-p, no setup: black = blanking). */
+const VOLTAGE = {
+  syncTip: 0.0,
+  blanking: 0.3,
+  black: 0.3,
+  peakWhite: 1.0,
+  /** Burst swings ±150 mV around blanking (300 mV p-p). */
+  burstAmplitude: 0.15,
+} as const
+
+/** Horizontal timing in µs, in line order (sums to LINE_US). */
+const H_TIMING_US: readonly (readonly [LineZone, number])[] = [
+  ['front-porch', 1.5],
+  ['sync-tip', 4.7],
+  ['breezeway', 0.6],
+  ['color-burst', 2.5],
+  ['back-porch', 1.6],
+  ['active-video', 52.6],
+  ['right-blanking', 0.5],
+]
+
+/** Vertical sync pulse widths in µs, repeating every half line from 0H. */
+const EQUALIZING_PULSE_US = 2.35
+const BROAD_PULSE_US = 27.3
+
+/** Pre- and post-equalizing pulse sequences (`LineRange`: whole = full line, `.5` = from/to mid-line). */
+const EQUALIZING_SEQUENCE: readonly LineRange[] = [[623.5, 625], [3.5, 5], [311, 313.5], [316, 318.5]]
+/** Sequence of field-synchronizing (broad) pulses: lines 1, 2 + first half of 3; second half of 313 + lines 314, 315. */
+const FIELD_SYNC_SEQUENCE: readonly LineRange[] = [[1, 3.5], [313.5, 315]]
+/**
+ * Colour-burst blanking (Bruch blanking, ITU-R BT.470): 9 lines per field without burst.
+ * The window follows a 4-field cycle (field 1: 623–6, 2: 310–318, 3: 622–5, 4: 311–319);
+ * a single 625-line frame models fields 1 and 2.
+ */
+const BURST_BLANKING: readonly LineRange[] = [[623, 625], [1, 6], [310, 318]]
+const VBI_LINES: readonly LineRange[] = [[6, 22]]
+/** Picture lines of field 1 and field 2: 288 each, interlaced into 576 raster rows. */
+const FIELDS: readonly LineRange[] = [[23, 310], [336, 622]]
+
+/** Source luminance classification thresholds. */
+const PEAK_WHITE_THRESHOLD = 0.95
+const BLACK_THRESHOLD = 0.05
+/** Rec. 601 luma weights. */
+const LUMA_R = 0.299
+const LUMA_G = 0.587
+const LUMA_B = 0.114
+/** Mid grey used when no source raster is available. */
+const DEFAULT_LUMINANCE = 0.46
+/**
+ * Visual subcarrier rate (rad per line). The real 4.43 MHz subcarrier
+ * (283.75 cycles/line) would alias on the scope canvas.
+ */
+const SUBCARRIER_RAD_PER_LINE = 980
+/** Strength of the visual hue error from PAL phase alternation / inverted burst. */
+const CHROMA_ERROR_GAIN = 0.18
+/** Sync slicer level: midway between sync tip and blanking (comparator threshold). */
+const SYNC_SLICE_VOLTAGE = (VOLTAGE.syncTip + VOLTAGE.blanking) / 2
+
+/**
+ * TV view receiver model: accepted sync pulse widths in µs (PAL 4.7 / 2.35 / 27.3 µs plus receiver tolerance).
+ * The firmware output must carry these at the standard half-line positions, otherwise the picture drifts.
+ */
+const PULSE_WIDTHS_US: readonly (readonly [PulseClass, number, number])[] = [
+  ['equalizing', 1.8, 2.9],
+  ['h', 4.0, 5.4],
+  ['broad', 25.5, 29.0],
+]
+/** A leading edge must lie within this of where the receiver expects it (after its line phase). */
+const EDGE_TOLERANCE_US = 1
+/** Window around 0H searched for the receiver's line phase: a constant H offset only moves the picture. */
+const PHASE_SEARCH_US = 8
+/** Pulses shorter than this are glitches for the phase search. */
+const MIN_PHASE_PULSE_US = 1.5
+/** Vertical hold lost: the picture rolls at a random speed in this range (raw rows per second). */
+const ROLL_SPEED_ROWS_PER_S = [500, 3000] as const
+/** Horizontal hold lost: random walk of the line position, per line, and its limit (µs). */
+const H_DRIFT_STEP_US = 1.2
+const H_DRIFT_MAX_US = 12
+/** Fraction of the line offset kept on each line with a good sync (flywheel recapture). */
+const H_RECAPTURE = 0.6
+
+// ---------------------------------------------------------------------------
+// Derived timing tables
+// ---------------------------------------------------------------------------
+
+const LINE_ZONES: readonly LineZoneSpan[] = (() => {
+  let startUs = 0
+  return H_TIMING_US.map(([zone, durationUs]) => {
+    const span = { zone, start: startUs / LINE_US, end: (startUs + durationUs) / LINE_US }
+    startUs += durationUs
+    return span
+  })
+})()
+
+const zoneSpan = (zone: LineZone) => LINE_ZONES.find((span) => span.zone === zone) as LineZoneSpan
+const ACTIVE = zoneSpan('active-video')
+/** 0H: leading edge of horizontal sync, in µs from line start. */
+const H_SYNC_US = zoneSpan('sync-tip').start * LINE_US
+
+// ---------------------------------------------------------------------------
+// Timing
+// ---------------------------------------------------------------------------
+
+/** Half-line position of (line, u): `line` before 0H + 32 µs, `line + 0.5` after. */
+function halfLinePosition(line: number, u: number): number {
+  return u * LINE_US - H_SYNC_US >= HALF_LINE_US ? line + 0.5 : line
+}
+
+function lineClass(line: number): LineClass {
+  return LINE_CLASSES[line] ?? classifyLine(line)
+}
+
+function classifyLine(line: number): LineClass {
+  if (lineInSequence(line, EQUALIZING_SEQUENCE) || lineInSequence(line, FIELD_SYNC_SEQUENCE)) return 'field-sync'
+  if (inRanges(line, VBI_LINES)) return 'vbi'
+  if (inRanges(line, FIELDS)) return 'visible'
+  return 'field-blanking'
+}
+
+const LAST_ZONE = LINE_ZONES[LINE_ZONES.length - 1].zone
+
+function lineZone(u: number): LineZone {
+  for (let index = 0; index < LINE_ZONES.length; index++) {
+    const span = LINE_ZONES[index]
+    if (u >= span.start && u < span.end) return span.zone
+  }
+  return LAST_ZONE
+}
+
+// Per-line / per-half-line lookups of the range tables above (the signal is evaluated per pixel).
+const LINE_CLASSES: LineClass[] = []
+const BURST_BLANKED = new Uint8Array(LINES + 2)
+/** Indexed by `2 * line + half` (half = 1 from 0H + 32 µs). */
+const EQUALIZING_HALF_LINES = new Uint8Array(2 * (LINES + 2))
+const FIELD_SYNC_HALF_LINES = new Uint8Array(2 * (LINES + 2))
+for (let line = 1; line <= LINES; line++) {
+  LINE_CLASSES[line] = classifyLine(line)
+  BURST_BLANKED[line] = inRanges(line, BURST_BLANKING) ? 1 : 0
+  for (let half = 0; half < 2; half++) {
+    EQUALIZING_HALF_LINES[2 * line + half] = inRanges(line + half / 2, EQUALIZING_SEQUENCE) ? 1 : 0
+    FIELD_SYNC_HALF_LINES[2 * line + half] = inRanges(line + half / 2, FIELD_SYNC_SEQUENCE) ? 1 : 0
+  }
+}
+
+/** True while the composite signal sits at sync tip (horizontal or vertical sync). */
+function inSync(line: number, u: number): boolean {
+  const half = 2 * line + (u * LINE_US - H_SYNC_US >= HALF_LINE_US ? 1 : 0)
+  const equalizing = EQUALIZING_HALF_LINES[half] === 1
+  if (!equalizing && FIELD_SYNC_HALF_LINES[half] !== 1) return lineZone(u) === 'sync-tip'
+  const sinceSyncUs = u * LINE_US - H_SYNC_US
+  if (sinceSyncUs < 0) return false
+  return sinceSyncUs % HALF_LINE_US < (equalizing ? EQUALIZING_PULSE_US : BROAD_PULSE_US)
+}
+
+function lineZoneName(line: number, u: number): string {
+  const position = halfLinePosition(line, u)
+  if (inRanges(position, EQUALIZING_SEQUENCE)) return `Field Vertical Equalizing pulses`
+  if (inRanges(position, FIELD_SYNC_SEQUENCE)) return `Field Vertical Synch pulses`
+  const type = lineClass(line)
+  if (type === 'visible') return 'Visible Image'
+  if (type === 'vbi') return 'VBI Data'
+  return lineZone(u).replaceAll('-', ' ')
+}
+
+// ---------------------------------------------------------------------------
+// Voltage – single source of truth for scope, frame raster and firmware input
+// ---------------------------------------------------------------------------
+
+const normalizeVoltage = (voltage: number) => clamp((voltage - VOLTAGE.syncTip) / (VOLTAGE.peakWhite - VOLTAGE.syncTip), 0, 1)
+
+/** Named levels from VOLTAGE (burstAmplitude is a swing, not a level). */
+const NAMED_LEVELS: readonly (readonly [SignalLevel, number])[] = [
+  ['sync', VOLTAGE.syncTip],
+  ['blanking', VOLTAGE.blanking],
+  ['black', VOLTAGE.black],
+  ['peak-white', VOLTAGE.peakWhite],
+]
+const levelName = createLevelNamer(NAMED_LEVELS)
+
+/** Signal sample; the level name is added only where it is shown (`layerSignalAt`), not per pixel.
+ *  With `out` the sample is written into it (frame rendering reuses one object per pixel). */
+function sample(zone: LineZone, level: SignalLevel, voltage: number, out?: SignalSample): SignalSample {
+  if (!out) return { zone, level, voltage, normalized: normalizeVoltage(voltage) }
+  out.zone = zone
+  out.level = level
+  out.voltage = voltage
+  out.normalized = normalizeVoltage(voltage)
+  return out
+}
+
+/** Clean composite: the source CVBS on X1 pin 20 and 4051 input `MUX.video`. */
+function cleanSignalAt(line: number, u: number, luminance: number, out?: SignalSample): SignalSample {
+  if (inSync(line, u)) return sample('sync-tip', 'sync', VOLTAGE.syncTip, out)
+
+  const zone = lineZone(u)
+  const type = lineClass(line)
+  if (type === 'field-sync') return sample(zone, 'blanking', VOLTAGE.blanking, out)
+
+  if (zone === 'color-burst' && BURST_BLANKED[line] !== 1) {
+    return sample(zone, 'burst', VOLTAGE.blanking + VOLTAGE.burstAmplitude * Math.sin(u * SUBCARRIER_RAD_PER_LINE), out)
+  }
+  if (zone !== 'active-video') return sample(zone, 'blanking', VOLTAGE.blanking, out)
+  if (type !== 'visible') return sample(zone, 'black', VOLTAGE.black, out)
+
+  const y = clamp(luminance, 0, 1)
+  const level: SignalLevel = y >= PEAK_WHITE_THRESHOLD ? 'peak-white' : y <= BLACK_THRESHOLD ? 'black' : 'active-video'
+  return sample(zone, level, VOLTAGE.black + y * (VOLTAGE.peakWhite - VOLTAGE.black), out)
+}
+
+/** 4051 stages (shared board behaviour) with PAL levels, samples and zones. */
+const { applyMuxChain } = createMuxChain(VOLTAGE, sample, lineZone)
+
+// ---------------------------------------------------------------------------
+// Source raster (RGBA pixels, RASTER_WIDTH × RASTER_HEIGHT, loaded by sourceRaster.ts)
+// ---------------------------------------------------------------------------
+
+/** Raster row of a picture line; fields are interlaced (field 1 → even rows). */
+function rasterRow(line: number): number | null {
+  const row = RASTER_ROW_OF_LINE[line]
+  return row === undefined ? computeRasterRow(line) : row < 0 ? null : row
+}
+
+function computeRasterRow(line: number): number | null {
+  for (let field = 0; field < FIELDS.length; field++) {
+    const [first, last] = FIELDS[field]
+    if (line >= first && line <= last) return Math.min(RASTER_HEIGHT - 1, (line - first) * FIELDS.length + field)
+  }
+  return null
+}
+
+/** Raster row per line (-1: not a picture line). */
+const RASTER_ROW_OF_LINE = Int16Array.from({ length: LINES + 1 }, (_, line) => computeRasterRow(line) ?? -1)
+
+function rasterPosition(line: number, u: number): { x: number; y: number } | null {
+  const row = rasterRow(line)
+  if (row === null || lineZone(u) !== 'active-video') return null
+  return { x: (u - ACTIVE.start) / (ACTIVE.end - ACTIVE.start), y: (row + 0.5) / RASTER_HEIGHT }
+}
+
+/** Byte offset of the raster pixel shown at (line, u), or null outside the picture. */
+function pixelOffset(line: number, u: number): number | null {
+  const row = rasterRow(line)
+  if (row === null) return null
+  const column = Math.round(clamp((u - ACTIVE.start) / (ACTIVE.end - ACTIVE.start), 0, 1) * (RASTER_WIDTH - 1))
+  return (row * RASTER_WIDTH + column) * 4
+}
+
+function pixelLuminance(pixels: Uint8ClampedArray, line: number, u: number): number {
+  const offset = pixelOffset(line, u)
+  if (offset === null) return 0
+  return (pixels[offset] * LUMA_R + pixels[offset + 1] * LUMA_G + pixels[offset + 2] * LUMA_B) / 255
+}
+
+function luminanceAt(pixels: Uint8ClampedArray | null, line: number, u: number): number {
+  return pixels ? pixelLuminance(pixels, line, u) : DEFAULT_LUMINANCE
+}
+
+/**
+ * X1 pin 20 voltage at a CPU cycle through one 4051 stage (`muxOutput` of `cleanSignalAt`), without
+ * allocating: the firmware comparator reads it on every `in ACSR`.
+ */
+function sourceVoltageAtCycle(pixels: Uint8ClampedArray | null, cycle: number, muxCode: MuxCode = MUX.video): number {
+  if (muxCode === MUX.sync) return VOLTAGE.syncTip
+  if (muxCode === MUX.black) return VOLTAGE.black
+  const frameCycle = ((cycle % FRAME_CYCLES) + FRAME_CYCLES) % FRAME_CYCLES
+  const line = Math.floor(frameCycle / LINE_CYCLES) + 1
+  const u = (frameCycle % LINE_CYCLES) / LINE_CYCLES
+  let voltage: number
+  if (inSync(line, u)) voltage = VOLTAGE.syncTip
+  else {
+    const zone = lineZone(u)
+    const type = lineClass(line)
+    if (type === 'field-sync') voltage = VOLTAGE.blanking
+    else if (zone === 'color-burst' && BURST_BLANKED[line] !== 1) voltage = VOLTAGE.blanking + VOLTAGE.burstAmplitude * Math.sin(u * SUBCARRIER_RAD_PER_LINE)
+    else if (zone !== 'active-video') voltage = VOLTAGE.blanking
+    else if (type !== 'visible') voltage = VOLTAGE.black
+    else voltage = VOLTAGE.black + clamp(luminanceAt(pixels, line, u), 0, 1) * (VOLTAGE.peakWhite - VOLTAGE.black)
+  }
+  return isInvertingPath(muxCode) ? VOLTAGE.black + VOLTAGE.peakWhite - voltage : voltage
+}
+
+/** Clean PAL composite through the 4051 stages of `codes`. */
+function chainSignal(line: number, u: number, luminance: number, codes: readonly MuxCode[], out?: SignalSample): SignalSample {
+  return applyMuxChain(cleanSignalAt(line, u, luminance, out), codes, u, out)
+}
+
+/** Signal plotted on the scope for one layer; also the value every voltage readout shows. */
+function layerSignalAt(
+  layer: SignalLayer,
+  line: number,
+  u: number,
+  pixels: Uint8ClampedArray | null,
+  ports: PortStreams = {},
+): SignalSample {
+  const signal = chainSignal(line, u, luminanceAt(pixels, line, u), layerMuxCodes(layer, line, u, ports, CYCLES))
+  return { ...signal, levelName: levelName(signal.level, signal.voltage) }
+}
+
+// ---------------------------------------------------------------------------
+// Frame rendering
+// ---------------------------------------------------------------------------
+
+/** Line offset between the fields: field 2 line = field 1 line + 313 (e.g. 23 ↔ 336). */
+const FIELD_OFFSET = FIELDS[1][0] - FIELDS[0][0]
+/**
+ * Interlaced position of a line: field 1 (lines 1–312) on even positions, field 2 (from line 313,
+ * whose second half starts it) on odd positions, each below its field 1 partner.
+ */
+const interlacedPosition = (line: number) => (line <= LINES - FIELD_OFFSET ? 2 * line : 2 * (line - FIELD_OFFSET) + 1)
+
+/**
+ * Screen row → PAL line, both views interlaced. Raw view shows all lines (313, 1, 314, 2, …, 312, 625);
+ * TV view shows the picture lines only.
+ */
+const RAW_ROWS = Array.from({ length: LINES }, (_, index) => index + 1).sort((a, b) => interlacedPosition(a) - interlacedPosition(b))
+const TV_ROWS = RAW_ROWS.reduce<number[]>((rows, line) => {
+  const row = rasterRow(line)
+  if (row !== null) rows[row] = line
+  return rows
+}, [])
+/** Raw-row index of each TV row: a rolling picture moves through all 625 rows (VBI as the black bar). */
+const TV_RAW_INDEX = TV_ROWS.map((line) => RAW_ROWS.indexOf(line))
+
+// ---------------------------------------------------------------------------
+// TV view sync check: H and V sync must follow PAL, otherwise the picture drifts
+// ---------------------------------------------------------------------------
+
+type PulseClass = 'none' | 'other' | 'h' | 'equalizing' | 'broad'
+/** Result of the sync check of one frame: vertical hold, and horizontal hold per line (1 = locked). */
+type SyncLock = { vertical: boolean; lines: Uint8Array }
+
+const H_SYNC_CYCLES = H_SYNC_US * CPU_CYCLES_PER_US
+const HALF_LINE_CYCLES = LINE_CYCLES / 2
+const usToCycles = (us: number) => Math.round(us * CPU_CYCLES_PER_US)
+
+/** Clean composite sync tips, one byte per CPU cycle (1 = sync); built on first use. */
+let cleanSyncMap: Uint8Array | null = null
+
+function cleanSync(): Uint8Array {
+  if (cleanSyncMap) return cleanSyncMap
+  cleanSyncMap = new Uint8Array(FRAME_CYCLES)
+  for (let cycle = 0; cycle < FRAME_CYCLES; cycle++) {
+    const line = Math.floor(cycle / LINE_CYCLES)
+    cleanSyncMap[cycle] = inSync(line + 1, (cycle - line * LINE_CYCLES) / LINE_CYCLES) ? 1 : 0
+  }
+  return cleanSyncMap
+}
+
+/**
+ * Sync-tip map of a layer for one frame, one byte per CPU cycle (1 = at sync level). Each stage's mux
+ * code holds over whole cycle ranges, so they are applied as range fills on the clean map: levels are
+ * 0 above the slice, 1 sync tip, 2 mirrored sync tip (above peak white, back to sync if mirrored again).
+ */
+function syncMap(timelines: readonly MuxTimeline[]): Uint8Array {
+  const map = cleanSync().slice()
+  for (const { at, codes } of timelines) {
+    // Code i holds the cycles from ceil(at[i]) to before ceil(at[i + 1]); before the first write
+    // PORTD still holds the previous frame's last code.
+    for (let index = -1; index < codes.length; index++) {
+      const code = codes[index < 0 ? codes.length - 1 : index] ?? MUX.video
+      const from = index < 0 ? 0 : Math.ceil(at[index])
+      const to = index + 1 < codes.length ? Math.ceil(at[index + 1]) : FRAME_CYCLES
+      if (to <= from) continue
+      if (code === MUX.sync) map.fill(1, from, to)
+      else if (code === MUX.black) map.fill(0, from, to)
+      else if (isInvertingPath(code)) for (let cycle = from; cycle < to; cycle++) if (map[cycle]) map[cycle] = 3 - map[cycle]
+    }
+  }
+  for (let cycle = 0; cycle < FRAME_CYCLES; cycle++) if (map[cycle] === 2) map[cycle] = 0
+  return map
+}
+
+const syncAt = (map: Uint8Array, cycle: number) => map[((cycle % FRAME_CYCLES) + FRAME_CYCLES) % FRAME_CYCLES]
+
+/** First pulse of at least `minCycles` whose leading edge lies in [from, to]: edge and width in cycles. */
+function findPulse(map: Uint8Array, from: number, to: number, minCycles = 1): { edge: number; width: number } | null {
+  for (let cycle = Math.round(from); cycle <= to; cycle++) {
+    if (!syncAt(map, cycle) || syncAt(map, cycle - 1)) continue
+    let width = 1
+    while (width < LINE_CYCLES && syncAt(map, cycle + width)) width++
+    if (width >= minCycles) return { edge: cycle, width }
+  }
+  return null
+}
+
+function pulseClass(widthCycles: number): PulseClass {
+  const widthUs = widthCycles / CPU_CYCLES_PER_US
+  return PULSE_WIDTHS_US.find(([, min, max]) => widthUs >= min && widthUs <= max)?.[0] ?? 'other'
+}
+
+/** PAL pulse expected at the 0H (+ half a line) of `line`. */
+function expectedPulse(line: number, half: number): PulseClass {
+  if (FIELD_SYNC_HALF_LINES[2 * line + half]) return 'broad'
+  if (EQUALIZING_HALF_LINES[2 * line + half]) return 'equalizing'
+  return half === 0 ? 'h' : 'none'
+}
+
+/**
+ * Receiver sync check of a layer's frame. The line phase is the median leading-edge offset from 0H
+ * (a constant offset only moves the picture). Horizontal hold per line: a pulse edge on time and, on
+ * picture lines, a 4.7 µs line sync. Vertical hold: every equalizing and broad pulse of both fields
+ * on time and of the right width.
+ */
+function checkSync(timelines: readonly MuxTimeline[]): SyncLock {
+  const map = syncMap(timelines)
+  const lines = new Uint8Array(LINES + 1)
+  const search = usToCycles(PHASE_SEARCH_US)
+  const offsets: number[] = []
+  for (let line = 1; line <= LINES; line++) {
+    const zeroH = (line - 1) * LINE_CYCLES + H_SYNC_CYCLES
+    const pulse = findPulse(map, zeroH - search, zeroH + search, usToCycles(MIN_PHASE_PULSE_US))
+    if (pulse) offsets.push(pulse.edge - zeroH)
+  }
+  if (offsets.length < LINES / 2) return { vertical: false, lines }
+  const phase = offsets.sort((a, b) => a - b)[offsets.length >> 1]
+
+  const tolerance = usToCycles(EDGE_TOLERANCE_US)
+  let vertical = true
+  for (let line = 1; line <= LINES; line++) {
+    for (let half = 0; half < 2; half++) {
+      const expected = expectedPulse(line, half)
+      if (expected === 'none') continue
+      const edge = (line - 1) * LINE_CYCLES + H_SYNC_CYCLES + half * HALF_LINE_CYCLES + phase
+      const pulse = findPulse(map, edge - tolerance, edge + tolerance)
+      const found = pulse ? pulseClass(pulse.width) : 'none'
+      if (expected !== 'h' && found !== expected) vertical = false
+      if (half === 0) lines[line] = (expected === 'h' ? found === 'h' : found !== 'none' && found !== 'other') ? 1 : 0
+    }
+  }
+  return { vertical, lines }
+}
+
+/** Last sync check per layer: redraws of the same firmware frame (view changes) reuse it. */
+const syncChecks = new Map<SignalLayer, { timelines: readonly MuxTimeline[]; lock: SyncLock }>()
+
+function layerSync(layer: SignalLayer, timelines: readonly MuxTimeline[]): SyncLock {
+  const cached = syncChecks.get(layer)
+  if (cached && cached.timelines.length === timelines.length && cached.timelines.every((timeline, index) => timeline === timelines[index])) return cached.lock
+  const lock = checkSync(timelines)
+  syncChecks.set(layer, { timelines, lock })
+  return lock
+}
+
+/** Vertical hold per layer: roll position (raw rows) and speed of the free-running vertical oscillator. */
+const verticalHold = new Map<SignalLayer, { roll: number; speed: number; time: number }>()
+
+/** Rows the picture is rolled by: 0 while V sync is standard, else a random drift that keeps rolling. */
+function verticalRoll(layer: SignalLayer, locked: boolean): number {
+  const now = performance.now()
+  const hold = verticalHold.get(layer) ?? { roll: 0, speed: 0, time: now }
+  const seconds = Math.min(0.2, (now - hold.time) / 1000)
+  hold.time = now
+  if (locked) {
+    hold.roll = 0
+    hold.speed = 0
+  } else {
+    const [min, max] = ROLL_SPEED_ROWS_PER_S
+    if (hold.speed === 0) hold.speed = (Math.random() < 0.5 ? -1 : 1) * (min + Math.random() * (max - min))
+    // The free-running oscillator wanders a little from frame to frame.
+    hold.speed = Math.sign(hold.speed) * clamp(Math.abs(hold.speed) * (1 + (Math.random() - 0.5) * 0.1), min, max)
+    hold.roll = (((hold.roll + hold.speed * seconds) % LINES) + LINES) % LINES
+  }
+  verticalHold.set(layer, hold)
+  return Math.floor(hold.roll)
+}
+
+/** Line shift (line fraction) per line: a random walk on lines without standard H sync, recaptured on good ones. */
+function horizontalDrift(lines: Uint8Array): Float32Array {
+  const shift = new Float32Array(LINES + 1)
+  let driftUs = 0
+  for (let line = 1; line <= LINES; line++) {
+    driftUs = lines[line]
+      ? driftUs * H_RECAPTURE
+      : clamp(driftUs + (Math.random() * 2 - 1) * H_DRIFT_STEP_US, -H_DRIFT_MAX_US, H_DRIFT_MAX_US)
+    shift[line] = driftUs / LINE_US
+  }
+  return shift
+}
+
+/** Display brightness 0..1: raw view plots voltage, TV view maps black..peak white. */
+function displayLevel(voltage: number, tv: boolean): number {
+  return tv ? clamp((voltage - VOLTAGE.black) / (VOLTAGE.peakWhite - VOLTAGE.black), 0, 1) : normalizeVoltage(voltage)
+}
+
+/** Shown value (0..255) of a source colour channel after the chain, inverted by an odd number of inverting stages. */
+function shownChannel(channel: number, inverted: boolean, tv: boolean): number {
+  let y = channel / 255
+  y = y < 0 ? 0 : y > 1 ? 1 : y
+  // displayLevel() of the voltage, with clamp() inlined.
+  const voltage = VOLTAGE.black + (inverted ? 1 - y : y) * (VOLTAGE.peakWhite - VOLTAGE.black)
+  const level = tv ? (voltage - VOLTAGE.black) / (VOLTAGE.peakWhite - VOLTAGE.black) : (voltage - VOLTAGE.syncTip) / (VOLTAGE.peakWhite - VOLTAGE.syncTip)
+  return Math.round((level < 0 ? 0 : level > 1 ? 1 : level) * 255)
+}
+
+// --- Frame renderer ----------------------------------------------------------
+// Per-pixel work only uses per-column tables (u and everything derived from it), per-row values and
+// one mux code per stage read through a cursor that only moves forward along the line.
+
+const ZONE_INDEX = new Map(LINE_ZONES.map((span, index) => [span.zone, index]))
+const SYNC_TIP_ZONE = ZONE_INDEX.get('sync-tip') as number
+const BURST_ZONE = ZONE_INDEX.get('color-burst') as number
+const ACTIVE_ZONE = ZONE_INDEX.get('active-video') as number
+const ACTIVE_SPAN = ACTIVE.end - ACTIVE.start
+const GREY = DEFAULT_LUMINANCE * 255
+/** Opaque black, RGBA bytes as one little-endian 32-bit word. */
+const OPAQUE = 0xff000000
+
+/** Column tables of a frame row: `u` and the values the signal model derives from it. */
+type Columns = {
+  u: Float64Array
+  /** Index into LINE_ZONES. */
+  zone: Uint8Array
+  /** µs from 0H (`inSync`). */
+  sinceSync: Float64Array
+  /** Visual subcarrier in the burst and in the picture (hue error). */
+  burst: Float64Array
+  chroma: Float64Array
+  /** Source raster column. */
+  pixel: Int32Array
+}
+
+function createColumns(width: number): Columns {
+  return {
+    u: new Float64Array(width), zone: new Uint8Array(width), sinceSync: new Float64Array(width),
+    burst: new Float64Array(width), chroma: new Float64Array(width), pixel: new Int32Array(width),
+  }
+}
+
+function zoneIndex(u: number): number {
+  for (let index = 0; index < LINE_ZONES.length; index++) if (u >= LINE_ZONES[index].start && u < LINE_ZONES[index].end) return index
+  return LINE_ZONES.length - 1
+}
+
+/** Fill `columns` for a row; `lineShift` (line fraction) moves a row whose H sync is lost. */
+function fillColumns(columns: Columns, uStart: number, uSpan: number, lineShift: number) {
+  const width = columns.u.length
+  for (let x = 0; x < width; x++) {
+    let u = uStart + (x / width) * uSpan
+    if (lineShift !== 0) u = (((u + lineShift) % 1) + 1) % 1
+    columns.u[x] = u
+    columns.zone[x] = zoneIndex(u)
+    columns.sinceSync[x] = u * LINE_US - H_SYNC_US
+    columns.burst[x] = Math.sin(u * SUBCARRIER_RAD_PER_LINE)
+    columns.chroma[x] = Math.sin((u - ACTIVE.start) * SUBCARRIER_RAD_PER_LINE)
+    columns.pixel[x] = Math.round(clamp((u - ACTIVE.start) / ACTIVE_SPAN, 0, 1) * (RASTER_WIDTH - 1))
+  }
+}
+
+/** Unshifted column tables per canvas width and view (they never change). */
+const columnCache = new Map<string, Columns>()
+
+function viewColumns(width: number, uStart: number, uSpan: number): Columns {
+  const key = `${width}:${uStart}:${uSpan}`
+  let columns = columnCache.get(key)
+  if (!columns) {
+    columns = createColumns(width)
+    fillColumns(columns, uStart, uSpan, 0)
+    columnCache.set(key, columns)
+  }
+  return columns
+}
+
+/** Index of the timeline write in force at frame cycle `target` (`timelineCodeAt`); -1 = before the first. */
+function writeIndex(at: Float64Array, target: number): number {
+  let low = 0
+  let high = at.length - 1
+  let found = -1
+  while (low <= high) {
+    const middle = (low + high) >> 1
+    if (at[middle] <= target) {
+      found = middle
+      low = middle + 1
+    } else {
+      high = middle - 1
+    }
+  }
+  return found
+}
+
+function drawFrame(
+  ctx: FrameContext,
+  layer: Exclude<SignalLayer, 'original'>,
+  ports: PortStreams,
+  pixels: Uint8ClampedArray | null,
+  displayMode: DisplayMode,
+  colorMode: ColorMode,
+): ReceiverLock | null {
+  const { width, height } = ctx.canvas
+  const image = ctx.createImageData(width, height)
+  const out = new Uint32Array(image.data.buffer, image.data.byteOffset, width * height)
+  const tv = displayMode === 'tv'
+  const color = colorMode === 'color'
+  const rows = tv ? TV_ROWS : RAW_ROWS
+  const uStart = tv ? ACTIVE.start : 0
+  const uSpan = tv ? ACTIVE_SPAN : 1
+  const timelines = [ports.encoder ?? EMPTY_TIMELINE, ...(layer === 'decoded' ? [ports.decoder ?? EMPTY_TIMELINE] : [])]
+  const stages = timelines.length
+  // TV view behaves like a receiver: non-standard V sync rolls the picture, non-standard H sync shifts lines.
+  const lock = tv ? layerSync(layer, timelines) : null
+  const roll = lock ? verticalRoll(layer, lock.vertical) : 0
+  const shift = lock ? horizontalDrift(lock.lines) : null
+
+  const fixedColumns = viewColumns(width, uStart, uSpan)
+  const shiftedColumns = createColumns(width)
+  const writes = timelines.map((timeline) => timeline.at)
+  const writeCodes = timelines.map((timeline) => timeline.codes)
+  /** Per stage: write index in force and mux code; per pixel: the codes along the chain. */
+  const cursor = new Int32Array(stages)
+  const codes = new Uint8Array(stages)
+  const screenRow = (row: number) => Math.floor((row / rows.length) * height)
+
+  for (let row = 0; row < rows.length; row++) {
+    const y0 = screenRow(row)
+    const y1 = Math.min(height, Math.max(y0 + 1, screenRow(row + 1)))
+    // More lines than screen rows (raw view): a line drawn over completely by the next one is skipped.
+    if (row + 1 < rows.length && screenRow(row + 1) === y0 && Math.min(height, Math.max(y0 + 1, screenRow(row + 2))) >= y1) continue
+    const line = tv ? RAW_ROWS[(TV_RAW_INDEX[row] + roll) % LINES] : rows[row]
+    const lineShift = shift ? shift[line] : 0
+    let columns = fixedColumns
+    if (lineShift !== 0) {
+      fillColumns(shiftedColumns, uStart, uSpan, lineShift)
+      columns = shiftedColumns
+    }
+    const { u: us, zone: zones, sinceSync, burst, chroma, pixel } = columns
+
+    // Per-line values of the signal model.
+    const type = lineClass(line)
+    const visible = type === 'visible'
+    const burstOn = BURST_BLANKED[line] !== 1
+    const rasterBase = visible && pixels ? (rasterRow(line) as number) * RASTER_WIDTH : -1
+    const alternationSign = line & 1 ? 1 : -1
+    const lineCycle = line - 1
+    let previousTarget = Infinity
+
+    for (let x = 0; x < width; x++) {
+      const u = us[x]
+      // Mux codes at this point: cursors advance along the line (restart after a wrap of a shifted line).
+      const target = (lineCycle + u) * LINE_CYCLES
+      let noBlackOrSync = true
+      let inversions = 0
+      let burstInversions = 0
+      for (let stage = 0; stage < stages; stage++) {
+        const at = writes[stage]
+        const stageCodes = writeCodes[stage]
+        let index = cursor[stage]
+        if (target < previousTarget) index = writeIndex(at, target)
+        else while (index + 1 < at.length && at[index + 1] <= target) index++
+        cursor[stage] = index
+        const code = stageCodes.length === 0 ? MUX.video : stageCodes[index >= 0 ? index : stageCodes.length - 1]
+        codes[stage] = code
+        if (code === MUX.black || code === MUX.sync) noBlackOrSync = false
+        else if (code === MUX.invertedVideo) inversions++
+        else if (code === MUX.invertedBurst) {
+          inversions++
+          burstInversions++
+        }
+      }
+      previousTarget = target
+
+      // Clean composite at this point (`inSync` / `cleanSignalAt`).
+      const zone = zones[x]
+      const since = sinceSync[x]
+      const half = 2 * line + (since >= HALF_LINE_US ? 1 : 0)
+      const equalizing = EQUALIZING_HALF_LINES[half] === 1
+      const sync = !equalizing && FIELD_SYNC_HALF_LINES[half] !== 1
+        ? zone === SYNC_TIP_ZONE
+        : since >= 0 && since % HALF_LINE_US < (equalizing ? EQUALIZING_PULSE_US : BROAD_PULSE_US)
+
+      let rgba: number
+      if (color && visible && noBlackOrSync && !sync && zone === ACTIVE_ZONE) {
+        // Picture: source colour, inverted by an odd number of inverting stages, hue error from `bi`.
+        const offset = rasterBase >= 0 ? (rasterBase + pixel[x]) * 4 : -1
+        const sr = offset >= 0 ? (pixels as Uint8ClampedArray)[offset] : GREY
+        const sg = offset >= 0 ? (pixels as Uint8ClampedArray)[offset + 1] : GREY
+        const sb = offset >= 0 ? (pixels as Uint8ClampedArray)[offset + 2] : GREY
+        const inverted = inversions % 2 === 1
+        const alternation = alternationSign * chroma[x]
+        const gain = (burstInversions % 2 === 1 ? -1 : 1) * CHROMA_ERROR_GAIN * alternation
+        const red = sr + (sb - sr) * gain
+        const green = sg + (sg - GREY) * gain
+        const blue = sb + (red - sb) * gain
+        rgba = OPAQUE | (shownChannel(blue, inverted, tv) << 16) | (shownChannel(green, inverted, tv) << 8) | shownChannel(red, inverted, tv)
+      } else {
+        let voltage: number
+        if (sync) voltage = VOLTAGE.syncTip
+        else if (type === 'field-sync') voltage = VOLTAGE.blanking
+        else if (zone === BURST_ZONE && burstOn) voltage = VOLTAGE.blanking + VOLTAGE.burstAmplitude * burst[x]
+        else if (zone !== ACTIVE_ZONE) voltage = VOLTAGE.blanking
+        else if (!visible) voltage = VOLTAGE.black
+        else {
+          let luminance = DEFAULT_LUMINANCE
+          if (rasterBase >= 0) {
+            const offset = (rasterBase + pixel[x]) * 4
+            const source = pixels as Uint8ClampedArray
+            luminance = (source[offset] * LUMA_R + source[offset + 1] * LUMA_G + source[offset + 2] * LUMA_B) / 255
+          }
+          voltage = VOLTAGE.black + clamp(luminance, 0, 1) * (VOLTAGE.peakWhite - VOLTAGE.black)
+        }
+        // 4051 stages (`muxOutput`): fixed sync / black inputs, the inverting path mirrors black ↔ peak white.
+        for (let stage = 0; stage < stages; stage++) {
+          const code = codes[stage]
+          if (code === MUX.sync) voltage = VOLTAGE.syncTip
+          else if (code === MUX.black) voltage = VOLTAGE.black
+          else if (code === MUX.invertedVideo || code === MUX.invertedBurst) voltage = VOLTAGE.black + VOLTAGE.peakWhite - voltage
+        }
+        const level = Math.round(displayLevel(voltage, tv) * 255)
+        rgba = OPAQUE | (level << 16) | (level << 8) | level
+      }
+      out[y0 * width + x] = rgba
+    }
+    // Remaining screen rows of this line are copies of the first.
+    for (let y = y0 + 1; y < y1; y++) out.copyWithin(y * width, y0 * width, (y0 + 1) * width)
+  }
+
+  ctx.putImageData(image, 0, 0)
+  return lock ? { vertical: lock.vertical } : null
+}
+
+// ---------------------------------------------------------------------------
+// Driver
+// ---------------------------------------------------------------------------
+
+export const palDriver: VideoStandardDriver = {
+  name: 'PAL',
+  formatLabel: `PAL ${LINES} / ${FRAME_RATE * 2}i · ${RASTER_WIDTH}×${RASTER_HEIGHT}`,
+  lines: LINES,
+  frameRate: FRAME_RATE,
+  lineDurationUs: LINE_US,
+  lineCycles: LINE_CYCLES,
+  frameCycles: FRAME_CYCLES,
+  rasterWidth: RASTER_WIDTH,
+  rasterHeight: RASTER_HEIGHT,
+  pixelAspect: PIXEL_ASPECT,
+  syncSliceVoltage: SYNC_SLICE_VOLTAGE,
+  lineZones: LINE_ZONES,
+  lineZone,
+  lineZoneName,
+  layerSignalAt,
+  rasterPosition,
+  sourceVoltageAtCycle,
+  drawFrame,
+}
+

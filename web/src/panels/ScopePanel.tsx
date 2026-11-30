@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import type { AvrRun } from '../avrRuntime'
-import { clamp, type LineZone, type PortStreams, type SignalLayer } from '../videoDriver'
-import { videoDriver } from '../videoStandard'
+import type { AvrRun } from '../avr-emulator/avrRuntime'
+import { clamp, type LineZone, type PortStreams, type SignalLayer } from '../video-driver/videoDriver'
+import { videoDriver } from '../video-driver/videoStandard'
 import type { PanelChrome } from './panelChrome'
 
 /** Point of the frame under the scope cursor. */
@@ -111,6 +111,57 @@ function FrameRangeBar({ view, onChange }: { view: FrameView; onChange: (view: F
   </div>
 }
 
+/**
+ * Static scope layers for a canvas size and view: background (grid and line-zone shading) and the line
+ * separators drawn over the traces. They only change with the size or the view, not per snapshot, and
+ * each colour is filled or stroked as one path instead of one call per line zone.
+ */
+function drawStaticLayers(w: number, h: number, view: FrameView): { background: HTMLCanvasElement; separators: HTMLCanvasElement } {
+  const layer = () => Object.assign(document.createElement('canvas'), { width: w, height: h })
+  const background = layer()
+  const separators = layer()
+  const contentWidth = w / (view.end - view.start)
+  const panPx = view.start * contentWidth
+  const lineWidth = contentWidth / videoDriver.lines
+
+  const bg = background.getContext('2d')
+  if (bg) {
+    bg.fillStyle = '#090d12'
+    bg.fillRect(0, 0, w, h)
+    bg.strokeStyle = '#26313a'
+    bg.lineWidth = 1
+    bg.beginPath()
+    for (let x = 0; x <= w; x += w / 16) { bg.moveTo(x, 0); bg.lineTo(x, h) }
+    for (let y = 0; y <= h; y += h / 8) { bg.moveTo(0, y); bg.lineTo(w, y) }
+    bg.stroke()
+    for (const span of videoDriver.lineZones) {
+      bg.fillStyle = ZONE_COLORS[span.zone]
+      bg.beginPath()
+      for (let frameLine = 1; frameLine <= videoDriver.lines; frameLine++) {
+        const lineX = ((frameLine - 1) / videoDriver.lines) * contentWidth - panPx
+        if (lineX + lineWidth < 0 || lineX > w) continue
+        bg.rect(lineX + span.start * lineWidth, 0, (span.end - span.start) * lineWidth, h)
+      }
+      bg.fill()
+    }
+  }
+
+  const sep = separators.getContext('2d')
+  if (sep) {
+    sep.strokeStyle = '#26313a'
+    sep.lineWidth = 0.45
+    sep.beginPath()
+    for (let frameLine = 1; frameLine <= videoDriver.lines; frameLine++) {
+      const screenX = frameLine / videoDriver.lines * contentWidth - panPx
+      if (screenX < 0 || screenX > w) continue
+      sep.moveTo(screenX, 0)
+      sep.lineTo(screenX, h)
+    }
+    sep.stroke()
+  }
+  return { background, separators }
+}
+
 function Scope({ original, encoded, decoded, pixels, avrRun, onCursor, onCursorLeave, onViewChange, redraw, viewVersion }: {
   original: boolean
   encoded: boolean
@@ -130,7 +181,15 @@ function Scope({ original, encoded, decoded, pixels, avrRun, onCursor, onCursorL
   /** Mirror of `view` for the native wheel listener and canvas drags. */
   const viewRef = useRef<FrameView>(FULL_FRAME)
   const dragRef = useRef<{ x: number; view: FrameView } | null>(null)
+  /** Pointers down on the canvas (pointerId → clientX): one drags, two pinch. */
+  const pointersRef = useRef(new Map<number, number>())
+  /** Pinch start: finger distance, view, and the frame point between the fingers (kept under them). */
+  const pinchRef = useRef<{ distance: number; view: FrameView; anchor: number } | null>(null)
+  /** Last touch tap, for double-tap. */
+  const lastTapRef = useRef<{ time: number; x: number } | null>(null)
   const [hover, setHover] = useState<{ u: number; line: number } | null>(null)
+  /** Cached static layers and the size and view they were drawn for. */
+  const layersRef = useRef<{ key: string; background: HTMLCanvasElement; separators: HTMLCanvasElement } | null>(null)
   const setView = useCallback((next: FrameView) => {
     viewRef.current = next
     setViewState(next)
@@ -139,6 +198,30 @@ function Scope({ original, encoded, decoded, pixels, avrRun, onCursor, onCursorL
 
   /** Frame fraction under a horizontal canvas fraction. */
   const frameAt = (screenFraction: number) => viewRef.current.start + screenFraction * (viewRef.current.end - viewRef.current.start)
+  /** Horizontal canvas fraction (0..1) of a client x. */
+  const screenFraction = (canvas: HTMLCanvasElement, clientX: number) => {
+    const rect = canvas.getBoundingClientRect()
+    return clamp((clientX - rect.left) / rect.width, 0, 1)
+  }
+  /** Double-click / double-tap: show just the line under the pointer. */
+  const zoomToLine = (canvas: HTMLCanvasElement, clientX: number) => {
+    const { line: frameLine } = lineAt(frameAt(screenFraction(canvas, clientX)))
+    setView({ start: (frameLine - 1) / videoDriver.lines, end: frameLine / videoDriver.lines })
+  }
+  /** Readout cursor (and the cross on the original picture) at a client x. */
+  const showCursor = (canvas: HTMLCanvasElement, clientX: number) => {
+    const point = lineAt(frameAt(screenFraction(canvas, clientX)))
+    setHover(point)
+    onCursor(point.u, point.line)
+  }
+  /** Pointer up / cancel: a remaining finger continues as a drag from where it is. */
+  const releasePointer = (pointerId: number) => {
+    const pointers = pointersRef.current
+    pointers.delete(pointerId)
+    if (pointers.size < 2) pinchRef.current = null
+    const [remaining] = pointers.values()
+    dragRef.current = remaining === undefined ? null : { x: remaining, view: viewRef.current }
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -153,25 +236,13 @@ function Scope({ original, encoded, decoded, pixels, avrRun, onCursor, onCursorL
     // The visible window [start, end] of the frame stretched over the canvas width.
     const contentWidth = w / (view.end - view.start)
     const panPx = view.start * contentWidth
+    const layersKey = `${w}x${h}:${view.start}:${view.end}`
+    if (layersRef.current?.key !== layersKey) layersRef.current = { key: layersKey, ...drawStaticLayers(w, h, view) }
+    const { background, separators } = layersRef.current
 
     const drawScope = (pixels: Uint8ClampedArray | null) => {
       if (cancelled) return
-      ctx.fillStyle = '#090d12'
-      ctx.fillRect(0, 0, w, h)
-      ctx.strokeStyle = '#26313a'
-      ctx.lineWidth = 1
-      for (let x = 0; x <= w; x += w / 16) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke() }
-      for (let y = 0; y <= h; y += h / 8) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke() }
-
-      const lineWidth = contentWidth / videoDriver.lines
-      for (let frameLine = 1; frameLine <= videoDriver.lines; frameLine++) {
-        const lineX = ((frameLine - 1) / videoDriver.lines) * contentWidth - panPx
-        if (lineX + lineWidth < 0 || lineX > w) continue
-        for (const span of videoDriver.lineZones) {
-          ctx.fillStyle = ZONE_COLORS[span.zone]
-          ctx.fillRect(lineX + span.start * lineWidth, 0, (span.end - span.start) * lineWidth, h)
-        }
-      }
+      ctx.drawImage(background, 0, 0)
 
       if (hover) {
         ctx.save()
@@ -202,13 +273,8 @@ function Scope({ original, encoded, decoded, pixels, avrRun, onCursor, onCursorL
       if (original) drawContinuous('#dce7e4', 'original')
       if (encoded && avrRun?.validEncoder) drawContinuous('#50e3c2', 'encoded')
       if (decoded && avrRun?.validDecoder) drawContinuous('#ff8c42', 'decoded')
-      for (let frameLine = 1; frameLine <= videoDriver.lines; frameLine++) {
-        const screenX = frameLine / videoDriver.lines * contentWidth - panPx
-        if (screenX < 0 || screenX > w) continue
-        ctx.strokeStyle = '#26313a'; ctx.lineWidth = 0.45
-        ctx.beginPath(); ctx.moveTo(screenX, 0); ctx.lineTo(screenX, h); ctx.stroke()
-      }
       ctx.restore()
+      ctx.drawImage(separators, 0, 0)
     }
 
     drawScope(pixels)
@@ -256,30 +322,61 @@ function Scope({ original, encoded, decoded, pixels, avrRun, onCursor, onCursorL
 
   return <div className="scope-canvas-wrap">
     <canvas ref={ref} width={980} height={280} aria-label={`${videoDriver.name} frame oscilloscope`}
-      title="Wheel: zoom · drag: pan · double-click: zoom to that line"
-      onMouseDown={(event) => {
-        if (event.button !== 0) return
+      title="Wheel or pinch: zoom · drag: pan · double-click / double-tap: zoom to that line"
+      onPointerDown={(event) => {
+        if (event.pointerType === 'mouse' && event.button !== 0) return
+        const canvas = event.currentTarget
+        canvas.setPointerCapture(event.pointerId)
+        const pointers = pointersRef.current
+        pointers.set(event.pointerId, event.clientX)
+        if (pointers.size === 2) {
+          // Second finger: pinch zoom around the point between the fingers.
+          const [a, b] = pointers.values()
+          pinchRef.current = { distance: Math.max(1, Math.abs(a - b)), view: viewRef.current, anchor: frameAt(screenFraction(canvas, (a + b) / 2)) }
+          dragRef.current = null
+          return
+        }
         dragRef.current = { x: event.clientX, view: viewRef.current }
+        if (event.pointerType !== 'touch') return
+        showCursor(canvas, event.clientX)
+        const last = lastTapRef.current
+        if (last && event.timeStamp - last.time < 300 && Math.abs(event.clientX - last.x) < 24) {
+          zoomToLine(canvas, event.clientX)
+          lastTapRef.current = null
+        } else {
+          lastTapRef.current = { time: event.timeStamp, x: event.clientX }
+        }
       }}
-      onMouseMove={(event) => {
-        const rect = event.currentTarget.getBoundingClientRect()
-        const point = lineAt(frameAt(clamp((event.clientX - rect.left) / rect.width, 0, 1)))
-        setHover(point)
-        onCursor(point.u, point.line)
+      onPointerMove={(event) => {
+        const canvas = event.currentTarget
+        const pointers = pointersRef.current
+        if (pointers.has(event.pointerId)) pointers.set(event.pointerId, event.clientX)
+        const pinch = pinchRef.current
+        if (pinch && pointers.size >= 2) {
+          const [a, b] = pointers.values()
+          const span = clamp((pinch.view.end - pinch.view.start) * pinch.distance / Math.max(1, Math.abs(a - b)), MIN_SPAN, 1)
+          const nextStart = clamp(pinch.anchor - screenFraction(canvas, (a + b) / 2) * span, 0, 1 - span)
+          setView({ start: nextStart, end: nextStart + span })
+          return
+        }
+        // Mouse: hover readout; touch: only while a finger is down (no hover).
+        if (event.pointerType === 'mouse' || pointers.has(event.pointerId)) showCursor(canvas, event.clientX)
         const drag = dragRef.current
-        if (drag) {
+        if (drag && pointers.has(event.pointerId)) {
           const span = drag.view.end - drag.view.start
-          const nextStart = clamp(drag.view.start - ((event.clientX - drag.x) / rect.width) * span, 0, 1 - span)
+          const nextStart = clamp(drag.view.start - ((event.clientX - drag.x) / canvas.getBoundingClientRect().width) * span, 0, 1 - span)
           setView({ start: nextStart, end: nextStart + span })
         }
       }}
-      onDoubleClick={(event) => {
-        const rect = event.currentTarget.getBoundingClientRect()
-        const { line: frameLine } = lineAt(frameAt(clamp((event.clientX - rect.left) / rect.width, 0, 1)))
-        setView({ start: (frameLine - 1) / videoDriver.lines, end: frameLine / videoDriver.lines })
+      onDoubleClick={(event) => zoomToLine(event.currentTarget, event.clientX)}
+      onPointerUp={(event) => releasePointer(event.pointerId)}
+      onPointerCancel={(event) => releasePointer(event.pointerId)}
+      onPointerLeave={(event) => {
+        // The touch readout stays where the finger lifted; the mouse readout leaves with the pointer.
+        if (event.pointerType !== 'mouse' || pointersRef.current.size > 0) return
+        setHover(null)
+        onCursorLeave()
       }}
-      onMouseUp={() => { dragRef.current = null }}
-      onMouseLeave={() => { dragRef.current = null; setHover(null); onCursorLeave() }}
     />
     <div className="scope-range-row">
       <FrameRangeBar view={view} onChange={setView} />

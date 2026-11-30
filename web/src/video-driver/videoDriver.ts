@@ -235,12 +235,17 @@ export interface VideoStandardDriver {
   rasterPosition(line: number, u: number): { x: number; y: number } | null
 
   /**
-   * Composite at X1 pin 20 at a CPU cycle (exact line position), as output by the
+   * Composite voltage at X1 pin 20 (the board's video input: pin 20 of the input SCART connector X1) at a CPU
+   * cycle (exact line position), as output by the
    * 4051 for `muxCode`. Encoder input: `MUX.video`; decoder input: encoder mux code.
+   * Read by the firmware comparator on every `in ACSR`, so it must not allocate.
    */
-  sourceSampleAtCycle(pixels: Uint8ClampedArray | null, cycle: number, muxCode?: MuxCode): SignalSample
+  sourceVoltageAtCycle(pixels: Uint8ClampedArray | null, cycle: number, muxCode?: MuxCode): number
 
-  /** Renders the encoded or decoded firmware output as a video frame. */
+  /**
+   * Renders the encoded or decoded firmware output as a video frame. Returns the TV receiver's lock state
+   * (TV view), or null where no receiver is modelled (raw view).
+   */
   drawFrame(
     ctx: FrameContext,
     layer: Exclude<SignalLayer, 'original'>,
@@ -248,5 +253,8 @@ export interface VideoStandardDriver {
     pixels: Uint8ClampedArray | null,
     displayMode: DisplayMode,
     colorMode: ColorMode,
-  ): void
+  ): ReceiverLock | null
 }
+
+/** TV receiver lock of a drawn frame: `vertical` = the field sync follows the standard. */
+export type ReceiverLock = { vertical: boolean }

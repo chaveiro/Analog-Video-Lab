@@ -1,5 +1,5 @@
-import { EEPROM_KEY_BYTES, type AvrRun, type CoreRunState, type FirmwareCore } from '../avrRuntime'
-import { MUX, MUX_MASK } from '../videoDriver'
+import { EEPROM_KEY_BYTES, type AvrRun, type CoreRunState, type FirmwareCore } from '../avr-emulator/avrRuntime'
+import { MUX, MUX_MASK } from '../video-driver/videoDriver'
 
 const hex = (value: number, width = 2) => value.toString(16).padStart(width, '0').toUpperCase()
 
@@ -10,22 +10,25 @@ export type UiFps = (typeof UI_FPS_OPTIONS)[number]
 /** Board pins as used by encoder.asm / decoder.asm (PB2, PB5, PB6 are decoder-only). */
 const PORT_BIT_NAMES: Record<'PORTB' | 'PORTD', string[]> = {
   PORTB: ['AIN0 comparator +', 'AIN1 comparator −', 'Data window (Q9)', 'VCXO pull osc0', 'Clamp (4066)', 'VCXO pull osc1', 'SCART switch', 'VCO stable'],
-  PORTD: ['unused', 'unused', 'unused', '4051 A', '4051 B', '4051 C', 'unused', 'n/a'],
+  PORTD: ['unused', 'unused', 'unused', 'MUX (4051) A', 'MUX (4051) B', 'MUX (4051) C', 'unused', 'n/a'],
 }
 
 const MUX_INPUT_NAMES: Record<number, string> = {
-  [MUX.video]: 'vn normal video (X0)',
-  [MUX.black]: 'pr black (X1)',
-  [MUX.invertedBurst]: 'bi inverted burst (X2)',
-  [MUX.invertedVideo]: 'vi inverted video (X4)',
-  [MUX.sync]: 'sy sync (X5)',
+  [MUX.video]: 'X0 vn normal video',
+  [MUX.black]: 'X1 pr black',
+  [MUX.invertedBurst]: 'X2 bi inverted burst',
+  [MUX.invertedVideo]: 'X4 vi inverted video',
+  [MUX.sync]: 'X5 sy sync',
 }
 
 function PortValue({ label, value }: { label: 'PORTB' | 'PORTD'; value: number }) {
   const pin = label === 'PORTD' ? 'PD' : 'PB'
   const muxCode = value & MUX_MASK
   return <div className="port-status">
-    <strong>{label} <code>0x{hex(value)}</code>{label === 'PORTD' && <span> → 4051 {MUX_INPUT_NAMES[muxCode] ?? `X${muxCode >> 3} (unused)`}</span>}</strong>
+    <div className="port-head">
+      <strong>{label} <code>0x{hex(value)}</code></strong>
+      {label === 'PORTD' && <span>Mux (4051) {MUX_INPUT_NAMES[muxCode] ?? `X${muxCode >> 3} unused`}</span>}
+    </div>
     <div className="port-bits">
       {PORT_BIT_NAMES[label].map((description, bit) => {
         const high = ((value >> bit) & 1) === 1
@@ -75,9 +78,9 @@ export function RunControls({ running, onToggle, onReset }: {
   onReset: () => void
 }) {
   return <div className="run-controls">
-    <button className={`run core${running.encoder ? ' active' : ''}`} aria-pressed={running.encoder} onClick={() => onToggle('encoder')}>{running.encoder ? 'Ⅱ Encoder' : '▶ Encoder'}</button>
-    <button className={`run core${running.decoder ? ' active' : ''}`} aria-pressed={running.decoder} onClick={() => onToggle('decoder')}>{running.decoder ? 'Ⅱ Decoder' : '▶ Decoder'}</button>
-    <button className="run reset" onClick={onReset} aria-label="Reset both firmware cores">↺ Reset</button>
+    <button className={`run core${running.encoder ? ' active' : ''}`} aria-pressed={running.encoder} title={running.encoder ? 'Pause the encoder core (state kept)' : 'Run the encoder core'} onClick={() => onToggle('encoder')}>{running.encoder ? '⏸ Encoder' : '▶ Encoder'}</button>
+    <button className={`run core${running.decoder ? ' active' : ''}`} aria-pressed={running.decoder} title={running.decoder ? 'Pause the decoder core (state kept)' : 'Run the decoder core'} onClick={() => onToggle('decoder')}>{running.decoder ? '⏸ Decoder' : '▶ Decoder'}</button>
+    <button className="run reset" onClick={onReset} aria-label="Reset both firmware cores" title="Reset both firmware cores (firmware and EEPROM reload on the next start)">↺ Reset</button>
   </div>
 }
 

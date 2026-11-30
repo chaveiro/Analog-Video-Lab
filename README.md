@@ -21,14 +21,16 @@ in real time, showing what each one does to the analog video signal:
   FuBK, grey scale + multiburst + PLUGE, crosshatch), with gratings at their real frequencies. Regenerate them
   with `npm run test-cards`.
 - **Scope:** one continuous trace of the whole frame (625 lines × 64 µs ≈ 40 ms) for the original, encoded
-  and decoded signals, with line zones shaded. Zoom from the full frame down to a single line (mouse wheel,
-  double-click a line, or the two-knob range bar); the readout gives time, line, position in the line, zone and
+  and decoded signals, with line zones shaded. Zoom from the full frame down to a single line (mouse wheel or
+  pinch, double-click or double-tap a line, or the two-knob range bar); the readout gives time, line, position in the line, zone and
   voltages.
-- **Firmware Emulator:** start / pause each core, runtime metrics (firmware frame rate, dropped frames and
+- **Firmware Emulator:** run (▶) / pause (⏸) each core, reset both, runtime metrics (firmware frame rate, dropped frames and
   cycles, mux switches), UI refresh rate, CPU state (PC, registers, SREG, PORTB / PORTD with pin meanings,
   Timer0, hardware stack, EEPROM key), firmware HEX selection and EEPROM editors (bytes or Intel HEX) that can
   be applied to the running AVRs.
-- The video standard is a replaceable driver (`web/src/pal.ts`), so another standard such as NTSC can be
+- **TV receiver model:** the TV view checks the sync pulses against PAL; a non-standard field sync makes the
+  picture roll (and, after 10 s, shows NO SIGNAL), a non-standard line sync shifts lines sideways.
+- The video standard is a replaceable driver (`web/src/video-driver/pal.ts`), so another standard such as NTSC can be
   added without touching the panels or the firmware runtime.
 
 Open the online version at <https://chaveiro.github.io/Analog-Video-Lab/>, or run it locally:
@@ -117,7 +119,7 @@ sync/burst/video windows and inserts the reference pulses and data lines.
 
 
 
-## Firmware 
+## Files on this repo 
 
 | | |
 |---|---|

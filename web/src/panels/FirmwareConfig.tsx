@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { EEPROM_KEY_BYTES, EEPROM_SIZE, erasedEeprom, sameBytes, type FirmwareCore } from '../avrRuntime'
-import { createEepromHex, parseEepromHex } from '../ihex'
+import { EEPROM_KEY_BYTES, EEPROM_SIZE, erasedEeprom, sameBytes, type FirmwareCore } from '../avr-emulator/avrRuntime'
+import { createEepromHex, parseEepromHex } from '../avr-emulator/ihex'
 
 const EEPROM_ROW = 8
 
@@ -136,8 +136,10 @@ export function FirmwareSelection({ hex, onSelectDefault, onUpload }: {
   return <div className="firmware-selection">
     {(['encoder', 'decoder'] as const).map((core) => <div className="firmware-choice" key={core}>
       <div className="firmware-choice-title"><h3>{core === 'encoder' ? 'Encoder' : 'Decoder'} HEX</h3><span>{hex[core] ? 'Selected' : 'Loading'}</span></div>
-      <button className="default-firmware" onClick={() => onSelectDefault(core)}>Use default {core} HEX</button>
-      <label className="upload-firmware">Upload {core} HEX<input type="file" accept=".hex,.eep,.txt" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) onUpload(file, core) }} /></label>
+      <div className="firmware-choice-actions">
+        <button className="default-firmware" onClick={() => onSelectDefault(core)}>Use default {core} HEX</button>
+        <label className="upload-firmware">Upload {core} HEX<input type="file" accept=".hex,.eep,.txt" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) onUpload(file, core) }} /></label>
+      </div>
     </div>)}
   </div>
 }

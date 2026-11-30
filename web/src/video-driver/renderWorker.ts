@@ -7,7 +7,10 @@ import type { ColorMode, DisplayMode, PortStreams, SignalLayer } from './videoDr
  * worker over a MessageChannel (they never pass through the UI thread).
  */
 
-type WorkerScope = { onmessage: ((event: MessageEvent<RenderMessage>) => void) | null }
+type WorkerScope = {
+  onmessage: ((event: MessageEvent<RenderMessage>) => void) | null
+  postMessage: (message: RenderLockMessage) => void
+}
 
 export type RenderView = {
   layer: Exclude<SignalLayer, 'original'>
@@ -25,12 +28,16 @@ export type RenderMessage =
 /** Firmware worker → render worker (over the channel port). */
 export type RenderPortsMessage = { type: 'ports'; ports: PortStreams }
 
+/** Render worker → UI, when it changes: TV vertical lock (null in raw view, where no receiver is modelled). */
+export type RenderLockMessage = { type: 'lock'; vertical: boolean | null }
+
 const scope = globalThis as unknown as WorkerScope
 let context: OffscreenCanvasRenderingContext2D | null = null
 let pixels: Uint8ClampedArray | null = null
 let view: RenderView | null = null
 let ports: PortStreams | null = null
 let scheduled = false
+let lastVertical: boolean | null | undefined
 
 // Messages only store the latest state; a draw that runs late renders the newest frame, never a backlog.
 const scheduleDraw = () => {
@@ -38,7 +45,10 @@ const scheduleDraw = () => {
   scheduled = true
   setTimeout(() => {
     scheduled = false
-    if (context && view && ports) videoDriver.drawFrame(context, view.layer, ports, pixels, view.displayMode, view.colorMode)
+    if (!context || !view || !ports) return
+    const vertical = videoDriver.drawFrame(context, view.layer, ports, pixels, view.displayMode, view.colorMode)?.vertical ?? null
+    if (vertical !== lastVertical) scope.postMessage({ type: 'lock', vertical })
+    lastVertical = vertical
   }, 0)
 }
 

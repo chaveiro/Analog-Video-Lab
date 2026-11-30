@@ -1,7 +1,7 @@
 import { CPU, avrInstruction } from 'avr8js'
 import { parseIntelHex } from './ihex'
-import { MUX, MUX_CODES, MUX_MASK, muxTimeline, type MuxCode, type MuxTimeline, type PortEvent } from './videoDriver'
-import { videoDriver } from './videoStandard'
+import { MUX, MUX_CODES, MUX_MASK, muxTimeline, type MuxCode, type MuxTimeline, type PortEvent } from '../video-driver/videoDriver'
+import { videoDriver } from '../video-driver/videoStandard'
 
 export type { PortEvent }
 
@@ -124,7 +124,6 @@ const WATCHDOG_BASE_TIMEOUT_CYCLES = 150_000
 /** AT90S1200 hardware stack: 3 return addresses; a 4th push drops the oldest. */
 const HARDWARE_STACK_DEPTH = 3
 const OPCODE_RET = 0x9508
-const isRcall = (opcode: number) => (opcode & 0xf000) === 0xd000
 
 /** ACSR bit 5: analog comparator output, 1 when AIN0 (PB0) > AIN1 (PB1). */
 const ACO = 0x20
@@ -146,8 +145,9 @@ const MUX_SETTLE_CYCLES = 1
 /** SEI and RETI: the AVR executes one more instruction before servicing an interrupt. */
 const OPCODE_SEI = 0x9478
 const OPCODE_RETI = 0x9518
-/** Port-write history kept per core, in frames; snapshots carry only the latest frame. */
-const EVENT_HISTORY_FRAMES = 2
+/** Port-write history kept per core, in frames; snapshots carry only one frame, which may end a few steps
+ *  before the board's time (the encoder worker runs ahead of the decoder worker). */
+const EVENT_HISTORY_FRAMES = 4
 
 type InterruptConfig = Parameters<CPU['setInterruptFlag']>[0]
 const TIMER0_OVF: InterruptConfig = { address: 2, flagRegister: TIFR, flagMask: TOV0, enableRegister: TIMSK, enableMask: TOV0 }
@@ -170,6 +170,10 @@ type Core = {
   watchdogResets: number
   /** 64-byte data EEPROM, read through EEAR/EECR/EEDR. */
   eeprom: Uint8Array
+  /** Source time per CPU cycle, `1 + clockError(core)`; updated when PORTB changes. */
+  clockScale: number
+  /** Watchdog timeout in source time from WDTCR (Infinity when disabled); updated when WDTCR is written. */
+  watchdogLimit: number
   /** Watchdog / power-on reset: PC = 0, I/O registers and SREG cleared, ports low. */
   reset(): void
 }
@@ -180,27 +184,46 @@ function installCore(
   kind: FirmwareCore,
   events: PortEvent[],
   comparator: (core: Core) => boolean,
+  onPortD?: (cycle: number, value: number) => void,
 ): Core {
   const flash = new Uint16Array(FLASH_WORDS)
   programFlash(flash, hex)
   const cpu = new CPU(flash, 512)
+  const recordPortD = (value: number) => {
+    events.push({ cycle: core.time, port: 'D', value })
+    onPortD?.(core.time, value)
+  }
   const core: Core = {
     cpu, kind, timerWritten: false, time: START_PHASE_CYCLES[kind], portB: 0, portD: 0,
     watchdogStart: START_PHASE_CYCLES[kind], stackDepth: 0, maxStackDepth: 0, stackOverflows: 0, watchdogResets: 0,
-    eeprom: eeprom.slice(),
+    eeprom: eeprom.slice(), clockScale: 1, watchdogLimit: Infinity,
     reset() {
       cpu.data.fill(0, IO_START, SREG + 1)
       cpu.reset()
       core.portB = 0
       core.portD = 0
-      events.push({ cycle: core.time, port: 'D', value: 0 }, { cycle: core.time, port: 'B', value: 0 })
+      core.clockScale = 1 + clockError(core)
+      core.watchdogLimit = Infinity
+      recordPortD(0)
+      events.push({ cycle: core.time, port: 'B', value: 0 })
       core.stackDepth = 0
       core.watchdogStart = core.time
     },
   }
+  core.clockScale = 1 + clockError(core)
 
-  cpu.writeHooks[PORTD] = (value) => { core.portD = value & 0xff; events.push({ cycle: core.time, port: 'D', value: core.portD }); return true }
-  cpu.writeHooks[PORTB] = (value) => { core.portB = value & 0xff; events.push({ cycle: core.time, port: 'B', value: core.portB }); return true }
+  cpu.writeHooks[PORTD] = (value) => { core.portD = value & 0xff; recordPortD(core.portD); return true }
+  cpu.writeHooks[PORTB] = (value) => {
+    core.portB = value & 0xff
+    core.clockScale = 1 + clockError(core)
+    events.push({ cycle: core.time, port: 'B', value: core.portB })
+    return true
+  }
+  cpu.writeHooks[WDTCR] = (value) => {
+    cpu.data[WDTCR] = value
+    core.watchdogLimit = value & WDE ? WATCHDOG_BASE_TIMEOUT_CYCLES * 2 ** (value & WDP_MASK) : Infinity
+    return true
+  }
   cpu.writeHooks[EEAR] = (value) => { cpu.data[EEAR] = value & EEAR_MASK; return true }
   cpu.writeHooks[EECR] = (value) => {
     if (value & EERE) {
@@ -252,25 +275,22 @@ function stepInstruction(core: Core) {
   avrInstruction(cpu)
   if (!core.timerWritten) advanceTimer(cpu, cpu.cycles - before)
 
-  if (isRcall(opcode)) pushReturnAddress(core)
+  if ((opcode & 0xf000) === 0xd000) pushReturnAddress(core)
   else if (opcode === OPCODE_RET || opcode === OPCODE_RETI) core.stackDepth = Math.max(0, core.stackDepth - 1)
 
-  if (opcode !== OPCODE_SEI && opcode !== OPCODE_RETI) {
-    const interrupting = cpu.interruptsEnabled && cpu.nextInterrupt >= 0
+  // No avr8js clock events are used, so `tick()` only matters when an interrupt is due.
+  if (opcode !== OPCODE_SEI && opcode !== OPCODE_RETI && cpu.nextInterrupt >= 0 && cpu.interruptsEnabled) {
     const beforeInterrupt = cpu.cycles
     cpu.tick()
-    if (interrupting) {
-      cpu.cycles += INTERRUPT_EXTRA_CYCLES
-      advanceTimer(cpu, cpu.cycles - beforeInterrupt)
-      pushReturnAddress(core)
-    }
+    cpu.cycles += INTERRUPT_EXTRA_CYCLES
+    advanceTimer(cpu, cpu.cycles - beforeInterrupt)
+    pushReturnAddress(core)
   }
 
   // A slower clock (positive error) stretches every cycle in source time.
-  core.time += (cpu.cycles - before) * (1 + clockError(core))
+  core.time += (cpu.cycles - before) * core.clockScale
 
-  const wdtcr = cpu.data[WDTCR]
-  if (wdtcr & WDE && core.time - core.watchdogStart > WATCHDOG_BASE_TIMEOUT_CYCLES * 2 ** (wdtcr & WDP_MASK)) {
+  if (core.time - core.watchdogStart > core.watchdogLimit) {
     core.watchdogResets++
     core.reset()
   }
@@ -327,83 +347,191 @@ function dropOldEvents(events: PortEvent[], fromCycle: number, limit = events.le
   return count
 }
 
-/** Copy of the events in the last frame before `cycles`. */
+/** Copy of the events in the frame ending at source time `cycles` (later events are left out). */
 function lastFrameEvents(events: PortEvent[], cycles: number): PortEvent[] {
   const fromCycle = cycles - videoDriver.frameCycles
-  let start = events.length
+  let end = events.length
+  while (end > 0 && events[end - 1].cycle > cycles) end--
+  let start = end
   while (start > 0 && events[start - 1].cycle >= fromCycle) start--
-  return events.slice(start)
+  return events.slice(start, end)
 }
 
+/** PORTD writes (4051 select codes) and their source times: what the decoder's X1 pin 20 receives from the encoder. */
+export type MuxWrites = { cycles: Float64Array; codes: Uint8Array }
+
+/** One board's part of a snapshot, taken at source time `time`. */
+export type BoardSnapshot = {
+  time: number
+  /** 4051 mux timeline of the frame ending at `time`. */
+  timeline: MuxTimeline
+  /** Port writes since reset. */
+  writes: number
+  cycles: number
+  valid: boolean
+  status: CoreStatus
+}
+
+/**
+ * One AT90S1200 board (core, port-write history, comparator input) on the shared source time axis.
+ * The encoder board hands its PORTD writes over with `takeWrites`; the decoder board receives them with
+ * `feedInput` as its X1 pin 20 input. Boards can run in one thread or in separate workers.
+ */
+export type Board = {
+  readonly kind: FirmwareCore
+  /** Source time this board has reached. */
+  time(): number
+  setSource(pixels: Uint8ClampedArray | null): void
+  /** Run until source time `until`; `length` is this step's span (time a paused board missed is skipped). */
+  run(until: number, length: number): void
+  /** Decoder: append encoder PORTD writes (in time order) to the X1 pin 20 input. */
+  feedInput(writes: MuxWrites): void
+  /** Encoder: PORTD writes since the last call, for the decoder input. */
+  takeWrites(): MuxWrites
+  /**
+   * State for the UI with the mux timeline of the frame ending at `at` (default: now). A `frozen` (paused)
+   * board drives one latched PORTD code, so its timeline is that code over the whole frame.
+   */
+  snapshot(at?: number, frozen?: boolean): BoardSnapshot
+  /** Drop port writes older than the kept history. */
+  trim(): void
+  setEeprom(eeprom: Uint8Array): void
+  /** Program new flash and reset the core (EEPROM is kept). */
+  loadFirmware(hex: string): void
+}
+
+export function createBoard(kind: FirmwareCore, hex: string, eeprom: Uint8Array): Board {
+  const events: PortEvent[] = []
+  let dropped = 0
+  let sourcePixels: Uint8ClampedArray | null = null
+
+  // Encoder: PORTD writes not handed over yet.
+  let outCycles: number[] = []
+  let outCodes: number[] = []
+  // Decoder: X1 pin 20 carries the encoder 4051 output; replay its PORTD writes up to the board's time.
+  const inCycles: number[] = []
+  const inCodes: number[] = []
+  let inIndex = 0
+  let inCode: MuxCode = MUX.video
+  const inputAt = (time: number): MuxCode => {
+    while (inIndex < inCycles.length && inCycles[inIndex] + MUX_SETTLE_CYCLES <= time) inCode = inCodes[inIndex++]
+    return inCode
+  }
+
+  // Sync slicer on AIN0/AIN1: ACO = 1 while the composite is above the slice level, 0 during sync.
+  const comparator = kind === 'encoder'
+    ? (board: Core) => videoDriver.sourceVoltageAtCycle(sourcePixels, board.time) >= videoDriver.syncSliceVoltage
+    : (board: Core) => videoDriver.sourceVoltageAtCycle(sourcePixels, board.time, inputAt(board.time)) >= videoDriver.syncSliceVoltage
+  const onPortD = kind === 'encoder'
+    ? (cycle: number, value: number) => { outCycles.push(cycle); outCodes.push(value & MUX_MASK) }
+    : undefined
+  const core = installCore(hex, eeprom, kind, events, comparator, onPortD)
+
+  return {
+    kind,
+    time: () => core.time,
+    setSource(pixels) { sourcePixels = pixels },
+    run(until, length) {
+      // Time spent paused is skipped (the chip was frozen, the watchdog too).
+      const pausedFor = until - length - core.time
+      if (pausedFor > 0) {
+        core.time += pausedFor
+        core.watchdogStart += pausedFor
+      }
+      while (core.time < until) stepInstruction(core)
+    },
+    feedInput({ cycles, codes }) {
+      for (let index = 0; index < cycles.length; index++) {
+        inCycles.push(cycles[index])
+        inCodes.push(codes[index])
+      }
+    },
+    takeWrites() {
+      const writes = { cycles: Float64Array.from(outCycles), codes: Uint8Array.from(outCodes) }
+      outCycles = []
+      outCodes = []
+      return writes
+    },
+    snapshot(at = core.time, frozen = false) {
+      const frame = lastFrameEvents(events, at)
+      const latched = core.portD & MUX_MASK
+      return {
+        time: at,
+        timeline: frozen ? { at: Float64Array.of(0), codes: Uint8Array.of(latched) } : muxTimeline(frame, videoDriver),
+        writes: dropped + events.length,
+        cycles: core.cpu.cycles,
+        valid: frozen ? MUX_CODES.includes(latched) : validPortVideo(frame),
+        status: coreStatus(core),
+      }
+    },
+    trim() {
+      dropped += dropOldEvents(events, core.time - EVENT_HISTORY_FRAMES * videoDriver.frameCycles)
+      if (inIndex > 0) {
+        inCycles.splice(0, inIndex)
+        inCodes.splice(0, inIndex)
+        inIndex = 0
+      }
+    },
+    setEeprom(bytes) { core.eeprom = bytes.slice() },
+    loadFirmware(flash) {
+      programFlash(core.cpu.progMem, flash)
+      core.reset()
+    },
+  }
+}
+
+/** UI snapshot from the two boards' parts. */
+export function combineSnapshots(encoder: BoardSnapshot, decoder: BoardSnapshot, firmwareFps: number, droppedCycles: number): AvrRun {
+  return {
+    enc: encoder.timeline,
+    dec: decoder.timeline,
+    encoderWrites: encoder.writes,
+    decoderWrites: decoder.writes,
+    cyclesEncoder: encoder.cycles,
+    cyclesDecoder: decoder.cycles,
+    validEncoder: encoder.valid,
+    validDecoder: decoder.valid,
+    encoderStatus: encoder.status,
+    decoderStatus: decoder.status,
+    firmwareFps,
+    droppedCycles,
+  }
+}
+
+/** Both boards in one thread (headless runs and tests); the app runs them in two workers (signalWorker.ts). */
 export function createFirmwareRuntime(
   encoderHex: string,
   decoderHex: string,
   encoderEeprom: Uint8Array,
   decoderEeprom: Uint8Array,
 ): FirmwareRuntime {
-  const enc: PortEvent[] = []
-  const dec: PortEvent[] = []
-  let sourcePixels: Uint8ClampedArray | null = null
+  const encoder = createBoard('encoder', encoderHex, encoderEeprom)
+  const decoder = createBoard('decoder', decoderHex, decoderEeprom)
+  const boards = { encoder, decoder }
 
   // Both boards share one source time axis (the cable). `sourceTime` advances by exactly `length`
   // per step; each running board executes until its own clock has reached it.
   let sourceTime = 0
-
-  // Decoder X1 pin 20 carries the encoder 4051 output: replay encoder PORTD writes up to that instant.
-  let encoderOutputIndex = 0
-  let encoderOutputCode: MuxCode = MUX.video
-  const encoderOutputAt = (time: number): MuxCode => {
-    while (encoderOutputIndex < enc.length && enc[encoderOutputIndex].cycle + MUX_SETTLE_CYCLES <= time) {
-      const event = enc[encoderOutputIndex++]
-      if (event.port === 'D') encoderOutputCode = event.value & MUX_MASK
-    }
-    return encoderOutputCode
-  }
-
-  // Sync slicer on AIN0/AIN1: ACO = 1 while the composite is above the slice level, 0 during sync.
-  const encoder = installCore(encoderHex, encoderEeprom, 'encoder', enc, (core) =>
-    videoDriver.sourceSampleAtCycle(sourcePixels, core.time).voltage >= videoDriver.syncSliceVoltage)
-  const decoder = installCore(decoderHex, decoderEeprom, 'decoder', dec, (core) =>
-    videoDriver.sourceSampleAtCycle(sourcePixels, core.time, encoderOutputAt(core.time)).voltage >= videoDriver.syncSliceVoltage)
-
-  /** Run a board up to `until`; time spent paused is skipped (the chip was frozen, the watchdog too). */
-  const runUntil = (core: Core, until: number, length: number) => {
-    const pausedFor = until - length - core.time
-    if (pausedFor > 0) {
-      core.time += pausedFor
-      core.watchdogStart += pausedFor
-    }
-    while (core.time < until) stepInstruction(core)
-  }
-
   let firmwareWindowStart = performance.now()
   let firmwareWindowCycles = 0
-  let droppedCycles = 0
-  let encoderDropped = 0
-  let decoderDropped = 0
-
-  /** Keep a bounded history of port writes. */
-  const trimHistory = () => {
-    const history = EVENT_HISTORY_FRAMES * videoDriver.frameCycles
-    // The decoder only lags the encoder by one step, so old encoder writes are already replayed;
-    // apply any that are not before dropping them.
-    const fromCycle = encoder.time - history
-    encoderOutputAt(fromCycle - MUX_SETTLE_CYCLES)
-    const dropped = dropOldEvents(enc, fromCycle, encoderOutputIndex)
-    encoderOutputIndex -= dropped
-    encoderDropped += dropped
-    decoderDropped += dropOldEvents(dec, decoder.time - history)
-  }
+  /** Run state of the last step: a paused board shows its latched mux code. */
+  let lastRunning: CoreRunState = { encoder: true, decoder: true }
 
   return {
     step(length: number, pixels?: Uint8ClampedArray | null, running: CoreRunState = { encoder: true, decoder: true }) {
-      sourcePixels = pixels ?? sourcePixels
+      if (pixels) {
+        encoder.setSource(pixels)
+        decoder.setSource(pixels)
+      }
+      lastRunning = running
       if (!running.encoder && !running.decoder) return
       firmwareWindowCycles += length
       sourceTime += length
-      if (running.encoder) runUntil(encoder, sourceTime, length)
-      if (running.decoder) runUntil(decoder, sourceTime, length)
-      trimHistory()
+      if (running.encoder) encoder.run(sourceTime, length)
+      decoder.feedInput(encoder.takeWrites())
+      if (running.decoder) decoder.run(sourceTime, length)
+      encoder.trim()
+      decoder.trim()
     },
     snapshot() {
       const now = performance.now()
@@ -411,31 +539,13 @@ export function createFirmwareRuntime(
       const firmwareFps = firmwareWindowCycles / videoDriver.frameCycles / elapsedSeconds
       firmwareWindowStart = now
       firmwareWindowCycles = 0
-      const encFrame = lastFrameEvents(enc, encoder.time)
-      const decFrame = lastFrameEvents(dec, decoder.time)
-      return {
-        enc: muxTimeline(encFrame, videoDriver),
-        dec: muxTimeline(decFrame, videoDriver),
-        encoderWrites: encoderDropped + enc.length,
-        decoderWrites: decoderDropped + dec.length,
-        cyclesEncoder: encoder.cpu.cycles,
-        cyclesDecoder: decoder.cpu.cycles,
-        validEncoder: validPortVideo(encFrame),
-        validDecoder: validPortVideo(decFrame),
-        encoderStatus: coreStatus(encoder),
-        decoderStatus: coreStatus(decoder),
-        firmwareFps,
-        droppedCycles,
-      }
+      return combineSnapshots(encoder.snapshot(undefined, !lastRunning.encoder), decoder.snapshot(undefined, !lastRunning.decoder), firmwareFps, 0)
     },
     setEeprom(kind: FirmwareCore, eeprom: Uint8Array) {
-      const core = kind === 'encoder' ? encoder : decoder
-      core.eeprom = eeprom.slice()
+      boards[kind].setEeprom(eeprom)
     },
     loadFirmware(kind: FirmwareCore, hex: string) {
-      const core = kind === 'encoder' ? encoder : decoder
-      programFlash(core.cpu.progMem, hex)
-      core.reset()
+      boards[kind].loadFirmware(hex)
     },
   }
 }

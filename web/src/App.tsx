@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type HTMLAttributes, type ReactNode } from 'react'
 import './App.css'
-import { erasedEeprom, type AvrRun, type CoreRunState, type FirmwareCore } from './avrRuntime'
+import { erasedEeprom, type AvrRun, type CoreRunState, type FirmwareCore } from './avr-emulator/avrRuntime'
 import { cancelConversion, convertToStandardMp4 } from './media'
 import { attachVideoSource, isHlsUrl, isImageUrl, loadSourcePresets, localPathFileName, parseMediaUrl, type SourcePreset } from './videoSource'
 import { SourcePresetSelect } from './SourcePresetSelect'
 import { loadImagePixels } from './sourceRaster'
-import { videoDriver } from './videoStandard'
+import { videoDriver } from './video-driver/videoStandard'
 import { FirmwareEmulatorPanel } from './panels/FirmwareEmulatorPanel'
 import type { UiFps } from './panels/FirmwareStatus'
 import { ScopePanel, type ScopeCursor } from './panels/ScopePanel'
+import { CreditsPanel, DancingLogo } from './panels/CreditsPanel'
 import { VideoPanel, type ConnectRenderer, type PanelView } from './panels/VideoPanel'
 import type { PanelChrome } from './panels/panelChrome'
 
@@ -56,7 +57,10 @@ function App() {
     decoded: { displayMode: 'tv', colorMode: 'color' },
   })
   const [menuOpen, setMenuOpen] = useState(false)
+  /** The link box is shown only after "Load Url" is clicked. */
+  const [linkOpen, setLinkOpen] = useState(false)
   const [scopeOpen, setScopeOpen] = useState(true)
+  const [creditsOpen, setCreditsOpen] = useState(false)
   const [sectionOrder, setSectionOrder] = useState<SectionId[]>(['videos', 'emulator', 'scope'])
   const [dropTarget, setDropTarget] = useState<{ id: SectionId; after: boolean } | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -140,19 +144,20 @@ function App() {
     }
   }
 
-  /** Show a still image, or play a remote video or HLS (.m3u8) link directly; frames are scaled to the raster when sampled. */
-  const setSourceLink = (text: string, presets: SourcePreset[] = sourcePresets) => {
+  /** Show a still image, or play a remote video or HLS (.m3u8) link directly; frames are scaled to the raster when sampled.
+   *  Returns whether a source was loaded. */
+  const setSourceLink = (text: string, presets: SourcePreset[] = sourcePresets): boolean => {
     // Typed local paths cannot be read by a page: open the file picker so the user selects that file.
     const localName = localPathFileName(text)
     if (localName !== null) {
-      setStatus(`Browsers cannot open typed paths — select ${localName || 'the file'} in the dialog, or drop it on the link box`)
+      setStatus(`Browsers cannot open typed paths — select ${localName || 'the file'} in the dialog, or drop it on the toolbar`)
       fileInputRef.current?.click()
-      return
+      return false
     }
     const url = parseMediaUrl(text)
     if (!url) {
       setStatus('Enter an http(s) video, .m3u8 or image link, or a local file path')
-      return
+      return false
     }
     if (sourceUrl.startsWith('blob:')) URL.revokeObjectURL(sourceUrl)
     setAvrRun(null)
@@ -160,8 +165,10 @@ function App() {
     const preset = presets.find((entry) => entry.url === url.href)
     const image = isImageUrl(url.href)
     const kind = image ? 'Still image' : isHlsUrl(url.href) ? 'HLS stream' : 'Video link'
-    setSourceLabel(`${preset ? `${preset.group} · ${preset.label} · ` : ''}${kind} · ${url.hostname} · scaled to ${videoDriver.rasterWidth}×${videoDriver.rasterHeight}`)
+    // Two lines (preset, then kind / host / raster); the label is plain text, shown with `white-space: pre-line`.
+    setSourceLabel(`${preset ? `${preset.group} · ${preset.label} · ` : ''} ${videoDriver.rasterWidth}×${videoDriver.rasterHeight} \n ${kind}: ${url.hostname}`)
     setStatus(`${image ? 'Showing' : 'Playing'} ${preset?.label ?? url.hostname}`)
+    return true
   }
 
   /** Preset dropdown: put the link in the link box and load it. */
@@ -201,7 +208,7 @@ function App() {
       return null
     }
 
-    const worker = new Worker(new URL('./signalWorker.ts', import.meta.url), { type: 'module' })
+    const worker = new Worker(new URL('./avr-emulator/signalWorker.ts', import.meta.url), { type: 'module' })
     workerRef.current = worker
     worker.onerror = (event) => {
       setFirmwareRunning({ encoder: false, decoder: false })
@@ -247,6 +254,8 @@ function App() {
     worker.postMessage({ type: running ? 'stop' : 'start', core })
     setFirmwareRunning((current) => core ? { ...current, [core]: !running } : { encoder: !running, decoder: !running })
     if (!running) setEmulatorOpen(true)
+    const name = core ? `${core[0].toUpperCase()}${core.slice(1)}` : 'Emulators (encoder + decoder)'
+    setStatus(running ? `${name} paused · state kept` : `${name} running`)
   }
 
   /** Stop both cores and discard their state; the next start reloads firmware and EEPROM. */
@@ -257,7 +266,7 @@ function App() {
     setFirmwareRunning({ encoder: false, decoder: false })
     setAvrRun(null)
     setRunningEeprom(null)
-    setStatus('Firmware reset')
+    setStatus('Emulators reset · firmware and EEPROM reload on the next start')
   }
 
   // Snapshot rate only: the firmware keeps running in real time in the worker.
@@ -422,38 +431,47 @@ function App() {
   }
 
   return <main>
-    <header className="topbar"><div><div className="mark">LAB</div><div><h1>Analog Video Lab + Encoder/Decoder</h1><p>Emulator · Analyzer · Processing with AVR Microcontroller simulator</p></div></div><div className="status"><i />{status}</div>
+    <header className="topbar"><div><div className="mark" title="LAB"><DancingLogo className="mark-logo" still label="Analog Video Lab logo" /></div><div><h1>Analog TV Video Lab</h1><p>Analyzer · Encoder Decoder · AVR Emulation</p></div></div>
+      {/* Remounted per message, so its fade-out (5 s, CSS) restarts. */}
+      <div className="status" key={status} role="status"><i />{status}</div>
       <div className="app-menu" ref={menuRef}>
         <button className="config-menu" aria-label="Menu" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>☰</button>
         {menuOpen && <div className="menu-popup" role="menu">
           <button role="menuitemcheckbox" aria-checked={emulatorOpen} onClick={menuAction(() => setEmulatorOpen((open) => !open))}>Firmware emulator</button>
           <button role="menuitemcheckbox" aria-checked={scopeOpen} onClick={menuAction(() => setScopeOpen((open) => !open))}>Scope</button>
+          <button role="menuitemcheckbox" aria-checked={creditsOpen} onClick={menuAction(() => setCreditsOpen((open) => !open))}>Credits</button>
         </div>}
       </div>
     </header>
 
-    <div className="toolbar">
-      <label className={`source-button${converting ? ' disabled' : ''}`} aria-disabled={converting}>Load video<input ref={fileInputRef} type="file" disabled={converting} accept="video/*,.avi,.mp4,.mkv,.mov" onChange={(e) => { if (e.target.files?.[0]) setSource(e.target.files[0]); e.target.value = '' }} /></label>
-      <form className="source-link" onSubmit={(event) => {
-        event.preventDefault()
-        if (convertingRef.current) {
-          cancelledRef.current = true
-          cancelConversion()
-          return
-        }
-        setSourceLink(new FormData(event.currentTarget).get('link')?.toString() ?? '')
-      }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
-        const file = event.dataTransfer.files[0]
-        if (!file) return
-        event.preventDefault()
-        setSource(file)
-      }}>
-        <input ref={linkInputRef} name="link" type="text" disabled={converting} placeholder="Video / .m3u8 link, local path, or drop a file" aria-label="Video link" />
-        <button type="submit" className={converting ? 'cancel' : ''}>{converting ? 'Cancel' : 'Load link'}</button>
-      </form>
+    {creditsOpen && <CreditsPanel onClose={() => setCreditsOpen(false)} />}
+
+    {/* Presets first; "Load Url" opens the link box, "Open" a file. A file can be dropped anywhere on the toolbar. */}
+    <div className="toolbar" onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }} onDrop={(event) => {
+      const file = event.dataTransfer.files[0]
+      if (!file || convertingRef.current) return
+      event.preventDefault()
+      setSource(file)
+    }}>
       <SourcePresetSelect presets={sourcePresets} value={selectedPresetUrl} disabled={converting} onSelect={selectPreset} />
-      {converting && <div className="transport"><span>Converting {Math.round(conversionProgress * 100)}%</span></div>}
-      <button className="run" onClick={() => toggleFirmware()} title="Start or pause both firmware cores (encoder and decoder)">{firmwareRunning.encoder || firmwareRunning.decoder ? 'Ⅱ Pause Emulators' : '▶ Start Emulators'}</button>
+      {linkOpen
+        ? <form className="source-link" onSubmit={(event) => {
+          event.preventDefault()
+          if (setSourceLink(new FormData(event.currentTarget).get('link')?.toString() ?? '')) setLinkOpen(false)
+        }} onKeyDown={(event) => { if (event.key === 'Escape') setLinkOpen(false) }}>
+          <button type="submit" className="load" disabled={converting}>Load</button>
+          <input ref={linkInputRef} name="link" type="text" autoFocus disabled={converting} defaultValue={sourceUrl.startsWith('blob:') ? '' : sourceUrl}
+            placeholder="Video / .m3u8 / image link or local path" aria-label="Video link" />
+          <button type="button" className="close" aria-label="Close the link box" title="Close (Esc)" onClick={() => setLinkOpen(false)}>×</button>
+        </form>
+        : <button className="source-button" disabled={converting} title="Enter a video, .m3u8 or image link" onClick={() => setLinkOpen(true)}>Load Url</button>}
+      <button className="source-button" disabled={converting} title="Open a local video file (or drop one on the toolbar)" onClick={() => fileInputRef.current?.click()}>Open</button>
+      <input ref={fileInputRef} type="file" hidden disabled={converting} accept="video/*,.avi,.mp4,.mkv,.mov" onChange={(e) => { if (e.target.files?.[0]) setSource(e.target.files[0]); e.target.value = '' }} />
+      {converting && <div className="transport"><span>Converting {Math.round(conversionProgress * 100)}%</span>
+        <button className="cancel" onClick={() => { cancelledRef.current = true; cancelConversion() }}>Cancel</button></div>}
+      {firmwareRunning.encoder || firmwareRunning.decoder || avrRun
+        ? <button className="run" onClick={resetFirmware} title="Reset both firmware cores (firmware and EEPROM reload on the next start); pause each core from the Firmware Emulator panel">↺ Reset Emulators</button>
+        : <button className="run" onClick={() => toggleFirmware()} title="Start both firmware cores (encoder and decoder)">▶ Start Emulators</button>}
     </div>
 
     {sectionOrder.map((id) => sections[id])}

@@ -97,7 +97,8 @@ docker run -d --name analog-video-lab -p 8080:8080 \
 
 ## Publish to GitHub Container Registry
 
-`docker-push.sh` builds the image for `linux/amd64` and `linux/arm64` with `docker buildx` and pushes it to
+`docker-push.sh` builds the image with `docker buildx` (default platform `linux/amd64`; set
+`PLATFORMS=linux/amd64,linux/arm64` for both) and pushes it to
 `ghcr.io/chaveiro/analog-video-lab`:
 
 ```sh

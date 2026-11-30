@@ -34,26 +34,38 @@ Docker: see [deployment/README.md](../deployment/README.md) (`http://localhost:8
 
 ### Toolbar
 
+Left to right (on phones the presets and the open link box take their own rows). A video file can be dropped
+anywhere on the toolbar. Status messages appear in the top bar and fade out after 5 s.
+
 | Control | What it does |
 |---|---|
-| **Load video** | Pick a local video file; it is converted in the browser (FFmpeg WASM) to 720×576, 25 fps, PAL pixel aspect, and played. A second click while converting is ignored; the link button becomes **Cancel**. |
-| **Link box** | Any http(s) video, `.m3u8` (HLS) or image link, played as is. A typed local path (`K:\…\clip.mov`, `/home/…`) opens the file picker, since pages cannot read local paths. Files can also be dropped on it. |
 | **Preset dropdown** | Entries of `public/config/sources.json` and its M3U playlists, grouped; picking one loads it at once. |
-| **Start / Pause Emulators** | Starts or pauses both firmware cores. |
+| **Load Url** | Opens the link box: any http(s) video, `.m3u8` (HLS) or image link, played as is (**Load**, or Enter; **×** or Esc closes it). A typed local path (`K:\…\clip.mov`, `/home/…`) opens the file picker, since pages cannot read local paths. |
+| **Open** | Pick a local video file; it is converted in the browser (FFmpeg WASM) to 720×576, 25 fps, PAL pixel aspect, and played. While converting, the progress box shows **Cancel**. |
+| **Start / Reset Emulators** | Starts both firmware cores; once started, resets both (firmware and EEPROM reload on the next start). Pause each core from the Firmware Emulator panel. |
 
 ### Video panels
 
 - **Original:** the source as loaded (still image or `<video>`), with a cross showing the point under the scope cursor.
 - **Encoded / Decoded:** pictures rebuilt only from the firmware's 4051 mux output (`PORTD`). They show NO SIGNAL
-  until the firmware drives valid mux codes.
+  until the firmware drives valid mux codes. In **TV** view, when the receiver has no vertical lock (field sync not
+  standard, e.g. the encoded signal), the picture rolls under a 10 s countdown and then a semi-transparent NO SIGNAL
+  covers it (the picture keeps rendering underneath); **Ignore, show anyway** hides it until the lock returns and is
+  lost again. It disappears as soon as the lock returns.
 - Per panel: **TV / Raw** (visible picture, or all 625 lines including sync, burst and VBI, interlaced) and
   **Color / B&W**; **↗** expands a panel to the full row (4:3, fitted to the window).
+- **TV** behaves like a receiver: it checks the panel's sync pulses against PAL (4.7 µs line sync, 2.35 µs
+  equalizing and 27.3 µs broad pulses at their half-line positions; a constant line-phase offset is accepted).
+  Non-standard V sync (e.g. the encoded signal, which has no equalizing/broad pulses) makes the picture roll at a
+  random, wandering speed; lines without a standard H sync are shifted left/right by a random walk. **Raw** is
+  never moved.
 - The label under each picture gives the source (preset, kind, host, raster) or the output format (PAL 625 / 50i · 720×576).
 
 ### Firmware Emulator panel
 
-- Header: **▶ Encoder**, **▶ Decoder** (pause / resume each core, state kept), **↺ Reset** (drop both cores),
-  **⚙** (configuration area, hidden by default), **×** (close; reopen from ☰).
+- Header: **▶ / ⏸ Encoder**, **▶ / ⏸ Decoder** (run / pause each core, state kept; a paused core keeps driving its
+  last 4051 code, so its panel and scope show that latched code over the whole frame), **↺ Reset** (drop both cores),
+  **▼ / ▲** (show / hide the configuration area, hidden by default), **×** (close; reopen from ☰).
 - **Running status → Runtime:** firmware frame rate, **UI refresh rate** selector (50, 25, 15, 10, 5, 1 fps),
   dropped UI frames, dropped CPU cycles, 4051 mux switches per frame (encoder / decoder).
 - **Running status → CPU stats** (both cores side by side): VALID / NO VALID VIDEO, port writes, PC, opcode,
@@ -73,13 +85,17 @@ Docker: see [deployment/README.md](../deployment/README.md) (`http://localhost:8
 - Zoom from the full frame to a single line: mouse wheel (around the pointer), **double-click** a line (zoom to
   that line), drag to pan, or the **range bar** (two knobs for the left and right edge, drag the window between
   them, click the track to centre it, **Full frame** to reset).
+- Touch: **pinch** to zoom (around the point between the fingers), one-finger drag to pan (the readout follows the
+  finger and stays where it lifts), **double-tap** to zoom to a line; the range bar has bigger knobs on touch screens.
 - Axis: start and end of the view (`Line 250 · 0.00 µs` … `Line 250 · 64.00 µs`); the centre readout gives frame
   time (ms), line, position in the line (µs), line type (e.g. *Visible Image*, *Field Vertical Synch pulses*), line
   zone and the voltage of each trace with its level name (sync, blanking, black, peak white).
 
 ### Layout
 
-- ☰ menu: show / hide the Firmware Emulator and the Scope.
+- ☰ menu: show / hide the Firmware Emulator, the Scope and the **Credits** (a full-height panel over the page: the
+  logo's PAL line dancing, faster on hover, and the project credits scrolling in green; hover pauses the scroll, the
+  wheel, a drag or touch scroll it, links open in a new tab, × or Esc closes it). The top-left logo dances on hover.
 - Drag a panel header to move the video row, Firmware Emulator or Scope above or below each other.
 
 ## Simulator workflow
@@ -87,6 +103,10 @@ Docker: see [deployment/README.md](../deployment/README.md) (`http://localhost:8
 The signal travels through the same chain as on the real boards. Nothing downstream of the source is drawn
 from the source picture directly: encoded and decoded signals exist only as the 4051 output selected by the
 firmware.
+
+**X1 pin 20** is each board's video input: pin 20 (composite video in) of the input SCART connector X1 (see
+[hardware/README.md](../hardware/README.md)). The encoder receives the source there, the decoder the encoder's
+output. It is not the 4051 input X1 (`pr`, black level) in the mux table below.
 
 ```mermaid
 flowchart TD
@@ -135,7 +155,10 @@ flowchart LR
     PLAYER["video element + hls.js"]
   end
   subgraph SW["signalWorker.ts"]
-    RT["avrRuntime.ts<br/>encoder + decoder cores"]
+    RT["avrRuntime.ts<br/>encoder board"]
+  end
+  subgraph DW["decoderWorker.ts"]
+    RTD["avrRuntime.ts<br/>decoder board"]
   end
   subgraph R1["renderWorker.ts (encoded)"]
     C1["OffscreenCanvas"]
@@ -148,6 +171,8 @@ flowchart LR
   PLAYER -->|"frames"| APP
   APP -->|"configure · start · stop · reset · source · fps · eeprom · firmware · ack"| SW
   SW -->|"snapshot (typed arrays transferred)"| APP
+  SW -->|"step (encoder PORTD writes) · snapshot · source · eeprom · firmware"| DW
+  DW -->|"stepped · decoder snapshot"| SW
   SW -->|"ports (MessageChannel)"| R1
   SW -->|"ports (MessageChannel)"| R2
   APP -->|"canvas · source · view"| R1
@@ -158,7 +183,10 @@ flowchart LR
 
 - **Main thread:** React UI, source loading and sampling, the scope (drawn on a normal canvas). It never runs the
   CPU cores or the per-pixel frame model.
-- **signalWorker.ts:** owns both cores, steps them in real time and publishes snapshots.
+- **signalWorker.ts:** the firmware worker. Runs the encoder board in real time, drives the decoder worker and
+  publishes snapshots.
+- **decoderWorker.ts:** started by the firmware worker; runs the decoder board one step behind the encoder, in
+  parallel with it. Each step brings the encoder's PORTD writes of that span (the decoder's X1 pin 20 input).
 - **renderWorker.ts (one per output panel):** draws the encoded or decoded frame with `videoDriver.drawFrame` on an
   OffscreenCanvas transferred from the panel. Mux timelines reach it directly from the firmware worker over a
   `MessageChannel`, bypassing the UI thread; draws are coalesced so a late draw renders the newest frame, never a backlog.
@@ -169,11 +197,18 @@ flowchart LR
 ```mermaid
 sequenceDiagram
   participant UI as Main thread
-  participant SW as signalWorker
+  participant SW as signalWorker (encoder)
+  participant DW as decoderWorker
   participant RW as renderWorkers
   loop every 16 ms
-    SW->>SW: step(cycles) both cores up to source time
+    SW->>SW: encoder runs up to source time
+    SW->>DW: step (until, encoder PORTD writes)
+    DW->>DW: decoder runs up to the same source time
+    DW-->>SW: stepped
   end
+  SW->>DW: snapshot request
+  DW-->>SW: decoder snapshot (at its last step)
+  SW->>SW: pair with the encoder state at that step
   SW->>RW: ports (mux timelines, copy)
   SW->>UI: snapshot (timelines transferred, CPU status, metrics)
   RW->>RW: drawFrame (encoded / decoded)
@@ -206,19 +241,28 @@ write counts, valid-video flags, firmware fps, dropped cycles) plus `droppedFram
 | `source` | RGBA `ArrayBuffer` |
 | `view` | layer (`encoded` / `decoded`), display mode (`tv` / `raw`), colour mode (`color` / `bw`) |
 
+| Message (signalWorker → decoderWorker) | Payload | Effect |
+|---|---|---|
+| `start` | decoder HEX, EEPROM, source pixels | Create the decoder board. |
+| `step` | `until`, `length`, `run`, encoder PORTD writes (typed arrays, transferred) | Feed the writes to X1 pin 20, run to `until` if `run`; answers `stepped`. |
+| `snapshot` | `frozen` (decoder paused) | Answers with the decoder's last-frame timeline (or, when frozen, its latched PORTD code) and status, and the `until` of its last step. |
+| `source` / `eeprom` / `firmware` | as from the UI | Forwarded for the decoder board. |
+
 ### Real-time loop and back-pressure
 
 - The CPU clock is 10 MHz: one 64 µs line is 640 cycles, a frame is 400 000 cycles (40 ms).
 - Every 16 ms the worker adds the elapsed time (capped at 100 ms) × 10 000 cycles/ms to an accumulator and steps
   both cores by up to **one frame** per tick. If it falls further behind, the excess is counted as **dropped CPU
   cycles** and skipped (never carried over), so a slow machine runs slower than real time instead of freezing.
+- The encoder and decoder run in parallel (two workers). The encoder may be at most **two steps** ahead of the
+  decoder worker; beyond that it waits, so the pair runs at the speed of the slower core.
 - A tick later than 34 ms counts as a **dropped UI frame**. The firmware frame rate shows the achieved speed.
 - Snapshots are sent at the UI refresh rate and only after the UI acknowledged the previous one. Typed arrays
   are transferred to the UI and copied to the render ports; there are no per-event objects in messages.
 
 ## Firmware emulation
 
-`avrRuntime.ts` runs each board on an [avr8js](https://github.com/wokwi/avr8js) `CPU` with AT90S1200 behaviour added:
+`avr-emulator/avrRuntime.ts` runs each board on an [avr8js](https://github.com/wokwi/avr8js) `CPU` with AT90S1200 behaviour added:
 
 | Feature | Model |
 |---|---|
@@ -233,16 +277,18 @@ write counts, valid-video flags, firmware fps, dropped cycles) plus `droppedFram
 | Clock | Each board keeps its own time: crystal error plus a ±40 ppm VCXO pull selected by PB3, and a start phase offset (from `sim/harness.py`), so the decoder really has to lock to the incoming sync. |
 
 Both boards share one source time axis (the cable). Each step advances source time by exactly the requested
-cycles and runs each running core until its own clock reaches it. Port-write history is kept for two frames;
-snapshots carry only the latest frame.
+cycles and runs each running core until its own clock reaches it. `avrRuntime.ts` exposes each core as a `Board`
+(the encoder hands over its PORTD writes, the decoder takes them as its X1 pin 20 video input), so the boards run in two
+workers in the app and in one thread with `createFirmwareRuntime` (headless runs). Port-write history is kept
+for four frames; a snapshot pairs the decoder's last frame with the encoder's frame ending at the same step.
 
 The default firmware is `public/firmware/encoder.hex` and `decoder.hex`, assembled from `firmware/*.asm` at the
 repository root (see the main [USAGE.md](../USAGE.md)).
 
 ## Signal model (PAL driver)
 
-Everything standard-specific lives in [src/pal.ts](src/pal.ts), behind the `VideoStandardDriver` interface in
-[src/videoDriver.ts](src/videoDriver.ts). [src/videoStandard.ts](src/videoStandard.ts) selects the driver.
+Everything standard-specific lives in [src/video-driver/pal.ts](src/video-driver/pal.ts), behind the `VideoStandardDriver` interface in
+[src/video-driver/videoDriver.ts](src/video-driver/videoDriver.ts). [src/video-driver/videoStandard.ts](src/video-driver/videoStandard.ts) selects the driver.
 
 | Item | Value |
 |---|---|
@@ -253,7 +299,8 @@ Everything standard-specific lives in [src/pal.ts](src/pal.ts), behind the `Vide
 | Raster | 720×576 over the 52.6 µs active line, fields 23–310 and 336–622 interlaced |
 | Sync slicer | midway between sync tip and blanking (0.15 V) |
 
-4051 select codes (PORTD & `0x38`, board level, shared by all drivers):
+4051 select codes (PORTD & `0x38`, board level, shared by all drivers; X0–X5 are the 4051 inputs, not the SCART
+connector X1):
 
 | Code | Input | Signal |
 |---|---|---|
@@ -269,8 +316,8 @@ picture, an inverted burst flips a PAL-style hue error that alternates per line.
 not modelled (it would alias on the canvases).
 
 **Adding a standard (e.g. NTSC):** implement `VideoStandardDriver` (timing, zones, levels, raster mapping,
-`layerSignalAt`, `sourceSampleAtCycle`, `drawFrame`) using the shared helpers in `videoDriver.ts`
-(`createMuxChain`, `muxTimeline`, `layerMuxCodes`, line ranges), and select it in `videoStandard.ts`. The panels,
+`layerSignalAt`, `sourceVoltageAtCycle`, `drawFrame`) using the shared helpers in `video-driver/videoDriver.ts`
+(`createMuxChain`, `muxTimeline`, `layerMuxCodes`, line ranges), and select it in `video-driver/videoStandard.ts`. The panels,
 scope, workers and firmware runtime only talk to the driver.
 
 ## Sources and configuration
@@ -333,13 +380,16 @@ web/
 └─ src/
    ├─ main.tsx, App.tsx      app shell: state, source sampling, worker wiring, toolbar, menu, layout
    ├─ App.css, index.css
-   ├─ videoDriver.ts         driver interface + standard-independent helpers (4051 chain, mux timelines)
-   ├─ pal.ts                 PAL driver
-   ├─ videoStandard.ts       selected driver
-   ├─ avrRuntime.ts          AT90S1200 cores, ports, EEPROM, snapshots
-   ├─ ihex.ts                Intel HEX parse / write
-   ├─ signalWorker.ts        firmware worker (real-time loop, snapshots)
-   ├─ renderWorker.ts        OffscreenCanvas renderer for one output panel
+   ├─ video-driver/
+   │  ├─ videoDriver.ts      driver interface + standard-independent helpers (4051 chain, mux timelines)
+   │  ├─ pal.ts              PAL driver (signal model, sync check, frame renderer)
+   │  ├─ videoStandard.ts    selected driver
+   │  └─ renderWorker.ts     OffscreenCanvas renderer for one output panel
+   ├─ avr-emulator/
+   │  ├─ avrRuntime.ts       AT90S1200 boards (cores, ports, EEPROM, snapshots)
+   │  ├─ ihex.ts             Intel HEX parse / write
+   │  ├─ signalWorker.ts     firmware worker: encoder board, real-time loop, snapshots
+   │  └─ decoderWorker.ts    decoder board, run in parallel one step behind the encoder
    ├─ videoSource.ts         link parsing, HLS (hls.js), sources.json + M3U loading
    ├─ sourceRaster.ts        still image → raster pixels
    ├─ media.ts               FFmpeg WASM conversion
@@ -350,7 +400,8 @@ web/
       ├─ ScopePanel.tsx      frame scope, range bar, readouts
       ├─ FirmwareEmulatorPanel.tsx
       ├─ FirmwareConfig.tsx  firmware HEX selection, EEPROM editor
-      └─ FirmwareStatus.tsx  run controls, runtime metrics, CPU stats
+      ├─ FirmwareStatus.tsx  run controls, runtime metrics, CPU stats
+      └─ CreditsPanel.tsx    credits panel and the dancing logo
 ```
 
 ## Development
@@ -375,6 +426,11 @@ web/
 `/healthz` endpoint on `PORT` (default 8080). The [Dockerfile](Dockerfile) builds the app in a Node 22 image and
 runs the server with `tsx`; scripts and a compose file are in [deployment](../deployment/README.md)
 (image and container `analog-video-lab`).
+
+The app is also published as a static site on GitHub Pages (<https://chaveiro.github.io/Analog-Video-Lab/>) by
+[`.github/workflows/pages.yml`](../.github/workflows/pages.yml) on every push to `main` that touches `web/`.
+`vite.config.ts` sets `base: './'` and the app fetches its assets with relative paths, so the same build works at a
+site root (Docker) and under a subpath (Pages).
 
 ## Limitations
 
