@@ -13,9 +13,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FW = os.path.join(HERE, '..', 'firmware')
 
 
+def read_asm(path):
+    """Read modern UTF-8 or legacy Windows-1252 AVRASM source text."""
+    try:
+        with open(path, 'r', encoding='utf-8') as source:
+            return source.read()
+    except UnicodeDecodeError:
+        with open(path, 'r', encoding='cp1252') as source:
+            return source.read()
+
+
 def load(path, eeprom=None):
     """Assemble a firmware file (relative includes resolved next to it)."""
-    a = Asm(open(path).read(), base=os.path.dirname(path))
+    a = Asm(read_asm(path), base=os.path.dirname(path))
     if eeprom is not None:
         a.eeprom = list(eeprom) + [0xFF] * (64 - len(eeprom))
     return a

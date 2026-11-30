@@ -1,0 +1,1265 @@
+:root {
+  --cyan: #50e3c2;
+  --orange: #ff8c42;
+  --line: #26313a;
+}
+
+main {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(circle at 70% -20%, #17302f 0, transparent 35%),
+    #090d12;
+}
+
+/* Undo the template heading defaults from index.css inside the lab (dark UI, compact type). */
+main h1,
+main h2,
+main h3 {
+  color: #dce7e4;
+  letter-spacing: 0;
+  line-height: 1.25;
+}
+
+.topbar {
+  height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 28px;
+  border-bottom: 1px solid var(--line);
+  background: #0d1319cc;
+
+  > div:first-child {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    /* Title and subtitle left-aligned; #root centres text by default. */
+    text-align: left;
+  }
+  .mark {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border: 1px solid #4fd7bd;
+    border-radius: 8px;
+    color: var(--cyan);
+    font-weight: 700;
+  }
+  h1 {
+    font-size: 15px;
+    margin: 0;
+  }
+  p {
+    font-size: 11px;
+    color: #7e9097;
+    margin: 3px 0 0;
+  }
+}
+
+.status {
+  font-size: 12px;
+  color: #91a5aa;
+
+  i {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--cyan);
+    box-shadow: 0 0 12px var(--cyan);
+    margin-right: 8px;
+  }
+}
+
+.toolbar {
+  height: 58px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 28px;
+  border-bottom: 1px solid var(--line);
+}
+
+.source-button {
+  border: 1px solid #36444b;
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 12px;
+  background: #151d24;
+}
+
+.source-button input {
+  display: none;
+}
+
+.source-button.disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.source-link {
+  display: flex;
+  min-width: 0;
+  flex: 0 1 340px;
+
+  input {
+    min-width: 0;
+    flex: 1;
+    border: 1px solid #36444b;
+    border-right: 0;
+    border-radius: 6px 0 0 6px;
+    padding: 8px 10px;
+    font-size: 12px;
+    background: #0f151a;
+    color: inherit;
+  }
+
+  button {
+    border: 1px solid #36444b;
+    border-radius: 0 6px 6px 0;
+    padding: 8px 12px;
+    font-size: 12px;
+    background: #151d24;
+    color: inherit;
+    cursor: pointer;
+
+    &.cancel {
+      border-color: #8a3b3b;
+      background: #3a1a1c;
+      color: #ffb4b4;
+    }
+  }
+
+  input:disabled {
+    opacity: 0.45;
+  }
+}
+
+/* Preset links (config sources and playlists): picking one loads it. */
+.source-presets {
+  min-width: 0;
+  flex: 0 1 260px;
+  height: 33px;
+  padding: 0 8px;
+  border: 1px solid #36444b;
+  border-radius: 6px;
+  background: #151d24;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+}
+
+.transport {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  border: 1px solid #36444b;
+  border-radius: 6px;
+  overflow: hidden;
+
+  span {
+    font: 11px 'IBM Plex Mono';
+    padding: 0 12px;
+  }
+}
+
+.run {
+  margin-left: auto;
+  background: var(--cyan);
+  border: 0;
+  color: #08201b;
+  border-radius: 6px;
+  height: 36px;
+  padding: 0 16px;
+  font-weight: 600;
+}
+
+.run-controls {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+}
+
+.run-controls .run {
+  margin-left: 0;
+}
+
+.run-controls .run.core,
+.run-controls .run.reset {
+  background: transparent;
+  border: 1px solid var(--cyan);
+  color: var(--cyan);
+}
+
+.run-controls .run.core.active {
+  background: var(--cyan);
+  color: #08201b;
+}
+
+.run-controls .run.reset {
+  border-color: var(--line);
+  color: #a3b1b4;
+}
+
+.panels {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 16px 28px;
+
+  .video-panel {
+    min-width: 0;
+
+    header {
+      height: 38px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px;
+      border: 1px solid var(--line);
+      border-bottom: 0;
+      border-radius: 7px 7px 0 0;
+      background: #111820;
+      font-size: 12px;
+
+      button {
+        border: 0;
+        background: none;
+        color: #75878d;
+      }
+    }
+    .screen {
+      aspect-ratio: 4/3;
+      background: #050709;
+      border: 1px solid var(--line);
+      border-radius: 0 0 7px 7px;
+      overflow: hidden;
+
+      video {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+    }
+  }
+
+  &.expanded {
+    grid-column: 1 / -1;
+  }
+
+  &:has(.video-panel.expanded) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  &:has(.video-panel.expanded) .video-panel:not(.expanded) {
+    display: none;
+  }
+
+  .video-panel.expanded {
+    grid-column: 1 / -1;
+    /* Keep 4:3 and fit the window height. */
+    width: min(100%, calc((100vh - 200px) * 4 / 3));
+    justify-self: center;
+  }
+
+  .video-panel {
+    display: inherit;
+    /* Panels without a format label are stretched to the row height: keep header + screen at the top. */
+    align-content: start;
+  }
+
+  .panel-tools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .video-panel header .panel-view {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+
+    button {
+      height: 20px;
+      min-width: 42px;
+      padding: 0 6px;
+      border: 1px solid #36444b;
+      border-radius: 4px;
+      background: #151d24;
+      color: var(--cyan);
+      font: 500 9px 'IBM Plex Mono', monospace;
+      cursor: pointer;
+    }
+    button:hover {
+      border-color: var(--cyan);
+    }
+  }
+}
+
+/* Sections reorder by dragging their header. */
+.panels .video-panel header,
+.page-panel > header {
+  cursor: grab;
+}
+
+.drop-before {
+  box-shadow: inset 0 3px 0 var(--cyan);
+}
+
+.drop-after {
+  box-shadow: inset 0 -3px 0 var(--cyan);
+}
+
+/* Scope: trace toggles in the left menu, the frame trace on the right. */
+.scope-panel canvas {
+  display: block;
+  width: 100%;
+  height: 280px;
+}
+
+.panel-menu .check {
+  display: grid;
+  grid-template-columns: 14px 8px 1fr;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+  color: #87999d;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+
+  input {
+    margin: 0;
+    accent-color: var(--cyan);
+  }
+  i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+
+    &.cyan {
+      background: var(--cyan);
+    }
+    &.orange {
+      background: var(--orange);
+    }
+    &.white {
+      background: #dce7e4;
+    }
+  }
+  &:has(input:checked) {
+    color: #dce7e4;
+  }
+}
+
+.app-menu {
+  position: relative;
+  margin-left: 12px;
+}
+
+.menu-popup {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  border: 1px solid #35444a;
+  border-radius: 8px;
+  background: #10171d;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .5);
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    color: #c3d0d0;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+  }
+  button:hover {
+    background: #17232a;
+  }
+  button::before {
+    content: '';
+    width: 14px;
+    color: var(--cyan);
+  }
+  button[aria-checked='true']::before {
+    content: '✓';
+  }
+}
+
+.config-menu {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #151d24;
+  color: #b7c5c5;
+  font-size: 18px;
+}
+
+/* Panel body: left menu (item groups), the selected content on the right. */
+.panel-body {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+}
+
+.panel-content {
+  min-width: 0;
+}
+
+.panel-menu {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+}
+
+.panel-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 38px;
+  padding: 0 14px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: #111820;
+  color: #87999d;
+  font-size: 11px;
+  text-align: left;
+}
+
+.panel-menu .tab-pending {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--orange);
+}
+
+.panel-menu .tab-group {
+  display: flex;
+  flex-direction: column;
+
+  > span {
+    padding: 10px 14px 6px;
+    border-bottom: 1px solid var(--line);
+    color: #5f7378;
+    font: 600 9px 'IBM Plex Mono', monospace;
+    letter-spacing: 0.08em;
+    text-align: left;
+    text-transform: uppercase;
+  }
+}
+
+.panel-menu button.active {
+  background: #17232a;
+  color: var(--cyan);
+  box-shadow: inset 2px 0 var(--cyan);
+}
+
+.default-firmware {
+  display: block;
+  margin: 0 0 8px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid #3b6d65;
+  border-radius: 6px;
+  background: #15302b;
+  color: var(--cyan);
+  font-size: 11px;
+}
+
+.eeprom-byte {
+  width: 100%;
+  height: 28px;
+  min-width: 0;
+  text-align: center;
+  border: 1px solid #34444a;
+  border-radius: 4px;
+  background: #090d12;
+  color: #b8ddd3;
+  font: 11px 'IBM Plex Mono', monospace;
+  text-transform: uppercase;
+}
+
+.eeprom-byte:focus {
+  outline: 2px solid var(--cyan);
+  outline-offset: 1px;
+}
+
+/* EEPROM editor: one full-width row containing exactly eight compact bytes */
+.firmware-emulator-panel .eeprom {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.firmware-emulator-panel .eeprom .bytes {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.firmware-emulator-panel .eeprom .eeprom-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(58px, 1fr));
+  align-items: center;
+  gap: 6px;
+}
+
+.firmware-emulator-panel .eeprom .eeprom-address {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 24px minmax(32px, 1fr);
+  align-items: center;
+  gap: 4px;
+}
+
+.firmware-emulator-panel .eeprom .eeprom-address > span {
+  text-align: right;
+  color: #71858b;
+  font: 9px 'IBM Plex Mono', monospace;
+}
+
+.firmware-emulator-panel .eeprom-title {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 6px;
+  font-size: 11px;
+
+  span {
+    color: #7f9297;
+    font: 9px 'IBM Plex Mono', monospace;
+  }
+}
+
+/* Key bytes K0..K3 (EEPROM 0x00..0x03), the only bytes the firmware reads. */
+.firmware-emulator-panel .eeprom-legend {
+  margin: 0 0 10px;
+  text-align: left;
+  color: #8a9ca1;
+  font-size: 10px;
+  line-height: 1.5;
+
+  b, code {
+    color: var(--cyan);
+  }
+}
+
+.firmware-emulator-panel .eeprom .eeprom-address.key > span {
+  color: var(--cyan);
+  font-weight: 600;
+}
+
+.firmware-emulator-panel .eeprom .eeprom-address.key .eeprom-byte {
+  border-color: var(--cyan);
+  background: #0e2622;
+  color: #e6fffa;
+}
+
+/* Editable Intel HEX of the EEPROM, applied to the bytes with "Apply HEX". */
+.firmware-emulator-panel .eeprom-hex {
+  margin-top: 14px;
+  text-align: left;
+
+  textarea {
+    width: 100%;
+    height: 96px;
+    resize: vertical;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: #090d12;
+    color: #b8ddd3;
+    font: 10px 'IBM Plex Mono', monospace;
+  }
+}
+
+.firmware-emulator-panel .eeprom-hex-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 11px;
+
+  .eeprom-state {
+    margin-left: 0;
+  }
+  .eeprom-action:first-of-type {
+    margin-left: auto;
+  }
+  .eeprom-action:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+}
+
+.firmware-emulator-panel .eeprom-hex-error {
+  margin: 4px 0 0;
+  color: var(--orange);
+  font: 10px 'IBM Plex Mono', monospace;
+}
+
+.firmware-emulator-panel .eeprom .eeprom-byte {
+  width: 100%;
+  max-width: none;
+  height: 26px;
+}
+
+@media (max-width: 700px) {
+  .firmware-emulator-panel .eeprom .eeprom-row {
+    grid-template-columns: repeat(4, minmax(58px, 1fr));
+  }
+  .panel-body {
+    grid-template-columns: 1fr;
+  }
+  .panel-menu {
+    flex-direction: row;
+    flex-wrap: wrap;
+    border-right: 0;
+  }
+  .panel-menu .tab-group {
+    flex: 1 1 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .panel-menu .tab-group > span {
+    flex: 1 1 100%;
+  }
+  .panel-menu button,
+  .panel-menu .check {
+    flex: 1;
+  }
+}
+
+@media (max-width: 900px) {
+  .panels {
+    grid-template-columns: 1fr;
+  }
+  .eeprom {
+    border-bottom: 1px solid var(--line);
+  }
+  .scope-panel canvas {
+    height: 220px;
+  }
+}
+
+@media (max-width: 600px) {
+  .topbar,
+  .toolbar {
+    padding-inline: 12px;
+  }
+  .panels {
+    padding-inline: 12px;
+  }
+  .page-panel {
+    margin-inline: 12px;
+  }
+  .status {
+    display: none;
+  }
+  .transport {
+    display: none;
+  }
+}
+
+.screen video,
+.pal-test-card {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.pal-test-card {
+  display: block;
+  background: #111;
+}
+
+.firmware-output-host {
+  display: contents;
+}
+
+.screen video, .screen .pal-test-card, .screen .firmware-output, .bitmap-source, .bitmap-source img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.no-signal {
+  height: 100%;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  gap: 8px;
+  background: repeating-linear-gradient(0deg, #080b0e 0, #080b0e 3px, #0d1216 3px, #0d1216 6px);
+  color: #718086;
+}
+
+.no-signal b { color: #a3b1b4; letter-spacing: 0.18em; font: 600 18px 'IBM Plex Mono', monospace; }
+.no-signal span { font-size: 11px; }
+
+/* Format label, centred below the video screen, inside the panel's rounded border. */
+.format-overlay {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 7px 7px;
+  background: #111820;
+  text-align: center;
+  color: #b9c8c7;
+  font: 500 9px 'IBM Plex Mono', monospace;
+}
+
+/* With the label below it, the screen no longer closes the panel: square bottom corners. */
+.panels .video-panel .screen:not(:last-child) {
+  border-radius: 0;
+}
+
+.screen { position: relative; }
+
+.raster-cursor {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.raster-cursor line {
+  stroke: rgba(255, 255, 255, 0.55);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.firmware-selection {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.firmware-choice {
+  padding: 16px;
+  border-right: 1px solid var(--line);
+}
+
+.firmware-choice:last-child {
+  border-right: 0;
+}
+
+.firmware-choice-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.firmware-choice-title h3 {
+  margin: 0;
+  font-size: 12px;
+}
+
+.firmware-choice-title span {
+  color: #78928a;
+  font: 9px 'IBM Plex Mono', monospace;
+}
+
+.upload-firmware {
+  display: inline-flex;
+  margin-top: 8px;
+  min-height: 30px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #3a4b51;
+  border-radius: 6px;
+  background: #151d24;
+  color: #b7c5c5;
+  cursor: pointer;
+  padding: 0 12px;
+  font-size: 11px;
+}
+
+.upload-firmware input {
+  display: none;
+}
+
+.firmware-eeprom-tab {
+  padding: 12px 16px 16px;
+}
+
+.eeprom-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.eeprom-action {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #3a4b51;
+  border-radius: 6px;
+  background: #151d24;
+  color: #b7c5c5;
+  cursor: pointer;
+  padding: 0 10px;
+  font-size: 11px;
+}
+
+.eeprom-action input {
+  display: none;
+}
+
+/* Whether the edited EEPROM matches what the running AVR holds. */
+.eeprom-state {
+  margin-left: auto;
+  font: 10px 'IBM Plex Mono', monospace;
+  color: #7f9297;
+
+  &::before {
+    content: '● ';
+  }
+  &.applied { color: var(--cyan); }
+  &.pending { color: var(--orange); }
+}
+
+.eeprom-apply {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--cyan);
+  border-radius: 6px;
+  background: var(--cyan);
+  color: #08201b;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:disabled {
+    border-color: var(--line);
+    background: #151d24;
+    color: #5f7076;
+    font-weight: 400;
+    cursor: default;
+  }
+}
+
+/* Page panels (firmware emulator, scope): rounded card with a header and a body. */
+.page-panel {
+  margin: 0 28px 16px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #111820;
+  overflow: hidden;
+}
+
+.page-panel > header {
+  min-height: 52px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.firmware-emulator-panel > header .run-controls .run {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+/* Panel titles (h2 + description) are left-aligned; #root centres text by default. */
+.page-panel > header > div:first-child {
+  text-align: left;
+}
+
+.page-panel > header h2 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.page-panel > header p {
+  margin: 3px 0 0;
+  color: #7f9297;
+  font-size: 9px;
+}
+
+.firmware-emulator-panel > header .details-toggle {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #151d24;
+  color: #b7c5c5;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.firmware-emulator-panel > header .details-toggle[aria-expanded='true'] {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
+.page-panel > header .panel-close {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #151d24;
+  color: #b7c5c5;
+}
+
+/* Inside the menu content the metrics need no outer separator. */
+.panel-content .firmware-runtime-metrics {
+  border-bottom: 0;
+}
+
+/* CPU stats: encoder and decoder side by side. */
+.firmware-status-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.core-status {
+  min-width: 0;
+  padding: 12px;
+  border-right: 1px solid var(--line);
+}
+
+.core-status:last-child {
+  border-right: 0;
+}
+
+.core-status > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.core-status > header h3 {
+  display: inline;
+  margin: 0;
+  font-size: 12px;
+}
+
+.running {
+  margin-left: 8px;
+  color: #d39a67;
+  font: 8px 'IBM Plex Mono', monospace;
+}
+
+.running.valid {
+  color: var(--cyan);
+}
+
+.cpu-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.cpu-metrics > div {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #111820;
+}
+
+.cpu-metrics span,
+.sreg strong {
+  color: #7f9297;
+  font-size: 8px;
+}
+
+.cpu-metrics code {
+  color: #b8ddd3;
+  font: 9px 'IBM Plex Mono', monospace;
+  text-align: right;
+}
+
+/* EEPROM key bytes K0..K3 loaded in the core. */
+.cpu-metrics code.key-bytes {
+  color: var(--cyan);
+  letter-spacing: 0.04em;
+}
+
+.sreg,
+.port-status {
+  margin-top: 7px;
+}
+
+.sreg {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sreg strong {
+  margin-right: 3px;
+}
+
+.sreg span,
+.port-bits span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 20px;
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: #829399;
+  font-size: 8px;
+}
+
+.sreg span.high,
+.port-bits span.high {
+  border-color: #497a70;
+  color: var(--cyan);
+}
+
+.sreg i,
+.port-bits i {
+  font-style: normal;
+}
+
+.port-status strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 9px;
+}
+
+.port-bits {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.port-bits span {
+  min-width: 0;
+  justify-content: space-between;
+}
+
+.port-bits b {
+  color: #aab8ba;
+}
+
+.register-bank {
+  margin-top: 7px;
+  font-size: 9px;
+}
+
+.register-bank summary {
+  cursor: pointer;
+  color: #98aaa9;
+}
+
+.register-bank > div {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 3px;
+  margin-top: 5px;
+}
+
+.register-bank span {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 4px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+
+.register-bank b {
+  color: #71858b;
+}
+
+.core-empty {
+  min-height: 90px;
+  display: grid;
+  place-items: center;
+  color: #7f9297;
+  font-size: 10px;
+}
+
+.scope-axis {
+  height: 30px;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 0 10px;
+  border-top: 1px solid var(--line);
+  color: #7f9297;
+  font: 9px 'IBM Plex Mono', monospace;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.scope-axis strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #b1bfbd;
+  font-weight: 500;
+}
+
+.scope-canvas-wrap {
+  width: 100%;
+}
+
+.scope-canvas-wrap canvas {
+  display: block;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* Frame view range: two knobs (left / right edge) and a draggable window between them. */
+.scope-range-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 8px;
+
+  output {
+    min-width: 128px;
+    color: #9babb0;
+    font: 9px 'IBM Plex Mono', monospace;
+    text-align: right;
+    white-space: nowrap;
+  }
+  button {
+    height: 22px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: #151d24;
+    color: #b7c5c5;
+    font-size: 10px;
+    cursor: pointer;
+
+    &:disabled {
+      color: #5f7076;
+      cursor: default;
+    }
+  }
+}
+
+.scope-range {
+  position: relative;
+  flex: 1;
+  height: 14px;
+  margin: 0 7px;
+  border-radius: 7px;
+  background: #0b1116;
+  box-shadow: inset 0 0 0 1px var(--line);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.scope-range-window {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  background: rgba(80, 227, 194, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(80, 227, 194, 0.6);
+  cursor: grab;
+
+  &:active {
+    cursor: grabbing;
+  }
+}
+
+.scope-range-knob {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 20px;
+  border: 1px solid #08201b;
+  border-radius: 3px;
+  background: var(--cyan);
+  transform: translate(-50%, -50%);
+  cursor: ew-resize;
+
+  /* Each knob sits outside its edge, so both stay grabbable when the window is one line wide. */
+  &.start {
+    border-radius: 3px 0 0 3px;
+    transform: translate(-100%, -50%);
+  }
+  &.end {
+    border-radius: 0 3px 3px 0;
+    transform: translate(0, -50%);
+  }
+
+  &:focus-visible {
+    outline: 2px solid #dce7e4;
+    outline-offset: 1px;
+  }
+}
+
+@media (max-width: 900px) {
+  .firmware-status-grid {
+    grid-template-columns: 1fr;
+  }
+  .core-status {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+.firmware-runtime-metrics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+}
+
+.firmware-runtime-metrics > * {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-right: 1px solid var(--line);
+}
+
+.firmware-runtime-metrics > :last-child { border-right: 0; }
+.firmware-runtime-metrics span { color: #7f9297; font-size: 9px; }
+.firmware-runtime-metrics strong { color: var(--cyan); font: 600 12px 'IBM Plex Mono', monospace; }
+.firmware-runtime-metrics select {
+  justify-self: start;
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid #36444b;
+  border-radius: 4px;
+  background: #151d24;
+  color: var(--cyan);
+  font: 600 12px 'IBM Plex Mono', monospace;
+  cursor: pointer;
+}

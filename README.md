@@ -1,4 +1,42 @@
-# TV Cabo box scrambler / descrambler
+# Analog Video Lab + Encoder/Decoder
+
+A browser laboratory for analog PAL video, built around the preserved firmware of the **V41** TV Cabo box
+scrambler / descrambler and a new compatible encoder.
+
+![Analog Video Lab: original, encoded and decoded PAL pictures, firmware emulator and full-frame scope](docs/img/analog-video-lab.png)
+
+## Analog Video Lab
+
+The lab (`web/`) runs the **real encoder and decoder firmware** (Intel HEX) on two emulated AT90S1200 cores
+in real time and shows what each one does to a PAL signal:
+
+- **Original / Encoded / Decoded** pictures. The encoded and decoded pictures are rebuilt only from the
+  firmware's 4051 mux switching (`PORTD`), never from the source picture. Each panel can show the TV picture or
+  the raw signal (all 625 lines), in colour or B&W, and can be expanded.
+- **Sources:** test cards, still images, local video files (converted in the browser with FFmpeg WASM),
+  http(s) video links, live HLS (`.m3u8`) streams and M3U playlists. Presets come from
+  `web/public/config/sources.json`; the first entry is the default picture.
+- **Test cards:** 4:3 and 16:9 recreations of classic patterns (EBU bars, Philips PM5544 / PM5644 widescreen,
+  FuBK, grey scale + multiburst + PLUGE, crosshatch), with gratings at their real frequencies. Regenerate them
+  with `npm run test-cards`.
+- **Scope:** one continuous trace of the whole frame (625 lines × 64 µs ≈ 40 ms) for the original, encoded
+  and decoded signals, with line zones shaded. Zoom from the full frame down to a single line (mouse wheel,
+  double-click a line, or the two-knob range bar); the readout gives time, line, position in the line, zone and
+  voltages.
+- **Firmware Emulator:** start / pause each core, runtime metrics (firmware frame rate, dropped frames and
+  cycles, mux switches), UI refresh rate, CPU state (PC, registers, SREG, PORTB / PORTD with pin meanings,
+  Timer0, hardware stack, EEPROM key), firmware HEX selection and EEPROM editors (bytes or Intel HEX) that can
+  be applied to the running AVRs.
+- The video standard is a replaceable driver (`web/src/pal.ts`), so another standard such as NTSC can be
+  added without touching the panels or the firmware runtime.
+
+```
+cd web
+npm install
+npm run dev          # http://localhost:5173
+```
+
+Docker deployment: see [deployment/docker/README.md](deployment/docker/README.md).
 
 ## About the project
 
@@ -27,7 +65,8 @@ It contains:
 - a new encoder, so the same hardware can also produce a coded signal;
 - an optional shared-key mode, so that only paired encoder and decoder boards
   decode each other;
-- the schematic, protocol notes, and an emulator with tests.
+- the schematic, protocol notes, and an emulator with tests;
+- the **Analog Video Lab**, a browser laboratory that runs both firmwares in real time on PAL video.
 
 It is aimed at retro-video enthusiasts, people studying analog TV and embedded
 firmware, and anyone who wants a private, self-contained scrambler / descrambler
@@ -75,6 +114,9 @@ sync/burst/video windows and inserts the reference pulses and data lines.
 | `hardware/` | Schematic, PCB and notes. |
 | `docs/PROTOCOL.md` | The coded-signal format, PAL B/G timing and the key scheme. |
 | `sim/`, `tests/` | Cycle-accurate AVR emulator + closed-loop tests (Python 3, numpy). |
+| `web/` | **Analog Video Lab** – browser app (React, TypeScript, avr8js) running both firmwares on PAL video. |
+| `web/public/config/sources.json` | Lab source presets: test cards, links and M3U playlists. |
+| `deployment/docker/` | Docker image, compose file and run scripts for the lab. |
 | `USAGE.md` | **How to build, program, wire and use it – and how to create/edit a shared key.** |
 
 ## Standard vs keyed mode
@@ -104,7 +146,8 @@ Full details: **[USAGE.md](USAGE.md)**.
 ## Status – read this
 
 * Everything was validated **only in an emulator** (AVR core + a simple analog
-  model of the board).
+  model of the board). The Analog Video Lab uses the same kind of software model:
+  its waveforms and pictures are emulated, not measured on hardware.
 * The sources use an AVRASM-style dialect (`.def .equ exp2() low() high() .eseg .db .include`).
   They were assembled/run with the bundled Python mini-assembler, **not yet with
   Atmel AVRASM2**. Expect to fix small syntax details.

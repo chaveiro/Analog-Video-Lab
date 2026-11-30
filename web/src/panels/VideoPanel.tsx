@@ -1,0 +1,154 @@
+import { useEffect, useRef, useState, type HTMLAttributes } from 'react'
+import type { AvrRun } from '../avrRuntime'
+import type { RenderMessage } from '../renderWorker'
+import { isImageUrl } from '../videoSource'
+import { videoDriver } from '../videoStandard'
+
+export type PanelView = { displayMode: 'raw' | 'tv'; colorMode: 'bw' | 'color' }
+
+/** Gives the firmware worker the port it uses to push mux timelines to a panel's render worker. */
+export type ConnectRenderer = (panel: 'encoded' | 'decoded', port: MessagePort) => void
+
+function RasterCursor({ point, width, height }: { point: { x: number; y: number }; width: number; height: number }) {
+  const x = point.x * width
+  const y = point.y * height
+  return <svg className="raster-cursor" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+    <line x1={x} y1={0} x2={x} y2={height} />
+    <line x1={0} y1={y} x2={width} y2={y} />
+  </svg>
+}
+
+/**
+ * Original-panel player. The app attaches the source to this element and samples its frames for the
+ * firmware, so a link is downloaded and decoded once, by a player that is on the page.
+ */
+function SourceVideo({ onVideo, onSize }: { onVideo: (video: HTMLVideoElement | null) => void; onSize: (size: { width: number; height: number }) => void }) {
+  return <video ref={onVideo} muted playsInline controls autoPlay loop onLoadedMetadata={(event) => onSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight })} />
+}
+
+/** Compact per-panel view toggles: raw signal ↔ TV picture, B&W ↔ colour. Each button shows the current mode. */
+function PanelViewToggles({ title, view, onChange }: { title: string; view: PanelView; onChange: (view: PanelView) => void }) {
+  const raw = view.displayMode === 'raw'
+  const color = view.colorMode === 'color'
+  return <div className="panel-view" role="group" aria-label={`${title} view`}>
+    <button title={raw ? `Raw ${videoDriver.name} signal (all lines) — click for TV picture` : 'TV picture (visible lines) — click for raw signal'} onClick={() => onChange({ ...view, displayMode: raw ? 'tv' : 'raw' })}>{raw ? 'Raw' : 'TV'}</button>
+    <button title={color ? 'Colour — click for black and white' : 'Black and white — click for colour'} onClick={() => onChange({ ...view, colorMode: color ? 'bw' : 'color' })}>{color ? 'Color' : 'B&W'}</button>
+  </div>
+}
+
+/**
+ * Encoded/decoded output, drawn by its own render worker on an OffscreenCanvas: the UI thread never
+ * blocks on the per-pixel signal model, and the two panels render in parallel. The mux timelines go
+ * from the firmware worker to the render worker over a MessageChannel, bypassing the UI thread.
+ */
+function FirmwareOutputCanvas({ kind, pixels, displayMode, colorMode, onConnect }: { kind: 'encoded' | 'decoded'; pixels: Uint8ClampedArray | null; displayMode: 'raw' | 'tv'; colorMode: 'bw' | 'color'; onConnect: ConnectRenderer }) {
+  const hostRef = useRef<HTMLDivElement>(null)
+  const workerRef = useRef<Worker | null>(null)
+  const post = (message: RenderMessage, transfer: Transferable[] = []) => workerRef.current?.postMessage(message, transfer)
+
+  // The canvas is created here, not in JSX: control of a canvas can be transferred only once.
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host) return
+    const canvas = document.createElement('canvas')
+    canvas.className = 'firmware-output'
+    canvas.width = videoDriver.rasterWidth
+    canvas.height = videoDriver.rasterHeight
+    canvas.setAttribute('aria-label', `${kind} ${videoDriver.name} firmware output`)
+    host.appendChild(canvas)
+    const worker = new Worker(new URL('../renderWorker.ts', import.meta.url), { type: 'module' })
+    const offscreen = canvas.transferControlToOffscreen()
+    worker.postMessage({ type: 'canvas', canvas: offscreen } satisfies RenderMessage, [offscreen])
+    const channel = new MessageChannel()
+    worker.postMessage({ type: 'channel', port: channel.port1 } satisfies RenderMessage, [channel.port1])
+    onConnect(kind, channel.port2)
+    workerRef.current = worker
+    return () => {
+      worker.terminate()
+      canvas.remove()
+      workerRef.current = null
+    }
+  }, [kind, onConnect])
+
+  useEffect(() => {
+    if (!pixels) return
+    const copy = pixels.slice()
+    post({ type: 'source', pixels: copy.buffer }, [copy.buffer])
+  }, [pixels, kind])
+
+  useEffect(() => {
+    post({ type: 'view', layer: kind, displayMode, colorMode })
+  }, [kind, displayMode, colorMode])
+
+  return <div ref={hostRef} className="firmware-output-host" />
+}
+
+/** One video panel: the original source, or the encoded / decoded firmware output. */
+export function VideoPanel({
+  title,
+  variant,
+  sourceUrl,
+  sourceLabel,
+  pixels,
+  avrRun,
+  view,
+  onViewChange,
+  expanded,
+  onToggleExpanded,
+  rasterCursor = null,
+  headerProps,
+  onConnectRenderer,
+  onSourceVideo,
+}: {
+  title: string
+  variant: 'original' | 'encoded' | 'decoded'
+  sourceUrl: string
+  sourceLabel: string
+  /** Current source frame, input of the firmware output rendering. */
+  pixels: Uint8ClampedArray | null
+  avrRun: AvrRun | null
+  /** Firmware output panels only; the original panel shows the source as is. */
+  view?: PanelView
+  onViewChange?: (view: PanelView) => void
+  expanded: boolean
+  onToggleExpanded: () => void
+  rasterCursor?: { x: number; y: number } | null
+  /** Drag handle props: dragging a video header moves the whole video row. */
+  headerProps?: HTMLAttributes<HTMLElement>
+  /** Hands a render worker's channel port to the firmware worker (output panels). */
+  onConnectRenderer?: ConnectRenderer
+  /** Original panel: receives its source `<video>` element (null when it is removed). */
+  onSourceVideo?: (video: HTMLVideoElement | null) => void
+}) {
+  const [mediaSize, setMediaSize] = useState({ width: videoDriver.rasterWidth, height: videoDriver.rasterHeight })
+  const encoded = variant === 'encoded'
+  const decoded = variant === 'decoded'
+  const isOriginal = variant === 'original'
+  /** Still frame of the original panel: an image link (e.g. a test card). */
+  const stillUrl = sourceUrl && isImageUrl(sourceUrl) ? sourceUrl : null
+  const validOutput = avrRun && (encoded ? avrRun.validEncoder : decoded ? avrRun.validDecoder : false)
+  const hasOutput = Boolean(validOutput)
+
+  return <section className={`video-panel ${variant}${expanded ? ' expanded' : ''}`}>
+    <header {...headerProps}><span>{title}</span><div className="panel-tools">{view && onViewChange && <PanelViewToggles title={title} view={view} onChange={onViewChange} />}<button className="panel-expand" aria-label={expanded ? `Restore ${title}` : `Expand ${title}`} onClick={onToggleExpanded}>{expanded ? '↙' : '↗'}</button></div></header>
+    <div className="screen">
+      {isOriginal && stillUrl
+        ? <div className="bitmap-source"><img src={stillUrl} alt={sourceLabel} onLoad={(event) => setMediaSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} /></div>
+        : isOriginal && sourceUrl && onSourceVideo
+          ? <SourceVideo onVideo={onSourceVideo} onSize={setMediaSize} />
+          : isOriginal
+            ? <div className="no-signal"><b>NO SOURCE</b><span>Pick a preset, enter a link or load a video</span></div>
+            : hasOutput && view && onConnectRenderer
+            ? <FirmwareOutputCanvas kind={encoded ? 'encoded' : 'decoded'} pixels={pixels} displayMode={view.displayMode} colorMode={view.colorMode} onConnect={onConnectRenderer} />
+            : <div className="no-signal"><b>NO SIGNAL</b><span>{encoded ? 'Run the encoder firmware to encode the source' : 'Run the decoder firmware to decode the encoded signal'}</span></div>}
+
+      {isOriginal && rasterCursor && <RasterCursor point={rasterCursor} width={mediaSize.width} height={mediaSize.height} />}
+    </div>
+
+    {(isOriginal || (encoded && validOutput) || (decoded && validOutput)) && <div className="format-overlay">
+      {isOriginal
+        ? (sourceUrl ? sourceLabel : `No source · ${videoDriver.formatLabel}`)
+        : videoDriver.formatLabel}
+    </div>}
+  </section>
+}

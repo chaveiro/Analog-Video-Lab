@@ -1,0 +1,42 @@
+{
+  "sources": [
+    {
+      "label": "PAL test card",
+      "url": "/media/test-cards/pal-test-card.png"
+    },
+    {
+      "label": "EBU colour bars (100/0/75/0)",
+      "url": "/media/test-cards/ebu-colour-bars.png"
+    },
+    {
+      "label": "Philips circle pattern (PM5544 style)",
+      "url": "/media/test-cards/philips-circle.png"
+    },
+    {
+      "label": "Philips circle pattern 16:9 (anamorphic)",
+      "url": "/media/test-cards/philips-circle-16x9-anamorphic.png"
+    },
+    {
+      "label": "Philips circle pattern 16:9 (letterbox)",
+      "url": "/media/test-cards/philips-circle-16x9-letterbox.png"
+    },
+    {
+      "label": "Telefunken FuBK style",
+      "url": "/media/test-cards/fubk-style.png"
+    },
+    {
+      "label": "Grey scale · multiburst · PLUGE",
+      "url": "/media/test-cards/grey-multiburst-pluge.png"
+    },
+    {
+      "label": "Crosshatch / convergence",
+      "url": "/media/test-cards/crosshatch.png"
+    }
+  ],
+  "playlists": [
+    {
+      "label": "M3UPT",
+      "url": "https://raw.githubusercontent.com/LITUATUI/M3UPT/refs/heads/main/M3U/M3UPT.m3u"
+    }
+  ]
+}

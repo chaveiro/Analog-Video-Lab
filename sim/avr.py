@@ -12,7 +12,14 @@ class Asm:
         for l in text.splitlines():
             m = re.match(r'^\s*\.include\s+"([^"]+)"', l, re.I)
             if m:
-                out.extend(s.preprocess(open(os.path.join(s.base, m.group(1))).read()).splitlines())
+                include_path = os.path.join(s.base, m.group(1))
+                try:
+                    with open(include_path, 'r', encoding='utf-8') as source:
+                        include_text = source.read()
+                except UnicodeDecodeError:
+                    with open(include_path, 'r', encoding='cp1252') as source:
+                        include_text = source.read()
+                out.extend(s.preprocess(include_text).splitlines())
             else:
                 out.append(l)
         return '\n'.join(out)

@@ -1,0 +1,19 @@
+services:
+  analog-video-lab:
+    image: "${IMAGE:-analog-video-lab:latest}"
+    build:
+      context: ../../web
+      dockerfile: Dockerfile
+    container_name: "${CONTAINER_NAME:-analog-video-lab}"
+    restart: unless-stopped
+    ports:
+      - "${HOST_PORT:-8080}:8080"
+    environment:
+      NODE_ENV: production
+      PORT: 8080
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
