@@ -1,4 +1,32 @@
-# Analog Video Lab – Docker deployment
+# Analog Video Lab – deployment
+
+The lab is published two ways: as a static site on GitHub Pages and as a Docker image.
+
+## GitHub Pages
+
+Live at <https://chaveiro.github.io/Analog-Video-Lab/>.
+
+The workflow [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) builds `web/` (`npm ci && npm run build`)
+and publishes `web/dist`. To update the site, push changes under `web/` to `main`:
+
+```sh
+git add web
+git commit -m "Update web app"
+git push
+```
+
+The site is rebuilt automatically; follow the run in the repository's **Actions** tab (the new version is live a
+minute or two after it turns green). To redeploy without changes, open **Actions → Deploy to GitHub Pages → Run
+workflow**.
+
+- One-time setup: **Settings → Pages → Source: GitHub Actions** (already done once the site is live).
+- Presets (`web/public/config/sources.json`), test cards and firmware HEX files under `web/public/` are published
+  with the site, so editing them and pushing updates the site too.
+- Keep links inside the app relative (`media/...`, not `/media/...`): the site is served from the
+  `/Analog-Video-Lab/` subpath.
+- Check a build locally before pushing with `cd web && npm run build && npx vite preview`.
+
+## Docker
 
 These scripts are for deployment. They do not build or start the image when created.
 

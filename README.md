@@ -2,6 +2,8 @@
 
 A browser laboratory for analog PAL video (CVBS), and emulator for the preserved firmware of the **V41** box cable tv descrambler and a new compatible encoder.
 
+**Try it online:** <https://chaveiro.github.io/Analog-Video-Lab/> (no install needed).
+
 ![Analog Video Lab: original, encoded and decoded PAL pictures, firmware emulator and full-frame scope](docs/img/analog-video-lab.png)
 
 ## Analog Video Lab
@@ -28,6 +30,8 @@ in real time, showing what each one does to the analog video signal:
   be applied to the running AVRs.
 - The video standard is a replaceable driver (`web/src/pal.ts`), so another standard such as NTSC can be
   added without touching the panels or the firmware runtime.
+
+Open the online version at <https://chaveiro.github.io/Analog-Video-Lab/>, or run it locally:
 
 ```
 cd web
