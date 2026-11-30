@@ -16,7 +16,7 @@ ALSO_LATEST="${ALSO_LATEST:-1}"
 PLATFORMS="${PLATFORMS:-linux/amd64,linux/arm64}"
 GHCR_USER="${GHCR_USER:-chaveiro}"
 # Links the package to its repository on GitHub.
-SOURCE_URL="${SOURCE_URL:-https://github.com/chaveiro/TVCABO-Encoder-Decoder}"
+SOURCE_URL="${SOURCE_URL:-https://github.com/chaveiro/Analog-Video-Lab}"
 BUILDER="${BUILDER:-analog-video-lab-builder}"
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

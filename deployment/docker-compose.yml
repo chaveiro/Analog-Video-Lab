@@ -2,7 +2,7 @@ services:
   analog-video-lab:
     image: "${IMAGE:-analog-video-lab:latest}"
     build:
-      context: ../../web
+      context: ../web
       dockerfile: Dockerfile
     container_name: "${CONTAINER_NAME:-analog-video-lab}"
     restart: unless-stopped

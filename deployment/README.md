@@ -5,7 +5,7 @@ These scripts are for deployment. They do not build or start the image when crea
 ## Build
 
 ```sh
-cd deployment/docker
+cd deployment
 ./docker-build.sh
 ```
 
@@ -18,7 +18,7 @@ IMAGE=my-registry/analog-video-lab:1.0 ./docker-build.sh
 ## Run
 
 ```sh
-cd deployment/docker
+cd deployment
 ./docker-run.sh
 ```
 
@@ -33,7 +33,7 @@ IMAGE=my-registry/analog-video-lab:1.0 HOST_PORT=8090 CONTAINER_NAME=video-lab .
 ## Docker Compose
 
 ```sh
-cd deployment/docker
+cd deployment
 docker compose up -d
 ```
 
@@ -48,7 +48,7 @@ IMAGE=analog-video-lab:1.0 HOST_PORT=8090 CONTAINER_NAME=video-lab docker compos
 ## Stop/remove
 
 ```sh
-cd deployment/docker
+cd deployment
 docker compose down
 ```
 
@@ -73,7 +73,7 @@ docker run -d --name analog-video-lab -p 8080:8080 \
 `ghcr.io/chaveiro/analog-video-lab`:
 
 ```sh
-cd deployment/docker
+cd deployment
 GITHUB_TOKEN=<token with write:packages> ./docker-push.sh        # :latest
 GITHUB_TOKEN=<token> TAG=1.0 ./docker-push.sh                    # :1.0 and :latest
 ```

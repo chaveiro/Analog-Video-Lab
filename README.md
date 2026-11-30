@@ -1,14 +1,13 @@
 # Analog Video Lab + Encoder/Decoder
 
-A browser laboratory for analog PAL video, built around the preserved firmware of the **V41** box
-scrambler / descrambler and a new compatible encoder.
+A browser laboratory for analog PAL video (CVBS), and emulator for the preserved firmware of the **V41** box cable tv descrambler and a new compatible encoder.
 
 ![Analog Video Lab: original, encoded and decoded PAL pictures, firmware emulator and full-frame scope](docs/img/analog-video-lab.png)
 
 ## Analog Video Lab
 
-The lab is a web application (`web/`) that runs the **real encoder and decoder firmware** (Intel HEX) on two emulated AT90S1200 cores
-in real time and shows what each one does to a video  signal:
+The lab is a web application (`web/`) that generates an emulated analog video signal from any digital source and runs the **real encoder and decoder firmware** (Intel HEX) on two emulated AT90S1200 cores
+in real time, showing what each one does to the analog video signal:
 
 - **Original / Encoded / Decoded** pictures. The encoded and decoded pictures are rebuilt only from the
   firmware's 4051 mux switching (`PORTD`), never from the source picture. Each panel can show the TV picture or
@@ -45,11 +44,11 @@ docker run -d --name analog-video-lab -p 8080:8080 --restart unless-stopped ghcr
 Then open `http://localhost:8080`. To build the image locally instead, from the repository root:
 
 ```
-docker compose -f deployment/docker/docker-compose.yml up -d --build      # http://localhost:8080
+docker compose -f deployment/docker-compose.yml up -d --build      # http://localhost:8080
 ```
 
-Stop it with `docker compose -f deployment/docker/docker-compose.yml down`. More options (port, image name,
-plain `docker run` scripts, publishing the image): see [deployment/docker/README.md](deployment/docker/README.md).
+Stop it with `docker compose -f deployment/docker-compose.yml down`. More options (port, image name,
+plain `docker run` scripts, publishing the image): see [deployment/README.md](deployment/README.md).
 
 ## About the decoder project
 
@@ -127,7 +126,7 @@ sync/burst/video windows and inserts the reference pulses and data lines.
 | `sim/`, `tests/` | Cycle-accurate AVR emulator + closed-loop tests (Python 3, numpy). |
 | `web/` | **Analog Video Lab** – browser app (React, TypeScript, avr8js) running both firmwares on PAL video. |
 | `web/public/config/sources.json` | Lab source presets: test cards, links and M3U playlists. |
-| `deployment/docker/` | Docker image, compose file and run scripts for the lab. |
+| `deployment/` | Docker image, compose file, run and publish scripts for the lab. |
 | `USAGE.md` | **How to build, program, wire and use it – and how to create/edit a shared key.** |
 
 ## Standard vs keyed mode

@@ -28,7 +28,7 @@ npm run lint          # oxlint
 npm run test-cards    # regenerate public/media/test-cards/*.png
 ```
 
-Docker: see [deployment/docker/README.md](../deployment/docker/README.md) (`http://localhost:8080`).
+Docker: see [deployment/README.md](../deployment/README.md) (`http://localhost:8080`).
 
 ## Features
 
@@ -373,7 +373,7 @@ web/
 
 `npm run build` produces `dist/`. [server.ts](server.ts) (Express) serves it with an SPA fallback and a
 `/healthz` endpoint on `PORT` (default 8080). The [Dockerfile](Dockerfile) builds the app in a Node 22 image and
-runs the server with `tsx`; scripts and a compose file are in [deployment/docker](../deployment/docker/README.md)
+runs the server with `tsx`; scripts and a compose file are in [deployment](../deployment/README.md)
 (image and container `analog-video-lab`).
 
 ## Limitations
