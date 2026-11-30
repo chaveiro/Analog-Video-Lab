@@ -62,7 +62,7 @@ export function isImageUrl(url: string): boolean {
   return /\.(png|jpe?g|gif|webp|bmp|svg)($|[?#])/i.test(url)
 }
 
-/** Config link: absolute, or relative to this site (e.g. `/media/test-cards/pal-test-card.png`); http(s) only. */
+/** Config link: absolute, or relative to this site (e.g. `media/test-cards/pal-test-card.png`); http(s) only. */
 function resolveConfigUrl(text: string): URL | null {
   try {
     const url = new URL(text.trim(), document.baseURI)
@@ -84,7 +84,7 @@ const CONFIG_SOURCES_GROUP = 'Sources'
  * `sources` are videos, HLS streams or still images (e.g. the test card); urls may be relative to this site.
  * `playlists` are M3U / M3U8 channel lists (e.g. IPTV playlists), fetched and read as they are.
  */
-const SOURCE_PRESETS_URL = '/config/sources.json'
+const SOURCE_PRESETS_URL = 'config/sources.json'
 
 type ConfigLink = { label: string; url: string }
 

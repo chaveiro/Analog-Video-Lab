@@ -56,8 +56,8 @@ async function convert(file: File, target: ConversionTarget, onProgress: (n: num
     if (!instance.loaded) {
       // Blob URLs: Vite refuses module imports of files inside public/ (the worker imports the core).
       await instance.load({
-        coreURL: await toBlobURL('/ffmpeg/ffmpeg-core.js', 'text/javascript'),
-        wasmURL: await toBlobURL('/ffmpeg/ffmpeg-core.wasm', 'application/wasm'),
+        coreURL: await toBlobURL('ffmpeg/ffmpeg-core.js', 'text/javascript'),
+        wasmURL: await toBlobURL('ffmpeg/ffmpeg-core.wasm', 'application/wasm'),
       })
     }
     await instance.writeFile(input, await fetchFile(file))

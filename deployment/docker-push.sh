@@ -13,7 +13,8 @@ NAME="${NAME:-analog-video-lab}"
 TAG="${TAG:-latest}"
 # Also move :latest when pushing a version tag (set ALSO_LATEST=0 to skip).
 ALSO_LATEST="${ALSO_LATEST:-1}"
-PLATFORMS="${PLATFORMS:-linux/amd64,linux/arm64}"
+#PLATFORMS="${PLATFORMS:-linux/amd64,linux/arm64}"
+PLATFORMS="${PLATFORMS:-linux/amd64}"
 GHCR_USER="${GHCR_USER:-chaveiro}"
 # Links the package to its repository on GitHub.
 SOURCE_URL="${SOURCE_URL:-https://github.com/chaveiro/Analog-Video-Lab}"
@@ -27,6 +28,12 @@ IMAGE="$REGISTRY/$NAME"
 if [ -n "${GITHUB_TOKEN:-}" ]; then
   printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GHCR_USER" --password-stdin
 else
+  DOCKER_CONFIG_FILE="${DOCKER_CONFIG:-$HOME/.docker}/config.json"
+  if ! grep -qs -e '"ghcr.io"' -e '"credsStore"' "$DOCKER_CONFIG_FILE"; then
+    echo "ERROR: GITHUB_TOKEN not set and no docker login for ghcr.io found in $DOCKER_CONFIG_FILE." >&2
+    echo "Run: GITHUB_TOKEN=<PAT with write:packages> $0   (or: docker login ghcr.io -u $GHCR_USER)" >&2
+    exit 1
+  fi
   echo "GITHUB_TOKEN not set: using the existing docker login for ghcr.io"
 fi
 

@@ -75,8 +75,8 @@ function App() {
 
   useEffect(() => {
     Promise.all([
-      fetch('/firmware/encoder.hex').then((r) => r.text()),
-      fetch('/firmware/decoder.hex').then((r) => r.text()),
+      fetch('firmware/encoder.hex').then((r) => r.text()),
+      fetch('firmware/decoder.hex').then((r) => r.text()),
     ]).then(async ([e, d]) => {
       setEncoderHex(e)
       setDecoderHex(d)
@@ -96,7 +96,7 @@ function App() {
   }
 
   const selectDefaultFirmware = async (kind: FirmwareCore) => {
-    const text = await fetch(`/firmware/${kind}.hex`).then((response) => response.text())
+    const text = await fetch(`firmware/${kind}.hex`).then((response) => response.text())
     setFirmwareHex(kind, text, `Default ${kind} firmware`)
   }
 
