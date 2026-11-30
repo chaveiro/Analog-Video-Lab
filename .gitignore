@@ -4,4 +4,5 @@ firmware/key.local.inc
 *.eep.hex
 *.pyc
 __pycache__/
+.vscode/
 !keys/.gitkeep

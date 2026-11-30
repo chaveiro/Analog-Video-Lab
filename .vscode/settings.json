@@ -1,8 +1,0 @@
-{
-    "chat.tools.terminal.autoApprove": {
-        "/^cd /home/vboxuser/TVCABO-Encoder-Decoder && python3 tests/run_tests\\.py quick$/": {
-            "approve": true,
-            "matchCommandLine": true
-        }
-    }
-}
