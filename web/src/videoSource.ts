@@ -75,6 +75,13 @@ function resolveConfigUrl(text: string): URL | null {
 /** Preset link offered by the source preset dropdown, listed under `group`; `url` is absolute. */
 export type SourcePreset = { group: string; label: string; url: string }
 
+/** The browser decodes AAC audio in MP4 / MSE (not in builds without proprietary codecs, e.g. VS Code's Electron). */
+export function canDecodeAac(): boolean {
+  const type = 'audio/mp4; codecs="mp4a.40.2"'
+  const mse = globalThis.MediaSource ?? (globalThis as { ManagedMediaSource?: typeof MediaSource }).ManagedMediaSource
+  return mse?.isTypeSupported(type) ?? document.createElement('audio').canPlayType(type) !== ''
+}
+
 /** Group of the config `sources` in the preset dropdown. */
 const CONFIG_SOURCES_GROUP = 'Sources'
 
@@ -184,9 +191,10 @@ export function attachVideoSource(video: HTMLVideoElement, url: string, onError?
         video.src = url // native HLS fallback
         return
       }
-      // Video only: the lab is muted, and a browser that cannot decode the stream audio (e.g. AAC in
-      // VS Code's Electron browser) would stop the whole pipeline. Segments are loaded through a
-      // loader that hides the audio streams from the transport stream program map.
+      // Streams play with audio. Some browsers (e.g. VS Code's Electron) claim AAC support but cannot
+      // decode it, and the undecodable track stops the whole pipeline: after a fatal media error the
+      // stream restarts video only, with a loader that hides the audio streams from the transport stream
+      // program map.
       const BaseLoader = Hls.DefaultConfig.loader
       class VideoOnlyLoader extends BaseLoader {
         load(...[context, config, callbacks]: Parameters<InstanceType<typeof BaseLoader>['load']>) {
@@ -199,13 +207,22 @@ export function attachVideoSource(video: HTMLVideoElement, url: string, onError?
           })
         }
       }
-      const hls = new Hls({ fLoader: VideoOnlyLoader as unknown as NonNullable<HlsConfig['fLoader']> })
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (data.fatal) onError?.(`HLS ${data.type}: ${data.details}`)
-      })
-      hls.loadSource(url)
-      hls.attachMedia(video)
-      destroyHls = () => hls.destroy()
+      const start = (withAudio: boolean) => {
+        const hls = new Hls(withAudio ? {} : { fLoader: VideoOnlyLoader as unknown as NonNullable<HlsConfig['fLoader']> })
+        hls.on(Hls.Events.ERROR, (_event, data) => {
+          if (!data.fatal) return
+          if (withAudio && data.type === Hls.ErrorTypes.MEDIA_ERROR && !detached) {
+            hls.destroy()
+            start(false)
+            return
+          }
+          onError?.(`HLS ${data.type}: ${data.details}`)
+        })
+        hls.loadSource(url)
+        hls.attachMedia(video)
+        destroyHls = () => hls.destroy()
+      }
+      start(canDecodeAac())
     }).catch(() => onError?.('HLS player failed to load'))
   } else {
     video.src = url

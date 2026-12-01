@@ -1,11 +1,11 @@
 # Docker build context is the repository root (see web/Dockerfile); only web/, docs/, hardware/ and
-# firmware/README.md are used.
+# firmware/encoder+decoder/ README.md, PROTOCOL.md and img/ are used.
 .git
 .github
 **/node_modules
 **/__pycache__
 web/dist
 keys
-sim
-tests
-tools
+firmware/encoder+decoder/sim
+firmware/encoder+decoder/tests
+firmware/encoder+decoder/tools

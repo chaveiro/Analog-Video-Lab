@@ -1,5 +1,5 @@
-"""Generates firmware/encoder.asm from firmware/encoder.tpl (unrolled data-bit emission).
-Usage: python3 tools/gen_encoder.py [pad0=11]"""
+"""Generates firmware/encoder+decoder/encoder.asm from firmware/encoder+decoder/encoder.tpl (unrolled data-bit emission).
+Usage: python3 firmware/encoder+decoder/tools/gen_encoder.py [pad0=11]"""
 import sys
 PAD0 = int(sys.argv[1]) if len(sys.argv) > 1 else 11
 T0 = 131
@@ -26,7 +26,7 @@ for k in range(24):
 lines.append("\tout\tPORTD,zonaB\t; back to black\n")
 data = ''.join(lines)
 import os
-D = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'firmware')
+D = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 # The firmware sources keep their original Windows-1252 (Portuguese) comments: latin-1 round-trips every byte.
 tpl = open(os.path.join(D, 'encoder.tpl'), encoding='latin-1').read()
 open(os.path.join(D, 'encoder.asm'), 'w', encoding='latin-1', newline='').write(tpl.replace('@@DATA@@', data))

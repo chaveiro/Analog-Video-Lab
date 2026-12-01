@@ -1,7 +1,7 @@
 # Coded-signal protocol, PAL B/G timing and key scheme
 
 What the encoder sends and the decoder expects. The programs are explained in the
-[firmware notes](../firmware/README.md), the board in the [hardware notes](../hardware/README.md).
+[firmware notes](README.md), the board in the [hardware notes](../../hardware/README.md).
 
 > Everything here was derived from the decoder firmware and checked in an emulator; **not measured on
 > real hardware**.
@@ -66,8 +66,8 @@ for i = 3..0:  t = k[i] + 1 ; X = swap(X + t) ^ t        (swap = rotate by 4)
 With the erased EEPROM (`FF`) `t = 0` every step, so `X = swap(X)` four times = **identity** → original
 behaviour (bit-exact output vs the original firmware in emulation). The encoder computes
 `M = F(0xE0 | K>>3)` and sends `V = B = pattern ^ rol3(M)` (so that `M[4:0]` lines up with the bits
-the decoder compares). [`tools/keytool.py`](../tools/keytool.py) contains the same functions (`F`, `encoder_mask`) and the test-suite
-checks decoder and encoder firmware against them for every input.
+the decoder compares). The test-suite checks the decoder and encoder firmware against a Python model of the
+same functions (`F`, `encoder_mask`) for every input.
 
 Cost: ~127 cycles in the decoder data-line ISR (worst Timer0 count at ISR end 90 of a 124 limit with
 `KEYLEN=4`; 6 bytes leaves ~12 cycles – not recommended). `KEYLEN` must be even.
@@ -89,7 +89,7 @@ Cost: ~127 cycles in the decoder data-line ISR (worst Timer0 count at ISR end 90
 | Encoder | 512 / 512 words | 3 / 3 levels |
 | Decoder | 463 / 512 words | 2 / 3 levels |
 
-## 8. Figures (generated from the emulation, [`tools/make_figures.py`](../tools/make_figures.py))
+## 8. Figures (generated from the emulation)
 
 ![Scrambled and decoded signal: frame, lines, data line](img/protocol_signals.png)
 
@@ -110,4 +110,4 @@ Notes on reading them:
 * **Sampling margin.** With `PAD0 = 11` the decoder's sample instants fall 0.30 µs (minimum) and 0.40 µs (median) away
   from the nearest bit edge over 1008 samples (a bit cell is ~0.78 µs, so the ideal is ~0.39 µs). `PAD0 = 9` or `13`
   shrinks the minimum to 0.10–0.20 µs. Real analog edge times and comparator delay eat into this: calibrate `PAD0`
-  on the real board ([USAGE.md](../USAGE.md) §7).
+  on the real board ([bring-up and calibration](README.md#bring-up-and-calibration)).

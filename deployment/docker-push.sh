@@ -48,7 +48,7 @@ if [ "$TAG" != "latest" ] && [ "$ALSO_LATEST" = "1" ]; then
 fi
 
 printf 'Building %s (%s) from %s and pushing to %s\n' "$IMAGE:$TAG" "$PLATFORMS" "$REPOSITORY_ROOT" "$REGISTRY"
-# Context: the repository root (the web build also reads docs/, hardware/ and firmware/README.md).
+# Context: the repository root (the web build also reads docs/, hardware/ and the encoder+decoder README, PROTOCOL.md and img/).
 docker buildx build \
   --builder "$BUILDER" \
   --platform "$PLATFORMS" \

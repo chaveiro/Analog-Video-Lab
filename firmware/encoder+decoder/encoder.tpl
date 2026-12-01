@@ -1,7 +1,7 @@
 ; =====================================================================
 ; ENCODER for the V41 / TVRabo board (AT90S1200 @ 10 MHz, same hardware)
 ; Companion of decoder.asm: produces the "coded" PAL that it decodes.
-; GENERATED FILE: edit firmware/encoder.tpl and run tools/gen_encoder.py
+; GENERATED FILE: edit firmware/encoder+decoder/encoder.tpl and run firmware/encoder+decoder/tools/gen_encoder.py
 ;
 ; Coded signal (what the existing decoder needs, derived from its code):
 ;  * every line: regenerated 4.6 us sync, black, burst window (bn/bi),
@@ -17,7 +17,7 @@
 ;    (video, burst) rotate field by field; nonce n advances by 0x3B.
 ;  * [KEY] K' = F(n) with the KEYLEN-byte key in EEPROM[0..KEYLEN-1]; erased EEPROM
 ;    (all 0xFF) gives F = identity = STANDARD mode (K' = n), exactly the
-;    original coded signal. See docs/PROTOCOL.md.
+;    original coded signal. See PROTOCOL.md.
 ; Frame sync comes from the input VBI: 3 broad line starts = field 1,
 ; 2 = field 2. Output starts after 3 consistent fields.
 ; Hardware stack use: 3 of 3 levels (limit!). Size: see README.

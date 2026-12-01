@@ -10,7 +10,7 @@ from sig import clean_pal, RES, FRAME
 
 TH = 0.15
 HERE = os.path.dirname(os.path.abspath(__file__))
-FW = os.path.join(HERE, '..', 'firmware')
+FW = os.path.join(HERE, '..')
 
 
 def read_asm(path):

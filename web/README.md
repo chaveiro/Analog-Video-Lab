@@ -71,11 +71,12 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 - **Running status → CPU stats** (both cores side by side): VALID / NO VALID VIDEO, port writes, PC, opcode,
   cycles, hardware stack depth / deepest / overflows, clock error (ppm), watchdog resets, TIMER0, TIFR / TIMSK,
   EEPROM key K0–K3, SREG flags, PORTB and PORTD bits with pin meanings (PORTD → 4051 input), 32 registers.
-- **Configuration → Firmware HEX:** use the default encoder / decoder HEX or upload one. A new HEX for a running
+- **Configuration → Flash Load:** use the default encoder / decoder HEX or upload one. A new HEX for a running
   core reprograms its flash and resets it (EEPROM is kept).
-- **Configuration → Encoder / Decoder EEPROM:** 64 bytes, the key bytes K0–K3 (EEPROM 0x00–0x03, read by
-  `keymix`) highlighted. Edit bytes or the Intel HEX text (**Apply HEX**), upload / save `.eep.hex`, and
-  **Apply to running AVR**. A dot on the menu item marks edits that are not yet in the running core.
+- **Configuration → EEPROM Load / Edit:** the encoder and decoder EEPROM side by side (stacked on narrow screens),
+  each a compact hex dump of the 64 bytes (row address + 8 bytes), the same for any firmware. Edit bytes or
+  the Intel HEX text (collapsed by default; **Apply HEX**), upload / save `.eep.hex`, and
+  **Apply to running AVR**. A dot on the menu item marks edits that are not yet in a running core.
 
 ### Scope panel
 
@@ -93,10 +94,12 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 
 ### Layout
 
-- ☰ menu: show / hide the Firmware Emulator, the Scope, the **Documentation** and **About**.
+- ☰ menu: show / hide the Firmware Emulator, the Scope, the **Documentation** and **About**;
+  **Sound** turns the source's sound on or off. The player's own mute button changes it too, and this
+  browser remembers it across reloads (local storage `analog-video-lab:sound`, on by default).
 - **Documentation** is a full-height panel over the page that shows the repository's
   [hardware/README.md](../hardware/README.md) (with the board photo, schematic and layout),
-  [docs/PROTOCOL.md](../docs/PROTOCOL.md) and [firmware/README.md](../firmware/README.md). A menu on the left
+  [firmware/encoder+decoder/PROTOCOL.md](../firmware/encoder+decoder/PROTOCOL.md) and [firmware/encoder+decoder/README.md](../firmware/encoder+decoder/README.md). A menu on the left
   lists the files and the sections of the open one; the text scrolls by hand. Links between these files
   open in the panel; other repository files open on GitHub and pictures full size, in a new tab. × or Esc
   closes it. The files are bundled at build time (`import.meta.glob`), so editing them and rebuilding
@@ -283,7 +286,7 @@ write counts, valid-video flags, firmware fps, dropped cycles) plus `droppedFram
 | Watchdog | `WDTCR` enable + prescaler, 15 ms base timeout; a timeout resets the core (counted). |
 | Comparator | `ACSR.ACO` = composite above the sync slice level at the board's time. |
 | Ports | Every `PORTD` / `PORTB` write is recorded with its time; PD3–PD5 drive the 4051. |
-| Clock | Each board keeps its own time: crystal error plus a ±40 ppm VCXO pull selected by PB3, and a start phase offset (from `sim/harness.py`), so the decoder really has to lock to the incoming sync. |
+| Clock | Each board keeps its own time: crystal error plus a ±40 ppm VCXO pull selected by PB3, and a start phase offset (from `firmware/encoder+decoder/sim/harness.py`), so the decoder really has to lock to the incoming sync. |
 
 Both boards share one source time axis (the cable). Each step advances source time by exactly the requested
 cycles and runs each running core until its own clock reaches it. `avrRuntime.ts` exposes each core as a `Board`
@@ -291,8 +294,8 @@ cycles and runs each running core until its own clock reaches it. `avrRuntime.ts
 workers in the app and in one thread with `createFirmwareRuntime` (headless runs). Port-write history is kept
 for four frames; a snapshot pairs the decoder's last frame with the encoder's frame ending at the same step.
 
-The default firmware is `public/firmware/encoder.hex` and `decoder.hex`, assembled from `firmware/*.asm` at the
-repository root (see the main [USAGE.md](../USAGE.md)).
+The default firmware is `public/firmware/encoder.hex` and `decoder.hex`, assembled from `firmware/encoder+decoder/*.asm`
+(see [firmware/encoder+decoder/README.md](../firmware/encoder+decoder/README.md)).
 
 ## Signal model (PAL driver)
 
@@ -357,9 +360,9 @@ Served from `public/`, so it can be edited (or mounted in Docker) without a rebu
 | Kind | Handling |
 |---|---|
 | Still image (`.png` `.jpg` `.gif` `.webp` `.bmp` `.svg`) | Drawn once into the raster ([sourceRaster.ts](src/sourceRaster.ts)) and repeated every frame. |
-| Video link | Played by the Original panel's `<video>` (muted, looped) and sampled from it. |
-| HLS (`.m3u8`) | hls.js on MSE, with a fragment loader that hides the audio streams in each TS segment (codec gaps cannot stop the video); native HLS only without MSE. |
-| Local file | Converted with FFmpeg WASM: `scale` + `pad` to 720×576 (lanczos), `setsar` 64:45, 25 fps, H.264 ultrafast CRF 18, no audio. |
+| Video link | Played by the Original panel's `<video>` (looped, with sound unless ☰ **Sound** is off) and sampled from it. If the browser blocks autoplay with sound (no click on the page yet), it plays muted until the first click or key press on the page, which turns the sound on; every new source tries with sound again. |
+| HLS (`.m3u8`) | hls.js on MSE, with audio. If the audio cannot be decoded (fatal media error, e.g. AAC in VS Code's Electron), that stream restarts video only, with a fragment loader that hides the audio streams in each TS segment; native HLS only without MSE. |
+| Local file | Converted with FFmpeg WASM: `scale` + `pad` to 720×576 (lanczos), `setsar` 64:45, 25 fps, H.264 ultrafast CRF 18, audio AAC 160 kbit/s (no audio where the browser cannot decode AAC). |
 
 Remote media must allow **CORS**, otherwise its pixels cannot be read (the status bar says so). Browsers cannot
 send the `#EXTVLCOPT` headers some playlists need (origin, referrer, user agent) nor play ClearKey DRM.
@@ -427,8 +430,8 @@ web/
   - pass typed arrays, transfer buffers where possible;
   - avoid per-pixel allocations in `drawFrame` and the scope (scratch samples, timelines resolved once per frame);
   - memoize large lists, such as the ~1000-entry preset dropdown.
-- **Firmware tests** are in the repository root (`python3 tests/run_tests.py quick`, Python emulator in `sim/`);
-  the lab follows the same timing assumptions (`sim/harness.py`).
+- **Firmware tests** are with the firmware (`python3 firmware/encoder+decoder/tests/run_tests.py quick`, Python emulator in
+  `firmware/encoder+decoder/sim/`); the lab follows the same timing assumptions (`sim/harness.py` there).
 - Measure performance on a production build (`npm run build && npm run preview`): React development mode adds
   heavy prop checks.
 
@@ -437,12 +440,12 @@ web/
 `npm run build` produces `dist/`. [server.ts](server.ts) (Express) serves it with an SPA fallback and a
 `/healthz` endpoint on `PORT` (default 8080). The [Dockerfile](Dockerfile) builds the app in a Node 22 image and
 runs the server with `tsx`; its build context is the **repository root**, because the Documentation panel bundles
-`docs/`, `hardware/` and `firmware/README.md`. Scripts and a compose file are in [deployment](../deployment/README.md)
+`docs/` (images), `hardware/` and `firmware/encoder+decoder/` (README.md, PROTOCOL.md, img/). Scripts and a compose file are in [deployment](../deployment/README.md)
 (image and container `analog-video-lab`).
 
 The app is also published as a static site on GitHub Pages (<https://chaveiro.github.io/Analog-Video-Lab/>) by
 [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) on every push to `main` that touches `web/`,
-`docs/`, `hardware/` or `firmware/README.md`.
+`docs/`, `hardware/` or the encoder+decoder README, PROTOCOL.md and figures.
 `vite.config.ts` sets `base: './'` and the app fetches its assets with relative paths, so the same build works at a
 site root (Docker) and under a subpath (Pages).
 

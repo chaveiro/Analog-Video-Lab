@@ -1,7 +1,11 @@
 keys/*
-firmware/key.local.inc
+firmware/encoder+decoder/key.local.inc
 *.eep
 *.eep.hex
+# assembler by-products (avra / avrasm2)
+*.obj
+*.cof
+*.lst
 *.pyc
 __pycache__/
 .vscode/

@@ -8,7 +8,7 @@
 ; With an erased EEPROM (all bytes 0xFF, the factory state) keymix is the
 ; identity function, so behaviour is the ORIGINAL standard one and the
 ; decoder works with any standard encoder / original coded signal.
-; See docs/PROTOCOL.md and USAGE.md.
+; See PROTOCOL.md and README.md (this folder).
 ; =====================================================================
 ; alteração do burst 24 - 336
 ; alteração do video 24 - 337

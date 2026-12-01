@@ -63,8 +63,8 @@ Read from the schematic; the roles of the analog parts are inferred.
 The encoder uses the same board: same pins, same 4051 codes. It drives the 4051 from a *clean* input
 instead of a coded one. Whether the analog path (levels, the L1–L4 filters) gives clean data-bit levels at
 the decoder's slicer is the main open hardware question – see the bring-up steps in
-[USAGE.md](../USAGE.md) §7. How the two programs work is explained in the
-[firmware notes](../firmware/README.md); the signal they exchange in the [protocol notes](../docs/PROTOCOL.md).
+[bring-up and calibration](../firmware/encoder+decoder/README.md#bring-up-and-calibration). How the two programs work is explained in the
+[firmware notes](../firmware/encoder+decoder/README.md); the signal they exchange in the [protocol notes](../firmware/encoder+decoder/PROTOCOL.md).
 
 ## Design files
 

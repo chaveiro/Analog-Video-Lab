@@ -20,6 +20,17 @@ const DocumentationPanel = lazy(() => import('./panels/DocumentationPanel').then
 type SectionId = 'videos' | 'emulator' | 'scope'
 const SECTION_DRAG_TYPE = 'application/x-pal-lab-section'
 
+/** Mute / unmute the source player (a DOM element, outside React state). */
+function setMuted(video: HTMLVideoElement, muted: boolean) {
+  video.muted = muted
+}
+
+/** Local storage key of the ☰ menu's Sound setting ('off' = start muted). */
+const SOUND_KEY = 'analog-video-lab:sound'
+const storedSound = () => {
+  try { return localStorage.getItem(SOUND_KEY) !== 'off' } catch { return true }
+}
+
 function moveSection(order: SectionId[], dragged: SectionId, target: SectionId, after: boolean): SectionId[] {
   if (dragged === target) return order
   const rest = order.filter((id) => id !== dragged)
@@ -72,6 +83,11 @@ function App() {
   const [uiFps, setUiFps] = useState<UiFps>(25)
   const workerRef = useRef<Worker | null>(null)
   const sourcePixelsRef = useRef<Uint8ClampedArray | null>(null)
+  /** The source player was muted by the autoplay fallback (not by the user). */
+  const autoMutedRef = useRef(false)
+  /** ☰ Sound: play the source with sound (remembered across reloads); the player's mute button sets it too. */
+  const [soundOn, setSoundOn] = useState(storedSound)
+  const soundRef = useRef(soundOn)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const linkInputRef = useRef<HTMLInputElement>(null)
   const uiFpsRef = useRef(uiFps)
@@ -332,7 +348,17 @@ function App() {
       requestAnimationFrame(sample)
     }
 
-    video.play().catch(() => undefined)
+    // A new source follows the Sound setting (picking it is a click, so sound is usually allowed).
+    setMuted(video, !soundRef.current)
+    autoMutedRef.current = false
+    video.play().catch((error: unknown) => {
+      // Autoplay with sound is blocked until the user has interacted with the page: play muted so the
+      // firmware still gets frames; the first click or key press on the page unmutes it.
+      if (cancelled || !(error instanceof DOMException && error.name === 'NotAllowedError') || video.muted) return
+      video.muted = true
+      autoMutedRef.current = true
+      video.play().then(() => setStatus('Playing muted until you click the page (browser autoplay rule)')).catch(() => undefined)
+    })
     requestAnimationFrame(sample)
     return () => {
       cancelled = true
@@ -342,6 +368,36 @@ function App() {
   }, [sourceUrl, sourceVideo])
 
   useEffect(() => () => workerRef.current?.terminate(), [])
+
+  // The first click or key press after the autoplay fallback muted the source turns the sound on; the
+  // player's own mute button switches the Sound setting.
+  useEffect(() => {
+    const video = sourceVideo
+    if (!video) return
+    const unmute = () => {
+      if (!autoMutedRef.current) return
+      autoMutedRef.current = false
+      video.muted = false
+    }
+    const follow = () => { if (!autoMutedRef.current) setSoundOn(!video.muted) }
+    document.addEventListener('pointerdown', unmute, true)
+    document.addEventListener('keydown', unmute, true)
+    video.addEventListener('volumechange', follow)
+    return () => {
+      document.removeEventListener('pointerdown', unmute, true)
+      document.removeEventListener('keydown', unmute, true)
+      video.removeEventListener('volumechange', follow)
+    }
+  }, [sourceVideo])
+
+  // Sound setting: apply it to the player and remember it.
+  useEffect(() => {
+    soundRef.current = soundOn
+    try { localStorage.setItem(SOUND_KEY, soundOn ? 'on' : 'off') } catch { /* storage unavailable */ }
+    if (!sourceVideo) return
+    autoMutedRef.current = false
+    setMuted(sourceVideo, !soundOn)
+  }, [soundOn, sourceVideo])
 
   // Close the ☰ menu on outside click or Escape.
   useEffect(() => {
@@ -443,6 +499,7 @@ function App() {
         {menuOpen && <div className="menu-popup" role="menu">
           <button role="menuitemcheckbox" aria-checked={emulatorOpen} onClick={menuAction(() => setEmulatorOpen((open) => !open))}>Firmware emulator</button>
           <button role="menuitemcheckbox" aria-checked={scopeOpen} onClick={menuAction(() => setScopeOpen((open) => !open))}>Scope</button>
+          <button role="menuitemcheckbox" aria-checked={soundOn} title="Play the source with sound (remembered in this browser)" onClick={menuAction(() => setSoundOn((on) => !on))}>Sound</button>
           <button role="menuitemcheckbox" aria-checked={overlay === 'documentation'} onClick={menuAction(() => setOverlay((open) => open === 'documentation' ? null : 'documentation'))}>Documentation</button>
           <button role="menuitemcheckbox" aria-checked={overlay === 'about'} onClick={menuAction(() => setOverlay((open) => open === 'about' ? null : 'about'))}>About</button>
         </div>}

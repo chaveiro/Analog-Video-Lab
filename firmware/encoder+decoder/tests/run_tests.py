@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Emulator test-suite (no hardware!).  Usage: python3 tests/run_tests.py [quick]
+"""Emulator test-suite (no hardware!).  Usage: python3 firmware/encoder+decoder/tests/run_tests.py [quick]
 
 Checks: size/stack, keymix == keytool.F for every nonce, and a closed-loop
 matrix encoder -> coded waveform -> decoder for standard and keyed modes.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Generate docs/img/*.png from a closed-loop EMULATION run (encoder -> coded PAL -> decoder).
-Usage: python3 tools/make_figures.py        (needs numpy + matplotlib; ~20 s)
+"""Generate firmware/encoder+decoder/img/*.png from a closed-loop EMULATION run (encoder -> coded PAL -> decoder).
+Usage: python3 firmware/encoder+decoder/tools/make_figures.py        (needs numpy + matplotlib; ~20 s)
 """
 import os, sys, bisect, pickle
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -12,7 +12,7 @@ from matplotlib.patches import Rectangle
 from harness import load, closed_loop, build_wave, FW, RES, FRAME
 import keytool
 
-OUT = os.path.join(HERE, '..', 'docs', 'img')
+OUT = os.path.join(HERE, '..', 'img')
 KEY = [0x1A, 0x2B, 0x3C, 0x4D]
 CACHE = '/tmp/tvrabo_fig_data.pkl'
 COL = {0x00: '#2a9d8f', 0x20: '#e76f51', 0x08: '#adb5bd', 0x28: '#212529', 0x10: '#8e5ad7'}

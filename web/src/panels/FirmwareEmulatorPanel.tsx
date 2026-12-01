@@ -5,7 +5,7 @@ import { EepromEditor, FirmwareSelection } from './FirmwareConfig'
 import { FirmwareCoreStatus, RunControls, RuntimeMetrics, type UiFps } from './FirmwareStatus'
 import type { PanelChrome } from './panelChrome'
 
-type EmulatorTab = 'firmware' | 'encoder-eeprom' | 'decoder-eeprom' | 'runtime' | 'cpu'
+type EmulatorTab = 'firmware' | 'eeprom' | 'runtime' | 'cpu'
 
 const TAB_GROUPS: { title: string; tabs: { id: EmulatorTab; label: string }[] }[] = [
   {
@@ -16,16 +16,15 @@ const TAB_GROUPS: { title: string; tabs: { id: EmulatorTab; label: string }[] }[
     ],
   },
   {
-    title: 'Configuration',
+    title: 'Firmware Configuration',
     tabs: [
-      { id: 'firmware', label: 'Firmware HEX' },
-      { id: 'encoder-eeprom', label: 'Encoder EEPROM' },
-      { id: 'decoder-eeprom', label: 'Decoder EEPROM' },
+      { id: 'firmware', label: 'Flash Load' },
+      { id: 'eeprom', label: 'EEPROM Load / Edit' },
     ],
   }
 ]
 
-const eepromCore = (tab: EmulatorTab): FirmwareCore | null => tab === 'encoder-eeprom' ? 'encoder' : tab === 'decoder-eeprom' ? 'decoder' : null
+const CORES: readonly FirmwareCore[] = ['encoder', 'decoder']
 
 /**
  * Firmware emulator: run controls in the header; a collapsible area with the configuration
@@ -58,7 +57,7 @@ export function FirmwareEmulatorPanel({
   const [configOpen, setConfigOpen] = useState(false)
   const [tab, setTab] = useState<EmulatorTab>('runtime')
   const pending = (core: FirmwareCore) => runningEeprom !== null && !sameBytes(eeprom[core], runningEeprom[core])
-  const core = eepromCore(tab)
+  const eepromPending = CORES.some(pending)
 
   return <section aria-label="Firmware emulator" {...sectionProps}>
     <header {...headerProps}>
@@ -71,18 +70,15 @@ export function FirmwareEmulatorPanel({
       <nav className="panel-menu" aria-label="Firmware emulator sections" aria-orientation="vertical">
         {TAB_GROUPS.map((group) => <div className="tab-group" key={group.title}>
           <span>{group.title}</span>
-          {group.tabs.map(({ id, label }) => {
-            const tabCore = eepromCore(id)
-            return <button key={id} className={tab === id ? 'active' : ''} aria-current={tab === id} onClick={() => setTab(id)}>
-              {label}{tabCore && pending(tabCore) && <i className="tab-pending" title="Edited, not yet applied to the running AVR" />}
-            </button>
-          })}
+          {group.tabs.map(({ id, label }) => <button key={id} className={tab === id ? 'active' : ''} aria-current={tab === id} onClick={() => setTab(id)}>
+            {label}{id === 'eeprom' && eepromPending && <i className="tab-pending" title="Edited, not yet applied to the running AVR" />}
+          </button>)}
         </div>)}
       </nav>
       <div className="panel-content">
         {tab === 'firmware' && <FirmwareSelection hex={hex} onSelectDefault={onSelectDefault} onUpload={onUpload} />}
-        {core && <div className="firmware-eeprom-tab">
-          <EepromEditor key={core} core={core} value={eeprom[core]} onChange={(bytes) => onEepromChange(core, bytes)} running={runningEeprom?.[core] ?? null} onApply={() => onApplyEeprom(core)} />
+        {tab === 'eeprom' && <div className="firmware-eeprom-tab">
+          {CORES.map((core) => <EepromEditor key={core} core={core} value={eeprom[core]} onChange={(bytes) => onEepromChange(core, bytes)} running={runningEeprom?.[core] ?? null} onApply={() => onApplyEeprom(core)} />)}
         </div>}
         {tab === 'runtime' && <RuntimeMetrics avrRun={avrRun} uiFps={uiFps} onUiFpsChange={onUiFpsChange} droppedFrames={droppedFrames} droppedCycles={droppedCycles} />}
         {tab === 'cpu' && <div className="firmware-status-grid">

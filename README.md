@@ -30,6 +30,8 @@ in real time, showing what each one does to the analog video signal:
   be applied to the running AVRs.
 - **TV receiver model:** the TV view checks the sync pulses against PAL; a non-standard field sync makes the
   picture roll (and, after 10 s, shows NO SIGNAL), a non-standard line sync shifts lines sideways.
+- **Documentation and About** (☰ menu): the hardware, protocol and encoder/decoder notes of this repository,
+  readable in the app; About shows the credits (also opened by clicking the top-left logo).
 - The video standard is a replaceable driver (`web/src/video-driver/pal.ts`), so another standard such as NTSC can be
   added without touching the panels or the firmware runtime.
 
@@ -123,56 +125,28 @@ sync/burst/video windows and inserts the reference pulses and data lines.
 
 | | |
 |---|---|
-| `firmware/decoder.asm` | The original **decoder** (descrambler) firmware, with comments, plus an *optional* shared-key hook (`[KEY]`). Default = original behaviour. |
-| `firmware/encoder.asm` | **Encoder** that produces the coded PAL the decoder understands. |
-| `firmware/README.md` | How the encoder and the decoder work. |
-| `firmware/key.inc` | EEPROM image of the key. Default = erased = **standard mode**. |
-| `tools/keytool.py` | Create / edit / inspect keys, write `.inc` and Intel-HEX EEPROM images. |
+| `firmware/` | Firmware for the board, one folder per firmware (encoder + decoder, overlay): see [firmware/README.md](firmware/README.md). |
 | `hardware/` | Schematic, PCB and notes. |
-| `docs/PROTOCOL.md` | The coded-signal format, PAL B/G timing and the key scheme. |
-| `sim/`, `tests/` | Cycle-accurate AVR emulator + closed-loop tests (Python 3, numpy). |
 | `web/` | **Analog Video Lab** – browser app (React, TypeScript, avr8js) running both firmwares on PAL video. |
 | `web/public/config/sources.json` | Lab source presets: test cards, links and M3U playlists. |
 | `deployment/` | Docker image, compose file, run and publish scripts for the lab. |
-| `USAGE.md` | **How to build, program, wire and use it – and how to create/edit a shared key.** |
 
-## Standard vs keyed mode
+## Firmware
 
-* **Standard mode (default).** EEPROM erased (`FF FF FF FF`). The decoder behaves
-  exactly like the original firmware, so the   encoder is compatible with the *unmodified* decoder firmware.
-* **Keyed mode.** The same flash image, but a 4-byte key in EEPROM. Only an
-  encoder and decoder with the **same key** reproduce the same data-line masks and
-  decode each other; with a different key (or one side in standard mode) the
-  inversion flags are decoded wrongly and the picture stays scrambled/flickering.
+The board can run several firmwares, one folder each under `firmware/` – start at
+**[firmware/README.md](firmware/README.md)**:
 
-> **This is obfuscation / pairing, not cryptography.** The mask is a keyed
-> permutation of a 5-bit counter that is transmitted in clear (32 values), so
-> anyone who can record the video can tabulate the masks and build a
-> compatible decoder without knowing the key. See `docs/PROTOCOL.md` §6.
-
-## Quick start
-
-```
-python3 tests/run_tests.py quick          # emulator self-test (about a minute)
-python3 tools/keytool.py gen mykey        # make a key (optional)
-avrasm2 -fI firmware/decoder.asm          # or your AVR assembler; flash = decoder
-avrdude -p 1200 -c <prog> -U eeprom:w:keys/mykey.eep.hex:i   # write key (optional)
-```
-Full details: **[USAGE.md](USAGE.md)**.
+* **[encoder + decoder](firmware/encoder+decoder/README.md)** – the original decoder and the new encoder,
+  standard and keyed (paired boards) mode, build, keys, bring-up and tests. The keyed mode is pairing, not
+  cryptography (see the [protocol notes](firmware/encoder+decoder/PROTOCOL.md) §6).
+* **[overlay](firmware/overlay/README.md)** – a text overlay on a PAL picture.
 
 ## Status – read this
 
-* Everything was validated **on the emulator** (AVR core + a analog
+* Everything was validated **on the emulator** (AVR core + an analog
   model of the board). The Analog Video Lab uses the same kind of software model:
   its waveforms and pictures are emulated, not measured on hardware.
-* The sources use an AVRASM-style dialect (`.def .equ exp2() low() high() .eseg .db .include`).
-  They were assembled/run with the bundled Python mini-assembler, **not yet with
-  Atmel AVRASM2**.
-* The encoder fills the AT90S1200 flash completely (512/512 words) and uses all
-  3 hardware stack levels; the decoder ISR has ~34 cycles of margin left in the
-  data-line routine with the key mixer (`KEYLEN = 4`).
-* Assumptions that need a scope: data-slicer threshold, analog inversion, burst
-  phase, the exact bit alignment of the data lines (see USAGE.md §7).
+* Each firmware README lists its own status and what still needs a scope on a real board.
 
 ## License
 

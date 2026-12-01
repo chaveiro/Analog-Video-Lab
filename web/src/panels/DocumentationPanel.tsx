@@ -15,16 +15,16 @@ const byRepoPath = (modules: Record<string, string>) =>
   new Map(Object.entries(modules).map(([key, value]) => [key.replace(/^(\.\.\/)+/, ''), value]))
 
 const SOURCES = byRepoPath(import.meta.glob<string>(
-  ['../../../hardware/README.md', '../../../docs/PROTOCOL.md', '../../../firmware/README.md'],
+  ['../../../hardware/README.md', '../../../firmware/encoder+decoder/PROTOCOL.md', '../../../firmware/encoder+decoder/README.md'],
   { query: '?raw', import: 'default', eager: true }))
 const IMAGES = byRepoPath(import.meta.glob<string>(
-  ['../../../docs/img/*.{png,jpg,gif}', '../../../hardware/*.{png,jpg,gif}', '!**/analog-video-lab.png'],
+  ['../../../docs/img/*.{png,jpg,gif}', '../../../hardware/*.{png,jpg,gif}', '../../../firmware/encoder+decoder/img/*.{png,jpg,gif}', '!**/analog-video-lab.png'],
   { query: '?url', import: 'default', eager: true }))
 
 const DOCS = [
   { path: 'hardware/README.md', title: 'Hardware', note: 'Board, schematic, pins' },
-  { path: 'docs/PROTOCOL.md', title: 'Protocol', note: 'Coded signal, timing, key' },
-  { path: 'firmware/README.md', title: 'Firmware', note: 'Encoder and decoder' },
+  { path: 'firmware/encoder+decoder/PROTOCOL.md', title: 'Protocol', note: 'Coded signal, timing, key' },
+  { path: 'firmware/encoder+decoder/README.md', title: 'Firmware', note: 'Encoder and decoder' },
 ] as const
 type DocPath = typeof DOCS[number]['path']
 const isDoc = (path: string): path is DocPath => DOCS.some((doc) => doc.path === path)

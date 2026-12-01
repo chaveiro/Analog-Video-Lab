@@ -1,4 +1,5 @@
-# Build context: the repository root (the Hardware panel bundles ../docs, ../hardware and ../firmware/README.md).
+# Build context: the repository root (the Documentation panel bundles ../docs/img, ../hardware and the
+# encoder+decoder README.md, PROTOCOL.md and img/).
 FROM node:22-slim AS build
 WORKDIR /app/web
 COPY web/package*.json ./
@@ -6,7 +7,8 @@ RUN npm ci
 COPY web/ ./
 COPY docs/ ../docs/
 COPY hardware/ ../hardware/
-COPY firmware/README.md ../firmware/README.md
+COPY firmware/encoder+decoder/README.md firmware/encoder+decoder/PROTOCOL.md ../firmware/encoder+decoder/
+COPY firmware/encoder+decoder/img/ ../firmware/encoder+decoder/img/
 RUN npm run build
 
 FROM node:22-slim AS runtime

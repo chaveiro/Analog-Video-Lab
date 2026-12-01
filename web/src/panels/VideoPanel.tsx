@@ -23,7 +23,7 @@ function RasterCursor({ point, width, height }: { point: { x: number; y: number 
  * firmware, so a link is downloaded and decoded once, by a player that is on the page.
  */
 function SourceVideo({ onVideo, onSize }: { onVideo: (video: HTMLVideoElement | null) => void; onSize: (size: { width: number; height: number }) => void }) {
-  return <video ref={onVideo} muted playsInline controls autoPlay loop onLoadedMetadata={(event) => onSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight })} />
+  return <video ref={onVideo} playsInline controls autoPlay loop onLoadedMetadata={(event) => onSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight })} />
 }
 
 /** Compact per-panel view toggles: raw signal ↔ TV picture, B&W ↔ colour. Each button shows the current mode. */

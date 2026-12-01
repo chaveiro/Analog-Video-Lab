@@ -1,5 +1,6 @@
 import { FFmpeg } from '@ffmpeg/ffmpeg'
 import { fetchFile, toBlobURL } from '@ffmpeg/util'
+import { canDecodeAac } from './videoSource'
 
 let ffmpeg: FFmpeg | undefined
 
@@ -61,13 +62,13 @@ async function convert(file: File, target: ConversionTarget, onProgress: (n: num
       })
     }
     await instance.writeFile(input, await fetchFile(file))
-    // Video only and no +faststart: the lab plays muted from a local blob, and faststart rewrites the
-    // whole output a second time in wasm memory (large camera clips ran out of memory at ~99%).
+    // Audio is kept (AAC) where the browser can decode it. No +faststart: it rewrites the whole output a
+    // second time in wasm memory (large camera clips ran out of memory at ~99%).
     const code = await instance.exec([
       '-i', input,
       '-vf', `scale=${w}:${h}:flags=lanczos,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,setsar=${parW}/${parH},fps=${frameRate}`,
       '-r', String(frameRate), '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '18',
-      '-pix_fmt', 'yuv420p', '-an', output,
+      '-pix_fmt', 'yuv420p', ...(canDecodeAac() ? ['-c:a', 'aac', '-b:a', '160k'] : ['-an']), output,
     ])
     if (code !== 0) throw new Error(`exit code ${code}`)
     const data = await instance.readFile(output)

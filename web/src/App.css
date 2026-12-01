@@ -549,37 +549,34 @@ main h3 {
   outline-offset: 1px;
 }
 
-/* EEPROM editor: one full-width row containing exactly eight compact bytes */
+/* EEPROM editor: compact hex dump, the row address then eight byte cells. Encoder and decoder are split by a
+   border, like the Flash Load columns. */
 .firmware-emulator-panel .eeprom {
   min-width: 0;
   overflow: hidden;
+  padding: 16px;
+  border-right: 1px solid var(--line);
+
+  &:last-child {
+    border-right: 0;
+  }
 }
 
 .firmware-emulator-panel .eeprom .bytes {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  gap: 3px;
+  justify-content: center;
 }
 
 .firmware-emulator-panel .eeprom .eeprom-row {
-  width: 100%;
   display: grid;
-  grid-template-columns: repeat(8, minmax(58px, 1fr));
+  grid-template-columns: 20px repeat(8, 30px);
   align-items: center;
-  gap: 6px;
+  gap: 3px;
 }
 
-.firmware-emulator-panel .eeprom .eeprom-address {
-  width: 100%;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 24px minmax(32px, 1fr);
-  align-items: center;
-  gap: 4px;
-}
-
-.firmware-emulator-panel .eeprom .eeprom-address > span {
+.firmware-emulator-panel .eeprom .eeprom-row-address {
+  padding-right: 3px;
   text-align: right;
   color: #71858b;
   font: 9px 'IBM Plex Mono', monospace;
@@ -597,34 +594,32 @@ main h3 {
   }
 }
 
-/* Key bytes K0..K3 (EEPROM 0x00..0x03), the only bytes the firmware reads. */
-.firmware-emulator-panel .eeprom-legend {
-  margin: 0 0 10px;
-  text-align: left;
-  color: #8a9ca1;
-  font-size: 10px;
-  line-height: 1.5;
-
-  b, code {
-    color: var(--cyan);
-  }
-}
-
-.firmware-emulator-panel .eeprom .eeprom-address.key > span {
-  color: var(--cyan);
-  font-weight: 600;
-}
-
-.firmware-emulator-panel .eeprom .eeprom-address.key .eeprom-byte {
-  border-color: var(--cyan);
-  background: #0e2622;
-  color: #e6fffa;
-}
-
-/* Editable Intel HEX of the EEPROM, applied to the bytes with "Apply HEX". */
+/* Editable Intel HEX of the EEPROM, collapsed by default; applied to the bytes with "Apply HEX". */
 .firmware-emulator-panel .eeprom-hex {
-  margin-top: 14px;
+  margin-top: 10px;
   text-align: left;
+
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: fit-content;
+    color: #b7c5c5;
+    font-size: 11px;
+    list-style: none;
+    cursor: pointer;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+    &::before {
+      content: '▸';
+      color: var(--cyan);
+    }
+  }
+  &[open] summary::before {
+    content: '▾';
+  }
 
   textarea {
     width: 100%;
@@ -640,17 +635,12 @@ main h3 {
 
 .firmware-emulator-panel .eeprom-hex-head {
   display: flex;
+  justify-content: flex-end;
   align-items: center;
   gap: 8px;
-  margin-bottom: 6px;
+  margin: 6px 0;
   font-size: 11px;
 
-  .eeprom-state {
-    margin-left: 0;
-  }
-  .eeprom-action:first-of-type {
-    margin-left: auto;
-  }
   .eeprom-action:disabled {
     opacity: 0.45;
     cursor: default;
@@ -664,15 +654,14 @@ main h3 {
 }
 
 .firmware-emulator-panel .eeprom .eeprom-byte {
-  width: 100%;
-  max-width: none;
-  height: 26px;
+  width: 30px;
+  height: 22px;
+  padding: 0;
+  border-radius: 3px;
+  font-size: 10px;
 }
 
 @media (max-width: 700px) {
-  .firmware-emulator-panel .eeprom .eeprom-row {
-    grid-template-columns: repeat(4, minmax(58px, 1fr));
-  }
   .panel-body {
     grid-template-columns: 1fr;
   }
@@ -698,9 +687,6 @@ main h3 {
 @media (max-width: 900px) {
   .panels {
     grid-template-columns: 1fr;
-  }
-  .eeprom {
-    border-bottom: 1px solid var(--line);
   }
   .scope-panel canvas {
     height: 220px;
@@ -965,8 +951,24 @@ main h3 {
   display: none;
 }
 
+/* Encoder and decoder EEPROM side by side (stacked on narrow screens). */
 .firmware-eeprom-tab {
-  padding: 12px 16px 16px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+@media (max-width: 900px) {
+  .firmware-eeprom-tab {
+    grid-template-columns: 1fr;
+  }
+  .firmware-emulator-panel .eeprom {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+
+    &:last-child {
+      border-bottom: 0;
+    }
+  }
 }
 
 .eeprom-toolbar {
@@ -1028,7 +1030,7 @@ main h3 {
   }
 }
 
-/* Credits (☰ menu): full-height panel over the page; dancing logo and the credits rolling upwards in green. */
+/* About (☰ menu or the top-left logo): full-height panel over the page; dancing logo and the credits rolling upwards in green. */
 .page-panel.credits-panel {
   position: fixed;
   inset: 12px;
@@ -1131,7 +1133,7 @@ main h3 {
   }
 }
 
-/* Hardware notes (☰ menu): full-height panel; file menu on the left, the Markdown text on the right. */
+/* Documentation (☰ menu): full-height panel; file menu on the left, the Markdown text on the right. */
 .page-panel.docs-panel {
   position: fixed;
   inset: 12px;

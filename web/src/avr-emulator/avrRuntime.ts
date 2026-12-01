@@ -109,11 +109,11 @@ const IO_START = 0x20
 
 /** PORTB bit 3 (osc0): VCXO pull output. */
 const PB3 = 0x08
-/** VCXO pull: PB3 high speeds the board clock up by 40 ppm, low slows it down (sim/harness.py `d`). */
+/** VCXO pull: PB3 high speeds the board clock up by 40 ppm, low slows it down (firmware/encoder+decoder/sim/harness.py `d`). */
 const VCXO_PULL = 40e-6
-/** Crystal error of each board (sim/harness.py `e0`). */
+/** Crystal error of each board (firmware/encoder+decoder/sim/harness.py `e0`). */
 const CRYSTAL_ERROR: Record<FirmwareCore, number> = { encoder: 0, decoder: 0 }
-/** Board phase relative to the source at power-up, in 100 ns CPU cycles (sim/harness.py offs_e / offs_d). */
+/** Board phase relative to the source at power-up, in 100 ns CPU cycles (firmware/encoder+decoder/sim/harness.py offs_e / offs_d). */
 const START_PHASE_CYCLES: Record<FirmwareCore, number> = { encoder: 123.45, decoder: 7.77 }
 
 /** WDTCR bit 3: watchdog enable; bits 2..0: prescaler. */
