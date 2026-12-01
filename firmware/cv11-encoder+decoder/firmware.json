@@ -1,0 +1,33 @@
+{
+  "$schema": "../firmware.schema.json",
+  "name": "CV11",
+  "description": "The CV11 board's firmware, kept as its flash image only (CV11f.hex, 357 words, no source): it reads the sync comparator and drives PORTB (audio switches, SCART switching) and PORTD (4051 select, data window).",
+  "board": "cv11",
+  "driver": "pal",
+  "emulators": 1,
+  "firmware": [
+    {
+      "id": "cv11",
+      "name": "CV11",
+      "output": "tv1",
+      "outputName": "CV11",
+      "input": "source",
+      "mcu": "AT90S1200",
+      "clockHz": 10000000,
+      "pins": {
+        "PB0": "syncComparatorPlus",
+        "PB1": "syncComparatorMinus",
+        "PB2": "audioInverted",
+        "PB3": "audioNormal",
+        "PB4": "audioVolume",
+        "PB6": "scartSwitch",
+        "PD2": "muxA",
+        "PD3": "muxB",
+        "PD4": "muxC",
+        "PD6": "dataWindow"
+      },
+      "hex": "CV11f.hex",
+      "eeprom": null
+    }
+  ]
+}

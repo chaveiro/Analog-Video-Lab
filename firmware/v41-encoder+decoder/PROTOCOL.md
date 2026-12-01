@@ -1,7 +1,7 @@
 # Coded-signal protocol, PAL B/G timing and key scheme
 
 What the encoder sends and the decoder expects. The programs are explained in the
-[firmware notes](README.md), the board in the [hardware notes](../../hardware/README.md).
+[firmware notes](README.md), the board in the [hardware notes](../../hardware/v41/README.md).
 
 > Everything here was derived from the decoder firmware and checked in an emulator; **not measured on
 > real hardware**.

@@ -4,7 +4,7 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ['web/**', 'docs/**', 'hardware/**', 'firmware/encoder+decoder/README.md', 'firmware/encoder+decoder/PROTOCOL.md', 'firmware/encoder+decoder/img/**', '.github/workflows/pages.yml']
+    paths: ['web/**', 'docs/**', 'hardware/**', 'firmware/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:

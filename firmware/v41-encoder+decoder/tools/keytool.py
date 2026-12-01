@@ -11,7 +11,7 @@ Erased EEPROM (FF FF FF FF) = STANDARD mode = no key = original behaviour.
     keytool.py standard [NAME]       the standard (no key) image
     keytool.py show FILE             read a .key/.inc/.eep.hex file and print it
     keytool.py table HEX             print F(n) for n = 0..255 (to check firmware)
-    keytool.py install NAME          copy keys/NAME.inc to firmware/encoder+decoder/key.inc
+    keytool.py install NAME          copy keys/NAME.inc to firmware/v41-encoder+decoder/key.inc
 
 Python 3 standard library only.  Key files in keys/ are git-ignored: never
 publish a real key.
@@ -120,8 +120,8 @@ def main(a):
     elif c == 'install' and len(a) >= 3:
         src = os.path.join(KEYS, a[2] + '.inc')
         if not os.path.exists(src): sys.exit('no such key: ' + src)
-        shutil.copy(src, os.path.join(ROOT, 'firmware', 'encoder+decoder', 'key.inc'))
-        print('copied to firmware/encoder+decoder/key.inc  (do NOT commit it; see firmware/encoder+decoder/README.md)')
+        shutil.copy(src, os.path.join(ROOT, 'firmware', 'v41-encoder+decoder', 'key.inc'))
+        print('copied to firmware/v41-encoder+decoder/key.inc  (do NOT commit it; see firmware/v41-encoder+decoder/README.md)')
     else:
         print(__doc__); sys.exit(1)
 

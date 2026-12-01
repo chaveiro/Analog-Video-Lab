@@ -69,7 +69,7 @@ from arround 1997 until arround 2007.
 
 This repository preserves its firmware and schematic and adds a compatible encoder.
 
-![Photo](docs/img/pcb.jpg)
+![Photo](hardware/v41/pcb.jpg)
 
 Boxes like this were used in Portugal to descramble analog pay-TV channels without authorisation, until the cable
 operators moved to digital. The decoder presented here is a real source code that was shared on the internet at the time, the original autor name is Luis and used the nick name **Gremlins** in foruns at the time (2002-2006).
@@ -125,21 +125,22 @@ sync/burst/video windows and inserts the reference pulses and data lines.
 
 | | |
 |---|---|
-| `firmware/` | Firmware for the board, one folder per firmware (encoder + decoder, overlay): see [firmware/README.md](firmware/README.md). |
-| `hardware/` | Schematic, PCB and notes. |
+| `firmware/` | Firmware, one folder per firmware (V41 encoder + decoder, overlay, CV11), each with a README and a `firmware.json`: see [firmware/README.md](firmware/README.md). |
+| `hardware/` | Boards, one folder per board (V41, V5, V6, CV11), each with a README, its design files and a `board.json` for the hardware emulator: see [hardware/README.md](hardware/README.md). |
 | `web/` | **Analog Video Lab** – browser app (React, TypeScript, avr8js) running both firmwares on PAL video. |
 | `web/public/config/sources.json` | Lab source presets: test cards, links and M3U playlists. |
 | `deployment/` | Docker image, compose file, run and publish scripts for the lab. |
 
 ## Firmware
 
-The board can run several firmwares, one folder each under `firmware/` – start at
-**[firmware/README.md](firmware/README.md)**:
+The boards ([hardware/README.md](hardware/README.md)) can run several firmwares, one folder each under
+`firmware/` – start at **[firmware/README.md](firmware/README.md)**:
 
-* **[encoder + decoder](firmware/encoder+decoder/README.md)** – the original decoder and the new encoder,
+* **[V41 encoder + decoder](firmware/v41-encoder+decoder/README.md)** – the original decoder and the new encoder,
   standard and keyed (paired boards) mode, build, keys, bring-up and tests. The keyed mode is pairing, not
-  cryptography (see the [protocol notes](firmware/encoder+decoder/PROTOCOL.md) §6).
+  cryptography (see the [protocol notes](firmware/v41-encoder+decoder/PROTOCOL.md) §6).
 * **[overlay](firmware/overlay/README.md)** – a text overlay on a PAL picture.
+* **[CV11](firmware/cv11-encoder+decoder/README.md)** – the CV11 board's firmware, HEX image only.
 
 ## Status – read this
 

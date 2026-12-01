@@ -1,7 +1,7 @@
 # Overlay firmware – text over a PAL picture
 
 A program for the V41 board (AT90S1200 @ 10 MHz, 4051 multiplexer; see
-[the hardware notes](../../hardware/README.md)). It locks to an existing PAL signal on X1 pin 20 and writes a
+[the hardware notes](../../hardware/v41/README.md)). It locks to an existing PAL signal on X1 pin 20 and writes a
 text from the EEPROM in a black box at the bottom left of the picture. The picture passes through unchanged
 (`vn`); only on the box lines does the 4051 switch to black (`pr`) and, for the letter pixels, to the
 inverted video (`vi`).
@@ -17,8 +17,10 @@ inverted video (`vi`).
 | [`overlay.asm`](overlay.asm) | The firmware |
 | [`overlay_text.inc`](overlay_text.inc) | EEPROM image of the text ("Hello World"), included by `overlay.asm` |
 | [`tools/overlaytext.py`](tools/overlaytext.py) | Writes `overlay_text.inc` and `overlay-eeprom.hex` from a text (5x7 font inside) |
+| [`tools/build.py`](tools/build.py) | Assembles `overlay.asm` with avra: `overlay.hex` and `overlay-eeprom.hex` (see [Build](#build)) |
 | [`overlay.hex`](overlay.hex) | Assembled flash image |
 | [`overlay-eeprom.hex`](overlay-eeprom.hex) | EEPROM image, Intel HEX |
+| [`firmware.json`](firmware.json) | Manifest: name, PAL driver, one AT90S1200 core (see [the firmware index](../README.md)) |
 
 ## How it works
 
@@ -56,9 +58,11 @@ limits the number of distinct characters ("Hello World": 7 glyphs, 61 bytes).
 ## Build
 
 ```
-cd firmware/overlay
-avra overlay.asm        # or: avrasm2 -fI overlay.asm -o overlay.hex -e overlay.eep
+python3 firmware/overlay/tools/build.py     # avra: overlay.hex + overlay-eeprom.hex
 ```
+
+The EEPROM image comes from `overlay_text.inc` (written by `tools/overlaytext.py`). With AVRASM2 instead:
+`avrasm2 -fI overlay.asm -o overlay.hex -e overlay.eep`.
 
 `T_WIN` (the edge window) was tuned in the emulator: the lock holds for 243..245. On a real board, check that
 the box stays still; if it jitters, move `T_WIN` by one.

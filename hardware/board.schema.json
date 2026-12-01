@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "board.schema.json",
+  "title": "Analog Video Lab board definition",
+  "description": "hardware/<id>/board.json: a board the firmware runs on, as the hardware emulator will model it: how the MCU pins are wired (device pin -> logical signal), the video connections and the analog multiplexer. The MCU model and clock come from the firmware. Each board is defined on its own.",
+  "type": "object",
+  "required": ["id", "name", "description", "pins"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "id": { "type": "string", "pattern": "^[a-z0-9-]+$", "description": "Name of the board's folder (hardware/<id>/board.json); referenced by firmware.json `board`." },
+    "name": { "type": "string", "description": "Board name shown in the UI." },
+    "description": { "type": "string" },
+    "video": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["input", "output"],
+      "properties": {
+        "input": { "type": "string", "description": "Where the composite video (CVBS) comes in." },
+        "output": { "type": "string", "description": "Where the processed video goes out." }
+      }
+    },
+    "pins": {
+      "type": "array",
+      "description": "MCU pins wired on the board: device pin -> logical signal.",
+      "items": { "$ref": "#/$defs/pin" }
+    },
+    "mux": { "$ref": "#/$defs/mux" }
+  },
+  "$defs": {
+    "pin": {
+      "type": "object",
+      "required": ["pin", "port", "signal", "dir", "description"],
+      "additionalProperties": false,
+      "properties": {
+        "pin": { "type": "integer", "minimum": 1, "description": "Physical package pin." },
+        "port": { "type": "string", "pattern": "^(P[A-G][0-7]|XTAL[12])$", "description": "Device pin name (port bit or crystal pin)." },
+        "signal": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "description": "Logical signal on the board, camelCase (e.g. clamp, vcxoPull, muxA, syncComparatorPlus); firmware.json maps the ports it uses to these names."
+        },
+        "dir": { "enum": ["in", "out", "clock"] },
+        "description": { "type": "string" }
+      }
+    },
+    "mux": {
+      "type": "object",
+      "description": "Analog multiplexer driven by the MCU: select signals and the signal on each input.",
+      "required": ["part", "select", "inputs"],
+      "additionalProperties": false,
+      "properties": {
+        "part": { "type": "string", "description": "e.g. 4051." },
+        "select": {
+          "type": "array",
+          "description": "Logical select signals, least significant first (A, B, C); each must be a pin signal.",
+          "items": { "type": "string" }
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["channel", "code", "signal", "description"],
+            "additionalProperties": false,
+            "properties": {
+              "channel": { "type": "string", "pattern": "^X[0-7]$" },
+              "code": { "type": "integer", "minimum": 0, "maximum": 255, "description": "Port value that selects it (the select bits in place)." },
+              "signal": { "type": "string", "description": "Logical signal, as the video driver's MUX names (video, black, invertedBurst, invertedVideo, sync)." },
+              "description": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

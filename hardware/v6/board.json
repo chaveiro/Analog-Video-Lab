@@ -1,0 +1,39 @@
+{
+  "$schema": "../board.schema.json",
+  "id": "v6",
+  "name": "V6",
+  "description": "Multiplat AV processor, V6 revision of the V5 (2006), for Cabovisão (which scrambled audio as well as video): the same MCU wiring (V41 pin functions, V41 firmware runs unchanged, plus audio switching and the LM393 sync line / white level comparators), with solder jumpers SJ2-SJ5 to bypass the L1-L4 filters and SCART_ACT_INV on the second footprint. Read from schematic-v6.png; the second MCU footprint IC8_V6 (another pin mapping) is not described.",
+  "video": {
+    "input": "SCART (CVBS in)",
+    "output": "SCART (4051 output)"
+  },
+  "pins": [
+    { "pin": 12, "port": "PB0", "signal": "syncComparatorPlus", "dir": "in", "description": "AIN0, net V_NORM2 (video for the sync slicer)" },
+    { "pin": 13, "port": "PB1", "signal": "syncComparatorMinus", "dir": "in", "description": "AIN1, net PB1 (R3000 3K3 to LEIT_DADOS)" },
+    { "pin": 14, "port": "PB2", "signal": "dataWindow", "dir": "out", "description": "LEIT_DADOS: data read window" },
+    { "pin": 15, "port": "PB3", "signal": "vcxoPull", "dir": "out", "description": "VCO: pulls the crystal up / down" },
+    { "pin": 16, "port": "PB4", "signal": "clamp", "dir": "out", "description": "CLAMP_CONTROL: clamp pulse in the back porch" },
+    { "pin": 17, "port": "PB5", "signal": "audioInvert", "dir": "out", "description": "SOM_INV: audio inversion select, 4053 audio switch" },
+    { "pin": 18, "port": "PB6", "signal": "scartSwitch", "dir": "out", "description": "SCART_ACTIV: SCART switching" },
+    { "pin": 19, "port": "PB7", "signal": "vcxoLocked", "dir": "out", "description": "net PB7 to header SV1 (the V41 firmware's VCXO-locked output)" },
+    { "pin": 7, "port": "PD3", "signal": "muxA", "dir": "out", "description": "SEL3, 4051 select C" },
+    { "pin": 8, "port": "PD4", "signal": "muxB", "dir": "out", "description": "SEL2, 4051 select B" },
+    { "pin": 9, "port": "PD5", "signal": "muxC", "dir": "out", "description": "SEL1, 4051 select A" },
+    { "pin": 6, "port": "PD2", "signal": "syncLine", "dir": "in", "description": "SYNC_LN: sync comparator (LM393) output, INT0" },
+    { "pin": 3, "port": "PD1", "signal": "whiteLevel", "dir": "in", "description": "BRANCO: white level comparator (LM393) output" },
+    { "pin": 2, "port": "PD0", "signal": "audioDirect", "dir": "out", "description": "SOM_DIR: direct audio select, 4053 audio switch" },
+    { "pin": 5, "port": "XTAL1", "signal": "crystalIn", "dir": "clock", "description": "crystal (VCXO)" },
+    { "pin": 4, "port": "XTAL2", "signal": "crystalOut", "dir": "clock", "description": "crystal" }
+  ],
+  "mux": {
+    "part": "4051",
+    "select": ["muxC", "muxB", "muxA"],
+    "inputs": [
+      { "channel": "X0", "code": 0, "signal": "video", "description": "V_NORM1: video as received" },
+      { "channel": "X1", "code": 32, "signal": "invertedVideo", "description": "V_INV1: inverted video" },
+      { "channel": "X2", "code": 16, "signal": "invertedBurst", "description": "C_BURST_INV: inverted burst" },
+      { "channel": "X4", "code": 8, "signal": "black", "description": "BLACK: black level" },
+      { "channel": "X5", "code": 40, "signal": "sync", "description": "SYNC: sync level" }
+    ]
+  }
+}

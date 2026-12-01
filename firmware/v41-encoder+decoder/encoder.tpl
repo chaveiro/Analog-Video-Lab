@@ -1,7 +1,7 @@
 ; =====================================================================
 ; ENCODER for the V41 / TVRabo board (AT90S1200 @ 10 MHz, same hardware)
 ; Companion of decoder.asm: produces the "coded" PAL that it decodes.
-; GENERATED FILE: edit firmware/encoder+decoder/encoder.tpl and run firmware/encoder+decoder/tools/gen_encoder.py
+; GENERATED FILE: edit firmware/v41-encoder+decoder/encoder.tpl and run firmware/v41-encoder+decoder/tools/gen_encoder.py
 ;
 ; Coded signal (what the existing decoder needs, derived from its code):
 ;  * every line: regenerated 4.6 us sync, black, burst window (bn/bi),
@@ -42,7 +42,7 @@
 
 	.equ	EERE	= 0x00
 	.equ	KEYLEN	= 4	; [KEY] key length in bytes (EVEN; limited by the decoder ISR time budget, 6 = 12 cycle margin)
-;registos para reconstrução do sinal
+;registos para reconstruÃ§Ã£o do sinal
 	.def	zonaA	= r0	; mux code at start of every section
 	.def	zonaB	= r1	; constant: black
 	.def	zonaB2	= r2
@@ -53,31 +53,31 @@
 	.def	zonaAm	= r7	; code for the mid-line section A
 	.def	zonaH	= r8	; video window code
 ;registos de leitura de sincronismo
-	.def	osci	= r9	; 1º leitura de sincronismo
-	.def	osc1	= r10	; 2º leitura de sincronismo
-	.def	osc2	= r11	; 3º leitura de sincronismo
-	.def	osc3	= r12	; 4º leitura de sincronismo
-	.def	oscf	= r13	; 5º leitura de sincronismo
-	.def	oscv	= r14	; 6º leitura de sincronismo
-	.def	iref	= r15	; teste de mudança de canal
+	.def	osci	= r9	; 1Âº leitura de sincronismo
+	.def	osc1	= r10	; 2Âº leitura de sincronismo
+	.def	osc2	= r11	; 3Âº leitura de sincronismo
+	.def	osc3	= r12	; 4Âº leitura de sincronismo
+	.def	oscf	= r13	; 5Âº leitura de sincronismo
+	.def	oscv	= r14	; 6Âº leitura de sincronismo
+	.def	iref	= r15	; teste de mudanÃ§a de canal
 	.def	iref2	= r16
-; registos para codificação de imagem; 	
+; registos para codificaÃ§Ã£o de imagem; 	
 	.def	datak	= r17	; data byte 1: nonce n
 	.def	datav	= r18	; data byte 2: video info (xor key)
 	.def	datab	= r19	; data byte 3: burst info (xor key)
 ; registos de controle
 	.def	flag	= r20	; flag's de controle
 	.def	flgvco	= r21	; flag's de controle
-	.def	ace	= r22	; valor para sincronização por software
-	.def	linhal	= r23	; endereço baixo do contador de linhas
-	.def	linhah	= r24	; endereço alto do contador de linhas
+	.def	ace	= r22	; valor para sincronizaÃ§Ã£o por software
+	.def	linhal	= r23	; endereÃ§o baixo do contador de linhas
+	.def	linhah	= r24	; endereÃ§o alto do contador de linhas
 	.def	seqn	= r25	; field counter (selects inversion pattern)
 	.def	kreg	= r26	; running nonce (sent in clear as data byte 1)
 	.def	bcnt	= r27	; consecutive broad-pulse line starts seen
 	.def	conf	= r28	; frame-sync confidence (0..3)
 	.def	VportB	= r29	; valor de saida do PORTB
 	.def	acet	= r30
-	.def	temp	= r31	; temporário
+	.def	temp	= r31	; temporÃ¡rio
 
 ; bit's do registo "flag"
 	.equ	video	= 0x00	; = 0 - video normal
@@ -87,7 +87,7 @@
 	.equ	aosce	= 0x02	; = 0 - inicio da linha
 				; = 1 - meio da linha
 	.equ	data	= 0x03	; = 0 - linhas sem dados
-				; = 1 - lêr informação de côr e imagem
+				; = 1 - lÃªr informaÃ§Ã£o de cÃ´r e imagem
 	.equ	iosc	= 0x05	; auxiliar de acerto do vcxo
 	.equ	vprv	= 0x06	; mid-line video was active on the previous line
 ; bits of "flgvco"
@@ -101,16 +101,16 @@
 ; bits' do registo "ace"
 
 	.equ	bclamp	= 0x03	; = 0 - faz clamp
-				; = 1 - não faz clamp
+				; = 1 - nÃ£o faz clamp
 				
 ; bits do PORTB
-	.equ	osc0	= 0x03	; saida para acerto da frequência dos oscilador
+	.equ	osc0	= 0x03	; saida para acerto da frequÃªncia dos oscilador
 	.equ	clamp	= 0x04	; saida para clamp do sinal
-	.equ	evco	= 0x07	; saida que dá o valor de estabilidade do vco
+	.equ	evco	= 0x07	; saida que dÃ¡ o valor de estabilidade do vco
 	
 ; valores de saida para o multiplexer
-	.equ	vn	= 0x00	; vídeo normal
-	.equ	vi	= 0x20	; vídeo invertido
+	.equ	vn	= 0x00	; vÃ­deo normal
+	.equ	vi	= 0x20	; vÃ­deo invertido
 	.equ	bn	= 0x00	; burst normal
 	.equ	bi	= 0x10	; burst invertido
 	.equ	pr	= 0x08	; preto
@@ -128,14 +128,14 @@
 	
 	.org 0
 	
-; endereços das rotinas de interrupção	
+; endereÃ§os das rotinas de interrupÃ§Ã£o	
 reset:	rjmp	main		; salta para o inicio do programa
 	nop
-tmrovr:	rjmp	tmrov		; salta para a rotina de interrupção de timer overflow
+tmrovr:	rjmp	tmrov		; salta para a rotina de interrupÃ§Ã£o de timer overflow
 
 tmrov:	out	PORTD,zonaA
 	mov	zonaB2,zonaB
-	sbrc	flag,aosce	; verifica se está no principio da linha ou no meio
+	sbrc	flag,aosce	; verifica se estÃ¡ no principio da linha ou no meio
 	mov	zonaB2,zonaA
 	mov	temp,flag
 	andi	temp,exp2(iosc)
@@ -154,7 +154,7 @@ f1:	out	PORTB,VportB	; acerto do VCO
 
 
 
-	in	iref,ACSR	; verifica impulso de referência
+	in	iref,ACSR	; verifica impulso de referÃªncia
 	out	PORTD,zonaB2
 	sbrs	flag,aosce
 	rjmp	tm2	
@@ -169,7 +169,7 @@ tm4a:	nop
 	in	osc3,ACSR
 	in	oscf,ACSR
 	rcall	pausar
-	in	oscv,ACSR	; verifica se o sincronismo está atrasado
+	in	oscv,ACSR	; verifica se o sincronismo estÃ¡ atrasado
 	out	PORTD,zonaC
 	sbrc	oscv,sinc
 	rjmp	ler2
@@ -192,7 +192,7 @@ leu1:	out	PORTD,zonaC
 	nop
 	ldi	temp,3
 	rcall	pausa		; 1,5 uS
-	in	iref,ACSR	; lê 3º oscv
+	in	iref,ACSR	; lÃª 3Âº oscv
 	out	PORTD,zonaB
 	sbrs	oscv,sinc
 	rjmp	nacer
@@ -213,7 +213,7 @@ nacer2:	and	oscv,iref	; actualiza oscv se houver acerto
 	rcall	pausa		; pausa de 2,4 uS
 	nop
 	in	iref2,ACSR
-	or	iref,iref2	; produz leitura válida para falha de canal
+	or	iref,iref2	; produz leitura vÃ¡lida para falha de canal
 	ldi	temp,1
 	cbi	PORTB,clamp
 	out	PORTD,zonaB
@@ -230,11 +230,11 @@ ao2:	cbr	flag,exp2(iosc)
 	sbrs	osci,sinc
 	ldi	ace,196		; sinal muito adiantado, acerto por software
 	sbrs	osc1,sinc
-	rjmp	um		; sinal adiantado, aumenta frequência do oscilador
+	rjmp	um		; sinal adiantado, aumenta frequÃªncia do oscilador
 	sbrs	osc2,sinc
-	rjmp	des		; sinal sincronizado, mantem frequência
+	rjmp	des		; sinal sincronizado, mantem frequÃªncia
 	sbrs	osc3,sinc
-	rjmp	zero		; sinal atrasado, diminui frequência
+	rjmp	zero		; sinal atrasado, diminui frequÃªncia
 	sbrs	oscv,sinc
 	rjmp	ao1		; sinal muito atrasado, acerto por software
 	sbr	flag,exp2(aosce)
@@ -271,7 +271,7 @@ tmrex3:	in	temp,TIFR
 	
 	in	iref2,ACSR
 
-	; define o comprimento da próxima secção
+	; define o comprimento da prÃ³xima secÃ§Ã£o
 
 t3:	in	temp,TIMER
 	add	temp,ace
@@ -443,197 +443,7 @@ lc7:	clr	linhah
 ; data line: 24 bits, 0.8 us per bit, timed to match the decoder sampling
 ; ---------------------------------------------------------------------
 dline:	cbr	flag,exp2(data); desliga o modo de leitura de dados
-	rcall	pausar	; 7 cycles
-	rjmp	w1
-w1:
-	rjmp	w2
-w2:
-	ldi	temp,dlo
-	sbrc	datak,7
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 0
-	rjmp	w3
-w3:
-	rjmp	w4
-w4:
-	ldi	temp,dlo
-	sbrc	datak,6
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 1
-	rjmp	w5
-w5:
-	rjmp	w6
-w6:
-	ldi	temp,dlo
-	sbrc	datak,5
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 2
-	rjmp	w7
-w7:
-	rjmp	w8
-w8:
-	ldi	temp,dlo
-	sbrc	datak,4
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 3
-	rjmp	w9
-w9:
-	nop
-	ldi	temp,dlo
-	sbrc	datak,3
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 4
-	rjmp	w10
-w10:
-	rjmp	w11
-w11:
-	ldi	temp,dlo
-	sbrc	datak,2
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 5
-	rjmp	w12
-w12:
-	rjmp	w13
-w13:
-	ldi	temp,dlo
-	sbrc	datak,1
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 6
-	rjmp	w14
-w14:
-	rjmp	w15
-w15:
-	ldi	temp,dlo
-	sbrc	datak,0
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 7
-	rjmp	w16
-w16:
-	nop
-	ldi	temp,dlo
-	sbrc	datav,7
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 8
-	rjmp	w17
-w17:
-	rjmp	w18
-w18:
-	ldi	temp,dlo
-	sbrc	datav,6
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 9
-	rjmp	w19
-w19:
-	rjmp	w20
-w20:
-	ldi	temp,dlo
-	sbrc	datav,5
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 10
-	rjmp	w21
-w21:
-	rjmp	w22
-w22:
-	ldi	temp,dlo
-	sbrc	datav,4
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 11
-	rjmp	w23
-w23:
-	nop
-	ldi	temp,dlo
-	sbrc	datav,3
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 12
-	rjmp	w24
-w24:
-	rjmp	w25
-w25:
-	ldi	temp,dlo
-	sbrc	datav,2
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 13
-	rjmp	w26
-w26:
-	rjmp	w27
-w27:
-	ldi	temp,dlo
-	sbrc	datav,1
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 14
-	rjmp	w28
-w28:
-	rjmp	w29
-w29:
-	ldi	temp,dlo
-	sbrc	datav,0
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 15
-	rjmp	w30
-w30:
-	nop
-	ldi	temp,dlo
-	sbrc	datab,7
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 16
-	rjmp	w31
-w31:
-	rjmp	w32
-w32:
-	ldi	temp,dlo
-	sbrc	datab,6
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 17
-	rjmp	w33
-w33:
-	rjmp	w34
-w34:
-	ldi	temp,dlo
-	sbrc	datab,5
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 18
-	rjmp	w35
-w35:
-	rjmp	w36
-w36:
-	ldi	temp,dlo
-	sbrc	datab,4
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 19
-	rjmp	w37
-w37:
-	nop
-	ldi	temp,dlo
-	sbrc	datab,3
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 20
-	rjmp	w38
-w38:
-	rjmp	w39
-w39:
-	ldi	temp,dlo
-	sbrc	datab,2
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 21
-	rjmp	w40
-w40:
-	rjmp	w41
-w41:
-	ldi	temp,dlo
-	sbrc	datab,1
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 22
-	rjmp	w42
-w42:
-	rjmp	w43
-w43:
-	ldi	temp,dlo
-	sbrc	datab,0
-	ldi	temp,dhi
-	out	PORTD,temp	; bit 23
-	rcall	pausar	; 7 cycles
-	out	PORTD,zonaB	; back to black
-
+@@DATA@@
 	in	temp,TIFR	; clear TOV#2 right after the bits (idle time follows)
 	out	TIFR,temp
 	ldi	temp,exp2(aosce)
@@ -682,21 +492,21 @@ pausa:	dec	temp
 	brne	pausa
 pausar:	ret
 	
-; rotinas de inicialização do processador
-main:	cli			; desliga todas as interrupções
-	wdr			; reset ao watchdog antes da activação
+; rotinas de inicializaÃ§Ã£o do processador
+main:	cli			; desliga todas as interrupÃ§Ãµes
+	wdr			; reset ao watchdog antes da activaÃ§Ã£o
 	ldi	temp,0x08
 	out	WDTCR,temp	; liga o watchdog com 16mS
 	ldi	temp,0x38
-	out	DDRD,temp	; define as entradas e saídas do PORTD
+	out	DDRD,temp	; define as entradas e saÃ­das do PORTD
 	ldi	temp,0xFC
 	out	DDRB,temp	; define as entradas e saidas do PORTB
 	clr	VportB
 	out	PORTB,VportB
 	clr	temp
-	out	GIMSK,temp	; desliga as interrupções externas
-	out	ACSR,temp	; liga a alimentação do comparador analógico e desliga 
-				; a interrupção
+	out	GIMSK,temp	; desliga as interrupÃ§Ãµes externas
+	out	ACSR,temp	; liga a alimentaÃ§Ã£o do comparador analÃ³gico e desliga 
+				; a interrupÃ§Ã£o
 	ldi	temp,pr
 	mov	zonaA,temp
 	mov	zonaB,temp
@@ -720,25 +530,25 @@ main:	cli			; desliga todas as interrupções
 	ldi	temp,0x01
 	out	TCCRO,temp	; define o controle do timer com o CK (320 impulsos para 32uS)
 	ldi	temp,2
-	out	TIMSK,temp	; liga as interrupções do TIMER
+	out	TIMSK,temp	; liga as interrupÃ§Ãµes do TIMER
 	ldi	ace,195
 
 ; ciclo infinito de linhas de 32 uS
 	
-	sei			; liga as interrupções (timer)
+	sei			; liga as interrupÃ§Ãµes (timer)
 int3:	in	temp,TIMER	; verifica o valor do TIMER
 	cpi	temp,249	; verifica se chegou a 249
-	brlo	int3		; repete o ciclo até que TIMER seja >= 249
+	brlo	int3		; repete o ciclo atÃ© que TIMER seja >= 249
 ;rotina de acerto do vcxo
-	nop			; pausa de nop's para garantir que a interrupção
-	nop			; seja numa intrução de 1 ciclo
+	nop			; pausa de nop's para garantir que a interrupÃ§Ã£o
+	nop			; seja numa intruÃ§Ã£o de 1 ciclo
 	nop
 	nop
 	nop
 	nop
 	wdr			; reset do watchdog, todas as meias linhas
 	ldi	temp,exp2(aosce)	
-	eor	flag,temp	; inverte a indicação de posição na linha
+	eor	flag,temp	; inverte a indicaÃ§Ã£o de posiÃ§Ã£o na linha
 	rjmp	int3
 
 	.include "key.inc"

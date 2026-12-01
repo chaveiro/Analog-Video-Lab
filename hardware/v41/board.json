@@ -1,0 +1,35 @@
+{
+  "$schema": "../board.schema.json",
+  "id": "v41",
+  "name": "V41",
+  "description": "Multiplatform CVBS Processor: a 20-pin AVR (crystal pulled as a VCXO) switching a 4051 analog multiplexer between versions of the video, many times per line. See hardware/v41/README.md.",
+  "video": {
+    "input": "X1 SCART pin 20 (CVBS in)",
+    "output": "X2 SCART (4051 output)"
+  },
+  "pins": [
+    { "pin": 12, "port": "PB0", "signal": "syncComparatorPlus", "dir": "in", "description": "AIN0 from the sync slicer (Q12, Q13); ACSR bit 5 = 0 at sync level" },
+    { "pin": 13, "port": "PB1", "signal": "syncComparatorMinus", "dir": "in", "description": "AIN1, sync slicer reference" },
+    { "pin": 14, "port": "PB2", "signal": "dataWindow", "dir": "out", "description": "data window switch (Q8, Q9 BS170): high while the data bits are sampled; a good scope trigger" },
+    { "pin": 15, "port": "PB3", "signal": "vcxoPull", "dir": "out", "description": "pulls the crystal up / down (C11, C12, R19, R20, D2) so the CPU follows the line sync" },
+    { "pin": 16, "port": "PB4", "signal": "clamp", "dir": "out", "description": "clamp pulse in the back porch" },
+    { "pin": 18, "port": "PB6", "signal": "scartSwitch", "dir": "out", "description": "SCART switching (Q10, Q11) when a coded signal is decoded" },
+    { "pin": 19, "port": "PB7", "signal": "vcxoLocked", "dir": "out", "description": "VCXO locked indicator" },
+    { "pin": 7, "port": "PD3", "signal": "muxA", "dir": "out", "description": "4051 select A" },
+    { "pin": 8, "port": "PD4", "signal": "muxB", "dir": "out", "description": "4051 select B" },
+    { "pin": 9, "port": "PD5", "signal": "muxC", "dir": "out", "description": "4051 select C" },
+    { "pin": 5, "port": "XTAL1", "signal": "crystalIn", "dir": "clock", "description": "crystal XT1 (VCXO), trimmer C1 3-33 pF" },
+    { "pin": 4, "port": "XTAL2", "signal": "crystalOut", "dir": "clock", "description": "crystal XT1" }
+  ],
+  "mux": {
+    "part": "4051",
+    "select": ["muxA", "muxB", "muxC"],
+    "inputs": [
+      { "channel": "X0", "code": 0, "signal": "video", "description": "video as received (normal video, normal burst)" },
+      { "channel": "X1", "code": 8, "signal": "black", "description": "black level (R23-R25, R17 divider)" },
+      { "channel": "X2", "code": 16, "signal": "invertedBurst", "description": "inverted burst" },
+      { "channel": "X4", "code": 32, "signal": "invertedVideo", "description": "inverted video" },
+      { "channel": "X5", "code": 40, "signal": "sync", "description": "sync level" }
+    ]
+  }
+}

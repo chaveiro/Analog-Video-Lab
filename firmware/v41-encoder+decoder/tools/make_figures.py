@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Generate firmware/encoder+decoder/img/*.png from a closed-loop EMULATION run (encoder -> coded PAL -> decoder).
-Usage: python3 firmware/encoder+decoder/tools/make_figures.py        (needs numpy + matplotlib; ~20 s)
+"""Generate firmware/v41-encoder+decoder/img/*.png from a closed-loop EMULATION run (encoder -> coded PAL -> decoder).
+Usage: python3 firmware/v41-encoder+decoder/tools/make_figures.py        (needs numpy + matplotlib; ~20 s)
 """
 import os, sys, bisect, pickle
 HERE = os.path.dirname(os.path.abspath(__file__))

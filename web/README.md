@@ -101,13 +101,16 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   **Auto-load source** shows the first preset link when the page opens, and **Auto-start emulators** starts
   the encoder and decoder once their firmware is loaded. Both are on by default and remembered the same way
   (`analog-video-lab:auto-load`, `analog-video-lab:auto-start`).
-- **Documentation** is a full-height panel over the page that shows the repository's
-  [hardware/README.md](../hardware/README.md) (with the board photo, schematic and layout),
-  [firmware/encoder+decoder/PROTOCOL.md](../firmware/encoder+decoder/PROTOCOL.md) and [firmware/encoder+decoder/README.md](../firmware/encoder+decoder/README.md). A menu on the left
-  lists the files and the sections of the open one; the text scrolls by hand. Links between these files
-  open in the panel; other repository files open on GitHub and pictures full size, in a new tab. × or Esc
-  closes it. The files are bundled at build time (`import.meta.glob`), so editing them and rebuilding
-  updates the panel.
+- **Documentation** is a full-height panel over the page that shows the boards and the firmware: every
+  Markdown file in a `hardware/<board>/` or `firmware/<firmware>/` folder (README first, then e.g.
+  [PROTOCOL.md](../firmware/v41-encoder+decoder/PROTOCOL.md)), found at build time, so a new board or firmware
+  folder appears without code changes. The menu on the left groups them under Hardware and Firmware (boards that
+  run the most firmware first, firmware in the order of its board) and lists the sections of the open file;
+  above the text a header from the folder's `board.json` / `firmware.json` gives the description and links
+  the board to its firmware (and the firmware to its board, driver and emulators: input → output screen,
+  MCU, clock). Links between these files or to their folders open in the panel; other repository files open
+  on GitHub and pictures full size, in a new tab. × or Esc closes it. The files are bundled at build time
+  (`import.meta.glob`), so editing them and rebuilding updates the panel.
 - **About** is a full-height panel over the page: the
   logo's PAL line dancing, faster on hover, and the project credits scrolling in green; hover pauses the scroll, the
   wheel, a drag or touch scroll it, links open in a new tab, × or Esc closes it. The top-left logo dances on hover
@@ -121,7 +124,7 @@ from the source picture directly: encoded and decoded signals exist only as the 
 firmware.
 
 **X1 pin 20** is each board's video input: pin 20 (composite video in) of the input SCART connector X1 (see
-[hardware/README.md](../hardware/README.md)). The encoder receives the source there, the decoder the encoder's
+[hardware/v41/README.md](../hardware/v41/README.md)). The encoder receives the source there, the decoder the encoder's
 output. It is not the 4051 input X1 (`pr`, black level) in the mux table below.
 
 ```mermaid
@@ -290,7 +293,7 @@ write counts, valid-video flags, firmware fps, dropped cycles) plus `droppedFram
 | Watchdog | `WDTCR` enable + prescaler, 15 ms base timeout; a timeout resets the core (counted). |
 | Comparator | `ACSR.ACO` = composite above the sync slice level at the board's time. |
 | Ports | Every `PORTD` / `PORTB` write is recorded with its time; PD3–PD5 drive the 4051. |
-| Clock | Each board keeps its own time: crystal error plus a ±40 ppm VCXO pull selected by PB3, and a start phase offset (from `firmware/encoder+decoder/sim/harness.py`), so the decoder really has to lock to the incoming sync. |
+| Clock | Each board keeps its own time: crystal error plus a ±40 ppm VCXO pull selected by PB3, and a start phase offset (from `firmware/v41-encoder+decoder/sim/harness.py`), so the decoder really has to lock to the incoming sync. |
 
 Both boards share one source time axis (the cable). Each step advances source time by exactly the requested
 cycles and runs each running core until its own clock reaches it. `avrRuntime.ts` exposes each core as a `Board`
@@ -298,8 +301,10 @@ cycles and runs each running core until its own clock reaches it. `avrRuntime.ts
 workers in the app and in one thread with `createFirmwareRuntime` (headless runs). Port-write history is kept
 for four frames; a snapshot pairs the decoder's last frame with the encoder's frame ending at the same step.
 
-The default firmware is `public/firmware/encoder.hex` and `decoder.hex`, assembled from `firmware/encoder+decoder/*.asm`
-(see [firmware/encoder+decoder/README.md](../firmware/encoder+decoder/README.md)).
+The default firmware is `public/firmware/encoder.hex` and `decoder.hex`, assembled from `firmware/v41-encoder+decoder/*.asm`
+(see [firmware/v41-encoder+decoder/README.md](../firmware/v41-encoder+decoder/README.md)). Each firmware folder also
+describes itself in a `firmware.json` and each board in `hardware/<board>/board.json`
+([firmware index](../firmware/README.md), [hardware index](../hardware/README.md)); the lab does not read them yet.
 
 ## Signal model (PAL driver)
 
@@ -435,8 +440,8 @@ web/
   - pass typed arrays, transfer buffers where possible;
   - avoid per-pixel allocations in `drawFrame` and the scope (scratch samples, timelines resolved once per frame);
   - memoize large lists, such as the ~1000-entry preset dropdown.
-- **Firmware tests** are with the firmware (`python3 firmware/encoder+decoder/tests/run_tests.py quick`, Python emulator in
-  `firmware/encoder+decoder/sim/`); the lab follows the same timing assumptions (`sim/harness.py` there).
+- **Firmware tests** are with the firmware (`python3 firmware/v41-encoder+decoder/tests/run_tests.py quick`, Python emulator in
+  `firmware/v41-encoder+decoder/sim/`); the lab follows the same timing assumptions (`sim/harness.py` there).
 - Measure performance on a production build (`npm run build && npm run preview`): React development mode adds
   heavy prop checks.
 
@@ -445,12 +450,13 @@ web/
 `npm run build` produces `dist/`. [server.ts](server.ts) (Express) serves it with an SPA fallback and a
 `/healthz` endpoint on `PORT` (default 8080). The [Dockerfile](Dockerfile) builds the app in a Node 22 image and
 runs the server with `tsx`; its build context is the **repository root**, because the Documentation panel bundles
-`docs/` (images), `hardware/` and `firmware/encoder+decoder/` (README.md, PROTOCOL.md, img/). Scripts and a compose file are in [deployment](../deployment/README.md)
+`docs/` (images), `hardware/` and `firmware/` (each folder's Markdown, pictures and manifests; `sim/`, `tests/`
+and `tools/` are excluded by `.dockerignore`). Scripts and a compose file are in [deployment](../deployment/README.md)
 (image and container `analog-video-lab`).
 
 The app is also published as a static site on GitHub Pages (<https://chaveiro.github.io/Analog-Video-Lab/>) by
 [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) on every push to `main` that touches `web/`,
-`docs/`, `hardware/` or the encoder+decoder README, PROTOCOL.md and figures.
+`docs/`, `hardware/` or `firmware/`.
 `vite.config.ts` sets `base: './'` and the app fetches its assets with relative paths, so the same build works at a
 site root (Docker) and under a subpath (Pages).
 

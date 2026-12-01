@@ -1,10 +1,39 @@
 # Firmware
 
-Firmware for the V41 board (AT90S1200 @ 10 MHz + 4051 analog multiplexer, see
-[the hardware notes](../hardware/README.md)). One folder per firmware; each folder has its sources, tools
-and its own README.
+Firmware for the boards in [`hardware/`](../hardware/README.md) (AVR + 4051 analog multiplexer). One folder per
+firmware, each with its `README.md` (the only document for that firmware), a `firmware.json` manifest, its
+sources and tools when it has them, and its built HEX files.
 
-| Folder | Firmware |
-|---|---|
-| [`encoder+decoder/`](encoder+decoder/README.md) | The original descrambler (decoder) and a new compatible encoder, with an optional shared key: how they work, build, keys, bring-up, tests. The browser lab runs these two. |
-| [`overlay/`](overlay/README.md) | Text overlay: locks to a PAL signal and writes a text from the EEPROM at the bottom left of the picture. |
+| Folder | Board | Firmware |
+|---|---|---|
+| [`v41-encoder+decoder/`](v41-encoder+decoder/README.md) | V41 | The original descrambler (decoder) and a new compatible encoder, with an optional shared key: how they work, build, keys, bring-up, tests. The browser lab runs these two. |
+| [`overlay/`](overlay/README.md) | V41 | Text overlay: locks to a PAL signal and writes a text from the EEPROM at the bottom left of the picture. |
+| [`cv11-encoder+decoder/`](cv11-encoder+decoder/README.md) | CV11 | The CV11 board's firmware, kept as its HEX image only (no source); not run yet. |
+
+Each folder has a `firmware.json` manifest ([schema](firmware.schema.json)): the firmware name and description,
+the board it runs on (`board`, the id of a [board definition](../hardware/README.md), `hardware/<board>/board.json`, which
+fixes pin descriptions and the 4051 inputs), the video driver to use (`driver`, `web/src/video-driver/<driver>.ts`),
+the number of AVR emulators (`emulators`) and, per program (`firmware`), the name shown in the UI, the MCU model
+(any 8-bit AVR, as in the source's `.device`; sizes and timing come from the emulator's profile for that model)
+and clock, the ports the program uses mapped to the board's signal names (`"PB4": "clamp"`), the assembler
+source (omitted when the firmware is only a HEX image), the flash HEX, the EEPROM HEX (or `null` = erased) and
+where its video input comes from and where its output goes (`input` / `output`: a screen of the web UI –
+`source` = the Original picture, `tv1`, `tv2` – or another program's id, e.g. the decoder's input is
+`encoder`; `outputName` names the TV screen it targets, e.g. Encoded). Paths are relative to the folder. V41
+firmware also runs on the V5 and V6 boards, which keep the V41 port functions.
+
+## Build
+
+Each folder with sources has a `tools/build.py` that assembles every program in its `firmware.json` with
+[avra](https://github.com/Ro5bert/avra) and writes the flash image (`hex`) and the full EEPROM image
+(`eeprom`, erased bytes `FF`), both Intel HEX with LF line ends; assembler by-products stay in a temporary
+folder. Build all firmware from the repository root:
+
+```
+python3 firmware/v41-encoder+decoder/tools/build.py
+python3 firmware/overlay/tools/build.py
+```
+
+`avra` must be on the PATH (`apt install avra`), or set `AVRA=/path/to/avra`. The encoder + decoder build
+regenerates `encoder.asm` from `encoder.tpl` first. The browser lab still loads its own copies from
+`web/public/firmware/`: copy `encoder.hex` / `decoder.hex` there after a change.

@@ -8,7 +8,7 @@ Live at <https://chaveiro.github.io/Analog-Video-Lab/>.
 
 The workflow [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) builds `web/` (`npm ci && npm run build`)
 and publishes `web/dist`. To update the site, push changes under `web/` (or the notes shown in the Documentation panel:
-`docs/`, `hardware/`, the encoder+decoder README, PROTOCOL.md and figures) to `main`:
+`docs/`, `hardware/`, `firmware/`) to `main`:
 
 ```sh
 git add web

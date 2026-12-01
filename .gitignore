@@ -1,5 +1,5 @@
 keys/*
-firmware/encoder+decoder/key.local.inc
+firmware/v41-encoder+decoder/key.local.inc
 *.eep
 *.eep.hex
 # assembler by-products (avra / avrasm2)

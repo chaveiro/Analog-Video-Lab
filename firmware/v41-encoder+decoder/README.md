@@ -1,6 +1,6 @@
 # Firmware – encoder and decoder
 
-Two programs for the **same board** (see [the hardware notes](../../hardware/README.md)): an Atmel
+Two programs for the **same board** (see [the hardware notes](../../hardware/v41/README.md)): an Atmel
 **AT90S1200** at **10 MHz** driving a **4051** analog multiplexer. The decoder is the original descrambler
 firmware, the encoder is a new program that produces the coded signal the decoder expects. The coded
 signal itself is described in [the protocol notes](PROTOCOL.md).
@@ -14,13 +14,16 @@ signal itself is described in [the protocol notes](PROTOCOL.md).
 | [`encoder.asm`](encoder.asm) | Encoder, **generated** – do not edit by hand |
 | [`encoder.tpl`](encoder.tpl) | Encoder source; the unrolled data-bit code is inserted at `@@DATA@@` |
 | [`key.inc`](key.inc) | EEPROM image with the shared key; ships as `FF FF FF FF` = standard mode |
-| [`tools/`](tools) | Key tool, encoder generator, figure generator – see [Tools](#tools) |
+| [`encoder.hex`](encoder.hex), [`decoder.hex`](decoder.hex) | Assembled flash images (`tools/build.py`), the same files the browser lab loads from `web/public/firmware/` |
+| [`encoder-eeprom.hex`](encoder-eeprom.hex), [`decoder-eeprom.hex`](decoder-eeprom.hex) | EEPROM images (`tools/build.py`, the key from `key.inc`) |
+| [`firmware.json`](firmware.json) | Manifest: name, PAL driver, two AT90S1200 cores (see [the firmware index](../README.md)) |
+| [`tools/`](tools) | Build script, key tool, encoder generator, figure generator – see [Build](#build) and [Tools](#tools) |
 | [`sim/`](sim) | Python AT90S1200 emulator + AVRASM-dialect assembler, PAL signal generator, the encoder → decoder closed loop and the original decoder (reference for the bit-exact test) |
 | [`tests/`](tests) | Emulator test-suite – see [Tests](#tests-emulator-no-hardware) |
 
 ## What you need
 
-* The V41 board (see [the hardware notes](../../hardware/README.md)): AT90S1200 @ 10 MHz, 4051 mux, VCXO
+* The V41 board (see [the hardware notes](../../hardware/v41/README.md)): AT90S1200 @ 10 MHz, 4051 mux, VCXO
   trimmer C1.
 * An AVR assembler (AVRASM2 or avra) and an ISP programmer that writes **flash and EEPROM** of an
   AT90S1200 (`avrdude -p 1200`).
@@ -157,8 +160,8 @@ The encoder takes a clean PAL signal (625 lines) and produces the coded one.
 Counting the padding between the 24 bits by hand is error-prone, and the bit train may need moving
 on real hardware. The generator (see [Tools](#tools)) writes that block (bit `k` at cycle
 `131 + 8·(k mod 4) + 31·(k div 4)` after the line edge, shifted by `PAD0`) and inserts it into
-`encoder.tpl`. The files keep their original Windows-1252 encoding (Portuguese comments); the generator
-reads and writes them as Latin-1, byte for byte.
+`encoder.tpl`. The sources are UTF-8, the original Portuguese comments included (only comments contain
+non-ASCII text, so the assembled HEX does not depend on the encoding).
 
 ## Shared key (optional)
 
@@ -194,7 +197,7 @@ avrdude -p 1200 -c <programmer> -P <port> -U eeprom:w:keys/mykey.eep.hex:i
 The AT90S1200 has no bootloader: use ISP, and verify with `-U eeprom:r:-:i`. Back to standard mode:
 write `keys/standard.eep.hex` or just erase the chip. To bake a key into the build instead, the key tool
 copies it to `key.inc` and the assembler emits a `.eep` next to the `.hex`. **Do not commit a real
-`key.inc`** – run `git update-index --skip-worktree firmware/encoder+decoder/key.inc` first, or restore
+`key.inc`** – run `git update-index --skip-worktree firmware/v41-encoder+decoder/key.inc` first, or restore
 the default before committing.
 
 Rules:
@@ -210,12 +213,15 @@ Rules:
 ## Build
 
 ```
-avrasm2 -fI -I firmware/encoder+decoder firmware/encoder+decoder/decoder.asm -o decoder.hex -e decoder.eep
-avrasm2 -fI -I firmware/encoder+decoder firmware/encoder+decoder/encoder.asm -o encoder.hex -e encoder.eep
-avrdude -p 1200 -c <prog> -U flash:w:decoder.hex:i      # decoder board
+python3 firmware/v41-encoder+decoder/tools/build.py         # encoder.asm from encoder.tpl, then avra: *.hex + *-eeprom.hex
+avrdude -p 1200 -c <prog> -U flash:w:firmware/v41-encoder+decoder/decoder.hex:i      # decoder board
 ```
 
-Regenerate `encoder.asm` first if you edited `encoder.tpl` (see [Tools](#tools)). Fuses: the AT90S1200 has
+The build regenerates `encoder.asm` from `encoder.tpl` (see [Tools](#tools)) and writes `encoder.hex`,
+`decoder.hex` and the EEPROM images `encoder-eeprom.hex`, `decoder-eeprom.hex` (the key from `key.inc`;
+all `FF` = standard mode). With AVRASM2 instead:
+`avrasm2 -fI -I firmware/v41-encoder+decoder firmware/v41-encoder+decoder/decoder.asm -o decoder.hex -e decoder.eep`.
+Fuses: the AT90S1200 has
 none for the clock – use the 10 MHz crystal XT1. The firmware enables the watchdog itself. Adjust trimmer
 **C1** so the VCXO sits near its centre (the decoder only acquires if the sync edge falls inside its
 capture window). Check the pins (see [Port pins](#port-pins)) against your copy of the schematic.
@@ -241,8 +247,8 @@ Do this with a scope or logic analyser, encoder first:
 ## Tests (emulator, no hardware)
 
 ```
-python3 firmware/encoder+decoder/tests/run_tests.py quick     # ~1 min: size, key functions, std->std, keyed->keyed, std==original
-python3 firmware/encoder+decoder/tests/run_tests.py           # + mismatched-key scenarios (several minutes)
+python3 firmware/v41-encoder+decoder/tests/run_tests.py quick     # ~1 min: size, key functions, std->std, keyed->keyed, std==original
+python3 firmware/v41-encoder+decoder/tests/run_tests.py           # + mismatched-key scenarios (several minutes)
 ```
 
 ## Status
@@ -262,13 +268,13 @@ Run them from the repository root.
 ### `tools/keytool.py` – shared keys
 
 ```
-python3 firmware/encoder+decoder/tools/keytool.py gen mykey                     # random key
-python3 firmware/encoder+decoder/tools/keytool.py passphrase "our secret" mykey  # derived from a passphrase (SHA-256)
-python3 firmware/encoder+decoder/tools/keytool.py set 1A2B3C4D mykey            # you choose the 8 hex digits
-python3 firmware/encoder+decoder/tools/keytool.py show keys/mykey.eep.hex       # inspect (also reads .key and .inc)
-python3 firmware/encoder+decoder/tools/keytool.py table 1A2B3C4D                # full F table, to compare with the firmware
-python3 firmware/encoder+decoder/tools/keytool.py standard                      # keys/standard.* = no key
-python3 firmware/encoder+decoder/tools/keytool.py install mykey                 # copy keys/mykey.inc to key.inc
+python3 firmware/v41-encoder+decoder/tools/keytool.py gen mykey                     # random key
+python3 firmware/v41-encoder+decoder/tools/keytool.py passphrase "our secret" mykey  # derived from a passphrase (SHA-256)
+python3 firmware/v41-encoder+decoder/tools/keytool.py set 1A2B3C4D mykey            # you choose the 8 hex digits
+python3 firmware/v41-encoder+decoder/tools/keytool.py show keys/mykey.eep.hex       # inspect (also reads .key and .inc)
+python3 firmware/v41-encoder+decoder/tools/keytool.py table 1A2B3C4D                # full F table, to compare with the firmware
+python3 firmware/v41-encoder+decoder/tools/keytool.py standard                      # keys/standard.* = no key
+python3 firmware/v41-encoder+decoder/tools/keytool.py install mykey                 # copy keys/mykey.inc to key.inc
 ```
 
 Each key command writes, in `keys/` (git-ignored): `mykey.key` (hex text), `mykey.inc` (assembler EEPROM
@@ -282,8 +288,8 @@ Writes the unrolled data-bit block into `encoder.tpl` and saves `encoder.asm` (s
 [Why `encoder.tpl`](#why-encodertpl-and-gen_encoderpy)):
 
 ```
-python3 firmware/encoder+decoder/tools/gen_encoder.py        # PAD0 = 11 (default)
-python3 firmware/encoder+decoder/tools/gen_encoder.py 12     # move the bits 0.1 µs later
+python3 firmware/v41-encoder+decoder/tools/gen_encoder.py        # PAD0 = 11 (default)
+python3 firmware/v41-encoder+decoder/tools/gen_encoder.py 12     # move the bits 0.1 µs later
 ```
 
 ### `tools/make_figures.py` – protocol figures
@@ -292,5 +298,5 @@ Runs encoder → decoder in the Python emulator and draws the figures of the pro
 `img/` (needs numpy, matplotlib and Pillow; ~20 s):
 
 ```
-python3 firmware/encoder+decoder/tools/make_figures.py
+python3 firmware/v41-encoder+decoder/tools/make_figures.py
 ```

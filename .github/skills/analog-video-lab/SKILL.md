@@ -9,15 +9,18 @@ description: "Use when recreating or extending the Analog Video Lab (web/): a br
 
 - Repository: <https://github.com/chaveiro/Analog-Video-Lab>. Published image:
   `ghcr.io/chaveiro/analog-video-lab`.
-- Layout: `firmware/encoder+decoder/` (decoder.asm original, encoder.asm, encoder.tpl, key.inc, README.md, PROTOCOL.md + `img/`
-  (coded-signal protocol and its figures), `tools/` = keytool,
+- Layout: `firmware/v41-encoder+decoder/` (decoder.asm original, encoder.asm, encoder.tpl, key.inc, README.md, PROTOCOL.md + `img/`
+  (coded-signal protocol and its figures), `tools/` = build, keytool,
   encoder generator, figure generator, `sim/` + `tests/` = Python AT90S1200 emulator and closed-loop tests), `firmware/overlay/`,
-  `hardware/`, `docs/img/` (README screenshot, board photo), `web/` (the lab), `deployment/` (Docker).
-- Docs to keep in sync with changes: root `README.md` (project, lab features, Docker one-liner; for the firmware only
-  navigation to `firmware/README.md`), `firmware/README.md` (index of the firmware folders, navigation only),
-  each firmware folder's `README.md` (the only document for that firmware, including its tools, sim and tests),
-  `hardware/README.md` and `firmware/encoder+decoder/PROTOCOL.md` (shown in the Documentation panel with
-  `firmware/encoder+decoder/README.md`), `web/README.md` (developer documentation with Mermaid diagrams: signal
+  `firmware/cv11-encoder+decoder/` (HEX only), `hardware/` (one folder per board: `v41/` with the board photo, `v5/`,
+  `v6/`, `cv11/`), `docs/img/` (README screenshot), `web/` (the lab), `deployment/` (Docker). Folder rules: see
+  [Hardware and firmware folders](#hardware-and-firmware-folders).
+- Docs to keep in sync with changes: root `README.md` (project, lab features, Docker one-liner; for the firmware and
+  hardware only navigation to `firmware/README.md` and `hardware/README.md`), `firmware/README.md` and
+  `hardware/README.md` (indexes of their folders, navigation only),
+  each firmware and board folder's `README.md` (the only document for it; firmware READMEs include their tools,
+  sim and tests; all of them, with other Markdown files in those folders such as
+  `firmware/v41-encoder+decoder/PROTOCOL.md`, are shown in the Documentation panel), `web/README.md` (developer documentation with Mermaid diagrams: signal
   chain, threads, per-frame sequence, worker protocol, emulation, signal model, sources, code map),
   `deployment/README.md` (Docker), this skill.
 - Firmware folders: every firmware gets its own folder under `firmware/` with its sources, tools, built HEX files
@@ -28,8 +31,8 @@ description: "Use when recreating or extending the Analog Video Lab (web/): a br
 
 ## Authority and provenance
 
-- Treat `firmware/encoder+decoder/decoder.asm` as the historical firmware source.
-- Treat `firmware/encoder+decoder/encoder.asm` and its Intel HEX as the generated encoder.
+- Treat `firmware/v41-encoder+decoder/decoder.asm` as the historical firmware source.
+- Treat `firmware/v41-encoder+decoder/encoder.asm` and its Intel HEX as the generated encoder.
 - Treat repository documents and Python emulators as emulation/reference data, not hardware validation.
 - Real firmware execution emulated in AVR8js or equivalent software CPU core is the real source of truth for firmware behavior and the only input to it is by simulation of the source PAL raster and analog signals feeding the encoder and output from the 4051 mux to feed the decoder
 - Never claim real PAL/analog hardware equivalence where only AVR8js and a software waveform model exist.
@@ -102,7 +105,7 @@ Never bypass this chain by hard-coding an encoded or decoded image.
 - support replace the PAL component with a different implementation if needed like NTSC, but not implement it directly in this skill
 - Map source luminance into active PAL video windows.
 - Preserve separate line and field identity: field 1 uses lines 1-312 and field 2 uses 313-625.
-- X1 pin 20 receives the composite source/CVBS level: X1 is the board's input SCART connector and pin 20 its composite video input (hardware/README.md). Do not confuse it with the 4051 input X1 (`pr`, black). The visual original panel shows the source raster, not scope data.
+- X1 pin 20 receives the composite source/CVBS level: X1 is the board's input SCART connector and pin 20 its composite video input (hardware/v41/README.md). Do not confuse it with the 4051 input X1 (`pr`, black). The visual original panel shows the source raster, not scope data.
 
 ### 2. Encoder firmware boundary
 
@@ -151,7 +154,7 @@ Never bypass this chain by hard-coding an encoded or decoded image.
 - Interrupt response 4 cycles (2 added to avr8js); one more instruction after `SEI` / `RETI`.
 - 3-level hardware stack (4th push drops the oldest, counted); watchdog with 15 ms base timeout resets the core (counted).
 - `ACSR.ACO` = composite above the slice level at the board's own time; `PORTD` / `PORTB` writes recorded with time.
-- Each board has its own clock: crystal error ± 40 ppm VCXO pull selected by PB3, and a start phase offset (from `firmware/encoder+decoder/sim/harness.py`), so the decoder must lock to the incoming sync. Both share one source time axis; the decoder input replays encoder `PORTD` writes up to its time (+1 cycle mux settling).
+- Each board has its own clock: crystal error ± 40 ppm VCXO pull selected by PB3, and a start phase offset (from `firmware/v41-encoder+decoder/sim/harness.py`), so the decoder must lock to the incoming sync. Both share one source time axis; the decoder input replays encoder `PORTD` writes up to its time (+1 cycle mux settling).
 - Port-write history: four frames per core (the encoder may run up to two steps ahead of the decoder worker); snapshots pair the decoder's last frame with the encoder's frame ending at the same step, as typed-array mux timelines.
 - Boards (`createBoard`) run in two workers: the encoder in `signalWorker.ts`, the decoder in the nested `decoderWorker.ts`, fed each step with the encoder's `PORTD` writes. `createFirmwareRuntime` runs both in one thread (headless checks). A paused board's snapshot is its latched `PORTD` code.
 
@@ -198,7 +201,7 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
 ## UI responsiveness
 
 - Page toolbar: preset dropdown (loads on selection) on the left, **Load Url** (opens the link box `[Load][input][×]`: any URL or local path; Esc / × closes it), **Open** (local video file; files can be dropped anywhere on the toolbar; Cancel in the converting box), and **Start / Reset Emulators** (starts both cores; once started, resets both; pausing is per core in the Firmware Emulator panel) on the right. Top-bar status messages fade out after 5 s; on phones the status is a toast under the top bar.
-- Sections are page panels that can be closed (reopen from the ☰ menu) and reordered by dragging their header: videos, Firmware Emulator, Scope. The ☰ menu also opens **Documentation** (`panels/DocumentationPanel.tsx`, lazy loaded, full-height overlay, one at a time with About: left menu with `hardware/README.md`, `firmware/encoder+decoder/PROTOCOL.md`, `firmware/encoder+decoder/README.md` and the open file's h2 sections; the text scrolls by hand, white on dark; files and pictures bundled with `import.meta.glob` `?raw` / `?url` from outside `web/`, so `vite.config.ts` sets `server.fs.allow: ['..']`; links between the three files switch the panel, other repository paths open on GitHub, pictures full size, unsafe schemes render as text; heading ids get the prefix `doc-`) and **About** (`panels/AboutPanel.tsx`, also opened by clicking the top-left logo; full-height overlay: dancing logo, faster on hover; credits scrolling in green, scrollable by wheel / drag / touch, hover pauses; Esc closes; no auto-scroll with reduced motion).
+- Sections are page panels that can be closed (reopen from the ☰ menu) and reordered by dragging their header: videos, Firmware Emulator, Scope. The ☰ menu also opens **Documentation** (`panels/DocumentationPanel.tsx`, lazy loaded, full-height overlay, one at a time with About: discovered at build time with `import.meta.glob` – every `hardware/*/*.md` and `firmware/*/*.md` (`?raw`), pictures under those folders and `docs/img` (`?url`), and the `board.json` / `firmware.json` manifests (JSON) – so new board or firmware folders appear with no code change; left menu grouped Hardware (boards running the most firmware first) / Firmware (by board, then emulators), README first then the folder's other Markdown files, plus the open file's h2 sections; a header above the text from the manifests: description, board -> its firmware, firmware -> board, driver, each program's input -> output (outputName), MCU, clock; the text scrolls by hand, white on dark; `vite.config.ts` sets `server.fs.allow: ['..']`; links to these files or to a board / firmware folder switch the panel, other repository paths open on GitHub, pictures full size, unsafe schemes render as text; heading ids get the prefix `doc-`) and **About** (`panels/AboutPanel.tsx`, also opened by clicking the top-left logo; full-height overlay: dancing logo, faster on hover; credits scrolling in green, scrollable by wheel / drag / touch, hover pauses; Esc closes; no auto-scroll with reduced motion).
 - The Firmware Emulator panel holds the per-core run controls and Reset in its header, and a ▼ / ▲ toggle for its configuration area (hidden by default) with a left menu: Running status (Runtime, CPU stats) and Configuration (Flash Load, EEPROM Load / Edit = encoder and decoder EEPROM editors side by side: compact hex dump, Intel HEX collapsed by default).
 - Runtime shows the firmware frame rate, dropped UI frames, dropped CPU cycles and mux switches per frame, plus the UI refresh rate selector: 50, 25, 15, 10, 5, 1 fps.
 - Static bitmap uses the same frame pipeline as video but repeats one frame.
@@ -252,13 +255,57 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
 - TypeScript strict with `verbatimModuleSyntax`, `erasableSyntaxOnly`, `noUnusedLocals`. Component files export only components (fast refresh); shared helpers go in plain `.ts` modules.
 - Keep CPU cores and per-pixel work off the main thread; pass typed arrays and transfer buffers; no per-pixel allocations in `drawFrame` or the scope; memoize large lists.
 - Verify UI changes in a browser (headless Chromium is fine); measure performance on a production build, not React dev mode.
-- Firmware behaviour stays validated by the Python tests next to the firmware (`python3 firmware/encoder+decoder/tests/run_tests.py quick`).
+- Firmware behaviour stays validated by the Python tests next to the firmware (`python3 firmware/v41-encoder+decoder/tests/run_tests.py quick`).
+
+## Hardware and firmware folders
+
+Structure rules (keep them when adding, moving or renaming anything under `hardware/` or `firmware/`):
+
+- `hardware/`: `README.md` (index: one row per board), `board.schema.json`, and one folder per board
+  (`hardware/<id>/`, the folder name is the board id). Every board folder has a `README.md` (parts, MCU pin table,
+  4051 inputs, files; say what was read from pictures or inferred) and a `board.json`: `id`, `name`,
+  `description`, `video` {input, output}, `pins` [{pin, port, signal (camelCase), dir in|out|clock,
+  description}] for every wired MCU pin, `mux` {part, select [signals for A, B, C], inputs [{channel, code,
+  signal, description}]}. Boards are standalone (no inheritance) and carry no MCU model or clock. Mux signal
+  names follow the video driver's `MUX` keys (video, black, invertedBurst, invertedVideo, sync); `code` is the
+  port value that selects the channel through the board's select wiring.
+- Boards today: `v41` (original), `v5` and `v6` (V41-compatible: same port -> signal names, 4051 select wired
+  in reverse order but same mux codes, plus audio PB5 / PD0 and LM393 inputs PD1 / PD2), `cv11` (different
+  design: no VCXO, 4051 on PD2-PD4, audio on PB2-PB4). V5 / V6 / CV11 were read from schematic pictures. V5, V6
+  and CV11 were made for Cabovisão, a Portuguese cable operator that scrambled the audio as well as the video
+  (hence their audio pins); the lab models video only.
+- `firmware/`: `README.md` (index: folder, board, one line), `firmware.schema.json`, and one folder per firmware
+  named `<board>-<name>` for board-specific firmware (`v41-encoder+decoder`, `cv11-encoder+decoder`;
+  `overlay` predates the rule). Every firmware folder has a `README.md` (the only document for it: how it
+  works, build, tools, tests, status) and a `firmware.json`: `name`, `description`, `board` (one board id),
+  `driver` (`web/src/video-driver/<driver>.ts`), `emulators` (count), `firmware` [{id, name, input, output
+  (each a screen `source` / `tv1` / `tv2` – the Original picture and the two output screens, today Encoded and
+  Decoded – or another entry's id; ids may not be source / tv1 / tv2), outputName (the title of the TV screen it
+  targets, e.g. Encoded / Decoded / Overlay), mcu (== the source's `.device`), clockHz, pins {port: board signal} (only
+  the ports the program uses), asm (optional: omitted for HEX-only firmware), hex, eeprom (HEX or null =
+  erased)}]. Sources, `tools/`, `sim/`, `tests/` live inside the folder; a folder with sources has
+  `tools/build.py` (reads `firmware.json`, assembles with avra, writes the flash HEX and a full EEPROM image,
+  LF line ends, by-products in a temp folder).
+- Moving or renaming: `git mv`, then update every path (READMEs, skill, `.gitignore`, tool docstrings, comments
+  that name the folder). The Documentation panel, the Docker build and the Pages trigger use wildcards
+  (`hardware/*`, `firmware/*`), so new or renamed folders need no change there.
+  The firmware sources are UTF-8 (`encoder.tpl` -> `encoder.asm` via `gen_encoder.py`, `decoder.asm`); keep them
+  UTF-8 with their line ends (the Python sim still reads legacy Windows-1252 sources as a fallback).
+- Validate after changes: both schemas (jsonschema), board ids == folder names, unique pins / signals / ports
+  per board, every mux `code` == the channel bits through the select ports, every firmware `pins` entry
+  matches its board, every `input` / `output` is source / tv1 / tv2 or another entry's id, `mcu` == `.device`,
+  referenced files exist, `tools/build.py` reproduces the HEX files
+  byte for byte, and every relative Markdown link and anchor resolves.
+- Planned, not implemented (do not build it unasked): the lab will read these manifests. Selecting a firmware
+  selects its `board`; selecting a board overrides the firmware's board, which works when every port the
+  firmware maps carries the same signal on that board (e.g. V41 firmware on V5 / V6, not on CV11). Today the
+  lab still loads `web/public/firmware/*.hex` (copies of the V41 encoder / decoder HEX).
 
 ## Deployment
 
-- `web/Dockerfile`: build context = repository root (copies `web/`, `docs/`, `hardware/`, the encoder+decoder `README.md`, `PROTOCOL.md` and `img/`; root `.dockerignore`); Node 22 build stage (`npm ci`, `npm run build`) and runtime running `server.ts` with `tsx` (Express: `dist/`, SPA fallback, `/healthz`, `PORT` default 8080).
+- `web/Dockerfile`: build context = repository root (copies `web/`, `docs/`, `hardware/`, `firmware/` minus `firmware/*/{sim,tests,tools}`; root `.dockerignore`); Node 22 build stage (`npm ci`, `npm run build`) and runtime running `server.ts` with `tsx` (Express: `dist/`, SPA fallback, `/healthz`, `PORT` default 8080).
 - `deployment/`: `docker-build.sh`, `docker-run.sh`, `docker-compose.yml` (image and container `analog-video-lab`, context `..`, dockerfile `web/Dockerfile`), `docker-push.sh` (buildx, default `PLATFORMS=linux/amd64`, pushes to `ghcr.io/chaveiro/analog-video-lab`, `GITHUB_TOKEN` login, `TAG` / `ALSO_LATEST` / `PLATFORMS` overrides, OCI source label).
-- GitHub Pages: `.github/workflows/pages.yml` builds `web/` and publishes `dist/` to <https://chaveiro.github.io/Analog-Video-Lab/> (runs on pushes touching `web/`, `docs/`, `hardware/`, the encoder+decoder `README.md`, `PROTOCOL.md` and `img/`); Vite `base: './'` and relative asset paths make one build work at a root and under a subpath.
+- GitHub Pages: `.github/workflows/pages.yml` builds `web/` and publishes `dist/` to <https://chaveiro.github.io/Analog-Video-Lab/> (runs on pushes touching `web/`, `docs/`, `hardware/`, `firmware/`); Vite `base: './'` and relative asset paths make one build work at a root and under a subpath.
 - Run anywhere: `docker run -d --name analog-video-lab -p 8080:8080 --restart unless-stopped ghcr.io/chaveiro/analog-video-lab:latest`; local build: `docker compose -f deployment/docker-compose.yml up -d --build`.
 - Custom presets in a container: mount `sources.json` at `/app/dist/config/sources.json`.
 

@@ -1222,6 +1222,23 @@ main h3 {
       box-shadow: inset 3px 0 var(--cyan);
     }
   }
+  /* Group label (Hardware, Firmware) above the first entry of each kind. */
+  .docs-group {
+    display: block;
+    padding: 14px 18px 6px;
+    color: #5f7378;
+    font: 600 10px var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  /* Other Markdown files of a folder (e.g. PROTOCOL.md), under its README. */
+  .docs-entry.sub > button {
+    padding-left: 30px;
+
+    strong {
+      font-size: 13px;
+    }
+  }
   .docs-source {
     margin: auto 18px 4px;
     padding-top: 16px;
@@ -1249,6 +1266,61 @@ main h3 {
 
     &:hover {
       color: var(--cyan);
+    }
+  }
+}
+
+/* Header from the folder's board.json / firmware.json: what it is and the board <-> firmware links. */
+.docs-header {
+  display: grid;
+  gap: 4px;
+  max-width: 920px;
+  margin: 0 auto 24px;
+  padding: 14px 18px;
+  border: 1px solid #26343c;
+  border-radius: 8px;
+  background: #0f171d;
+  color: #c9d5d8;
+  font: 13px/1.5 var(--sans);
+
+  .docs-header-kind {
+    color: var(--cyan);
+    font: 600 10px var(--mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  strong {
+    color: #fff;
+    font-size: 16px;
+  }
+  p {
+    margin: 2px 0 6px;
+    color: #aebcc0;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 3px 14px;
+    margin: 0;
+  }
+  dt {
+    color: #7f9297;
+  }
+  dd {
+    margin: 0;
+  }
+  .docs-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #6fe9cf;
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+
+    &:hover {
+      color: #b4fff0;
     }
   }
 }
@@ -1466,6 +1538,7 @@ main h3 {
       }
     }
     .docs-toc,
+    .docs-group,
     .docs-source {
       display: none;
     }

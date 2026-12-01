@@ -1,0 +1,104 @@
+Partlist
+
+Exported from CV11.sch at 06-04-2005 14:00:31 
+
+EAGLE Version 4.11 Copyright (c) 1988-2003 CadSoft
+
+Part     Value          Device            Package      Library                 Sheet
+
+7805                    78XXS             78XXS        v-reg                   1
+7809                    78XXS             78XXS        v-reg                   1
+C1       47uF 25V       CPOL-USE2-5       E2-5         rcl                     1
+C2       47uF 25V       CPOL-USE2-5       E2-5         rcl                     1
+C3       10uF 16V       CPOL-USE2-5       E2-5         rcl                     1
+C4       100nF          C-EU050-024X044   C050-024X044 rcl                     1
+C5       470uF 25V      CPOL-USE3.5-10    E3,5-10      rcl                     1
+C6       470uF 25V      CPOL-USE3.5-10    E3,5-10      rcl                     1
+C7       220nF          C-EU050-024X044   C050-024X044 rcl                     1
+C8       10uF           CPOL-USE2-5       E2-5         rcl                     1
+C9       220nF          C-EU050-024X044   C050-024X044 rcl                     1
+C10      220nF          C-EU050-024X044   C050-024X044 rcl                     1
+C11      68pF           C-EU050-024X044   C050-024X044 rcl                     1
+C12      68pF           C-EU050-024X044   C050-024X044 rcl                     1
+C13      10uF           CPOL-USE2-5       E2-5         rcl                     1
+C14      100nF          C-EU050-024X044   C050-024X044 rcl                     1
+C15      100nF          C-EU050-024X044   C050-024X044 rcl                     1
+C16      100nF          C-EU050-024X044   C050-024X044 rcl                     1
+C17      10uF           CPOL-USE2-5       E2-5         rcl                     1
+C18      22uF           CPOL-USE2-5       E2-5         rcl                     1
+C19      22uF           CPOL-USE2-5       E2-5         rcl                     1
+C20      10uF           CPOL-USE2-5       E2-5         rcl                     1
+C21      22nF           C-EU050-024X044   C050-024X044 rcl                     1
+C23      5.6nF          C-EU050-024X044   C050-024X044 rcl                     1
+C24      1uF            CPOL-USE2-5       E2-5         rcl                     1
+C25      100nF          C-EU050-024X044   C050-024X044 rcl                     1
+D1       12V            ZENER-DIODEZD-2.5 ZDIO-2.5     diode                   1
+D2       5,1V           ZENER-DIODEZD-2.5 ZDIO-2.5     diode                   1
+IC1      4066N          4066N             DIL14        40xx                    1
+IC2      4051N          4051N             DIL16        40xx                    1
+IC3      AT90S1200P     AT90S1200P        DIL20        atmel                   1
+IC4      LM358N         LM358N            DIL08        linear                  1
+IC5      4053N          4053N             DIL16        40xx                    1
+J1                      MTA02-156         1X2MTA       con-amp                 1
+Q1       2N3904         2N3904            TO92         transistor-npn          1
+Q2       2N3906         2N3906            TO92         transistor-pnp          1
+Q3       2N3904         2N3904            TO92         transistor-npn          1
+Q4       2N3906         2N3906            TO92         transistor-pnp          1
+Q5       2N3906         2N3906            TO92         transistor-pnp          1
+Q6       2N3904         2N3904            TO92         transistor-npn          1
+Q7       2N3904         2N3904            TO92         transistor-npn          1
+Q8       2N3906         2N3906            TO92         transistor-pnp          1
+Q9       BS170          BS170             SOT54E       transistor-small-signal 1
+Q10      2N3904         2N3904            TO92         transistor-npn          1
+Q11      2N3906         2N3906            TO92         transistor-pnp          1
+Q12      2N3904         2N3904            TO92         transistor-npn          1
+Q13      2N3906         2N3906            TO92         transistor-pnp          1
+Q14      BS170          BS170             SOT54E       transistor-small-signal 1
+R1       220R           R-EU_0207/2V      0207/2V      rcl                     1
+R2       2,2K           R-EU_0207/2V      0207/2V      rcl                     1
+R3       470R           R-EU_0207/2V      0207/2V      rcl                     1
+R4       10K            R-EU_0207/2V      0207/2V      rcl                     1
+R5       10K            R-EU_0207/2V      0207/2V      rcl                     1
+R6       10K            R-EU_0207/2V      0207/2V      rcl                     1
+R7       75R            R-EU_0207/2V      0207/2V      rcl                     1
+R8       10K            R-EU_0207/2V      0207/2V      rcl                     1
+R9       470R           R-EU_0207/2V      0207/2V      rcl                     1
+R10      470R           R-EU_0207/2V      0207/2V      rcl                     1
+R11      10K            R-EU_0207/2V      0207/2V      rcl                     1
+R12      2,7K           R-EU_0207/2V      0207/2V      rcl                     1
+R13      220R           R-EU_0207/2V      0207/2V      rcl                     1
+R14      470R           R-EU_0207/2V      0207/2V      rcl                     1
+R15      2.2K           R-EU_0207/2V      0207/2V      rcl                     1
+R16      220K           R-EU_0207/2V      0207/2V      rcl                     1
+R17      470R           R-EU_0207/2V      0207/2V      rcl                     1
+R18      3.3M           R-EU_0207/2V      0207/2V      rcl                     1
+R19      75R            R-EU_0207/2V      0207/2V      rcl                     1
+R20      1K             R-EU_0207/2V      0207/2V      rcl                     1
+R21      6,8K           R-EU_0207/2V      0207/2V      rcl                     1
+R22      680K           R-EU_0207/2V      0207/2V      rcl                     1
+R23      2K             R-EU_0207/2V      0207/2V      rcl                     1
+R24      120R           R-EU_0207/2V      0207/2V      rcl                     1
+R25      150R           R-EU_0207/2V      0207/2V      rcl                     1
+R26      1K             R-EU_0207/2V      0207/2V      rcl                     1
+R27      1K             R-EU_0207/2V      0207/2V      rcl                     1
+R28      68R            R-EU_0207/2V      0207/2V      rcl                     1
+R29      68R            R-EU_0207/2V      0207/2V      rcl                     1
+R30      100R           R-EU_0207/2V      0207/2V      rcl                     1
+R31      100R           R-EU_0207/2V      0207/2V      rcl                     1
+R32      1,2K           R-EU_0207/2V      0207/2V      rcl                     1
+R33      4,7K           R-EU_0207/2V      0207/2V      rcl                     1
+R34      1K             R-EU_0207/2V      0207/2V      rcl                     1
+R36      100K           R-EU_0207/2V      0207/2V      rcl                     1
+R37      22K            R-EU_0207/2V      0207/2V      rcl                     1
+R38      180R           R-EU_0207/2V      0207/2V      rcl                     1
+R39      3,3K           R-EU_0207/2V      0207/2V      rcl                     1
+R40      47K            R-EU_0207/2V      0207/2V      rcl                     1
+R41      47K            R-EU_0207/2V      0207/2V      rcl                     1
+R42      47K            R-EU_0207/2V      0207/2V      rcl                     1
+R43      1,2K           R-EU_0207/2V      0207/2V      rcl                     1
+R44      1K             R-EU_0207/2V      0207/2V      rcl                     1
+R45      100K           R-EU_0207/2V      0207/2V      rcl                     1
+R46      100K           R-EU_0207/2V      0207/2V      rcl                     1
+X1       SCART          SCART             SCART-F      minha                   1
+X2       SCART          SCART             SCART-F      minha                   1
+XT1      10Mhz          XTAL/S            QS           special                 1

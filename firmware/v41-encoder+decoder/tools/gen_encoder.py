@@ -1,5 +1,5 @@
-"""Generates firmware/encoder+decoder/encoder.asm from firmware/encoder+decoder/encoder.tpl (unrolled data-bit emission).
-Usage: python3 firmware/encoder+decoder/tools/gen_encoder.py [pad0=11]"""
+"""Generates firmware/v41-encoder+decoder/encoder.asm from firmware/v41-encoder+decoder/encoder.tpl (unrolled data-bit emission).
+Usage: python3 firmware/v41-encoder+decoder/tools/gen_encoder.py [pad0=11]"""
 import sys
 PAD0 = int(sys.argv[1]) if len(sys.argv) > 1 else 11
 T0 = 131
@@ -27,6 +27,6 @@ lines.append("\tout\tPORTD,zonaB\t; back to black\n")
 data = ''.join(lines)
 import os
 D = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
-# The firmware sources keep their original Windows-1252 (Portuguese) comments: latin-1 round-trips every byte.
-tpl = open(os.path.join(D, 'encoder.tpl'), encoding='latin-1').read()
-open(os.path.join(D, 'encoder.asm'), 'w', encoding='latin-1', newline='').write(tpl.replace('@@DATA@@', data))
+# The firmware sources are UTF-8 (the original Portuguese comments included); keep the line ends as they are.
+tpl = open(os.path.join(D, 'encoder.tpl'), encoding='utf-8', newline='').read()
+open(os.path.join(D, 'encoder.asm'), 'w', encoding='utf-8', newline='').write(tpl.replace('@@DATA@@', data))
