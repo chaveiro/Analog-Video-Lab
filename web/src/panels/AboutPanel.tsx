@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 
 /**
- * Credits: the logo's PAL line dancing (sync tip, burst and video levels move), and project information from the
- * READMEs scrolling upwards in green. Opened from the ☰ menu as a full-height panel over the page.
+ * About: the logo's PAL line dancing (sync tip, burst and video levels move), and the credits from the
+ * READMEs scrolling upwards in green. Opened from the ☰ menu or the top-left logo as a full-height panel over the page.
  */
 
 /** The favicon's PAL line (sync, burst, video steps) in three poses with the same path commands, so SVG can morph them. */
@@ -171,17 +171,17 @@ function CreditsRoll() {
 }
 
 /** Full-height credits panel over the page; × or Esc closes it. */
-export function CreditsPanel({ onClose }: { onClose: () => void }) {
+export function AboutPanel({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [onClose])
 
-  return <section className="page-panel credits-panel" role="dialog" aria-label="Credits">
+  return <section className="page-panel credits-panel" role="dialog" aria-label="About">
     <header>
-      <div><h2>Credits</h2><p>Analog Video Lab + Encoder/Decoder</p></div>
-      <button className="panel-close" aria-label="Close credits" title="Close (Esc)" onClick={onClose}>×</button>
+      <div><h2>About</h2><p>Analog Video Lab + Encoder/Decoder</p></div>
+      <button className="panel-close" aria-label="Close about" title="Close (Esc)" onClick={onClose}>×</button>
     </header>
     <div className="credits-body">
       <DancingLogo />

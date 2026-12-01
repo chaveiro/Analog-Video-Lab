@@ -125,6 +125,7 @@ sync/burst/video windows and inserts the reference pulses and data lines.
 |---|---|
 | `firmware/decoder.asm` | The original **decoder** (descrambler) firmware, with comments, plus an *optional* shared-key hook (`[KEY]`). Default = original behaviour. |
 | `firmware/encoder.asm` | **Encoder** that produces the coded PAL the decoder understands. |
+| `firmware/README.md` | How the encoder and the decoder work. |
 | `firmware/key.inc` | EEPROM image of the key. Default = erased = **standard mode**. |
 | `tools/keytool.py` | Create / edit / inspect keys, write `.inc` and Intel-HEX EEPROM images. |
 | `hardware/` | Schematic, PCB and notes. |

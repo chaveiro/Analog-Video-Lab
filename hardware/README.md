@@ -1,23 +1,78 @@
-# Hardware – V41 / TVRabo box
+# Hardware – V41 / TVRabo board
 
-`schematic_v41.jpg` – original schematic (dated 19-03-2003, title "V41"). Visible blocks:
+The box that ran both firmwares: one small board with two SCART connectors, an **AT90S1200**
+microcontroller and a **4051** analog multiplexer that picks, many times per line, which version of
+the signal goes to the TV. Known in Portugal as *Processador de Vídeo Multifunções*, *Dejav* and
+*Box TVRabo*.
 
-* X1 / X2: SCART connectors (in / out). 7805 and 7809 regulators from J1.
-* IC3 AT90S1200P with 10 MHz crystal XT1 and trimmer C1 (3–33 pF): the VCXO clock; the firmware pulls the
-  crystal with PB3 (dither) and PB7 (enable) to lock to the line sync.
-* Q1–Q4 etc.: input video buffer / sync separation to the comparator inputs (PB0/PB1); Q8, Q9 (BS170) near PB2/PB6.
-* IC2 4051: analog mux selecting normal / inverted video, burst normal / inverted, black, sync (PD3..PD5);
-  IC1A–D 4066 switches with L1–L4 (150 µH) in the video/burst paths; Q5–Q7 output stage to the SCART.
+![The assembled board: SCART X1 (in) and X2 (out), the 20-pin socket of the AT90S1200, the regulators and the 10 MHz crystal](../docs/img/pcb.jpg)
 
-Pin usage inferred from the firmware is in `USAGE.md` §6. **Verify against the board** – this file was written
-from the firmware and the picture, not from the PCB.
+> These notes were written from the firmware and the pictures, **not measured on a real board**.
+> Verify against your copy before powering anything.
 
-The encoder uses the same board: same pins, same 4051 codes; it drives the 4051 from a *clean* input instead of
-from a coded one. Whether the analog path (levels, filters L1–L4) gives clean data-bit levels at the decoder's slicer
-is the main open hardware question (see `USAGE.md` §7).
+## Schematic
+
+Original schematic, title *V41*, dated 19-03-2003. Click to open it full size.
+
+![V41 schematic](schematic_v41.jpg)
+
+## Blocks
+
+Read from the schematic; the roles of the analog parts are inferred.
+
+| Block | Parts | Function |
+|---|---|---|
+| Power | J1 (12 V), 7805 → VCC 5 V, 7809 → VDD 9 V, C5/C6 | logic and analog supplies |
+| Input | X1 SCART, video in on **pin 20** | the composite video (CVBS) to process |
+| Video buffer | Q1–Q4, R8–R15, C7–C10 | buffers the input and provides the normal and the inverted copy of the video |
+| Sync slicer | Q12, Q13, R11, R16, R18, C14 | sync separator feeding the comparator inputs AIN0/AIN1 (PB0/PB1) |
+| Level references | R23–R25, R17, C3, C4, C16 | divider with fixed DC levels (black, sync) for the 4051 |
+| Switches | IC1 4066 (A–D), L1–L4 150 µH | analog switches and filters in the video and burst paths |
+| Multiplexer | IC2 4051, select A/B/C = PD3/PD4/PD5 | picks normal / inverted video, inverted burst, black or sync level |
+| Output | Q5–Q7, R26–R29 (68 Ω) | output stage to X2 SCART, towards the TV |
+| Clock (VCXO) | XT1 10 MHz, trimmer C1 3–33 pF, C11/C12, R19/R20, D2 | crystal pulled by PB3 so the CPU follows the line sync |
+| SCART switching | Q10, Q11, R1–R5, D1 | driven by PB6 when a coded signal is decoded |
+| Data window | Q8, Q9 (BS170), R6 | switched by PB2 while the decoder reads the data line |
+| CPU | IC3 AT90S1200P | runs the encoder or the decoder firmware |
+
+## Microcontroller pins
+
+| Pin | Port | Use (from the firmware) |
+|---|---|---|
+| 12, 13 | PB0, PB1 (AIN0, AIN1) | comparator – sync slicer; `ACSR` bit 5 = 0 means sync level |
+| 14 | PB2 | high while the decoder samples the data bits – a good scope trigger |
+| 15 | PB3 | VCXO pull (frequency up / down) |
+| 16 | PB4 | clamp pulse in the back porch |
+| 18 | PB6 | SCART switching |
+| 19 | PB7 | VCXO locked indicator |
+| 7, 8, 9 | PD3, PD4, PD5 | 4051 select A, B, C |
+| 4, 5 | XTAL2, XTAL1 | 10 MHz crystal |
+
+### 4051 inputs
+
+| Input | Code (PD5..PD3) | Signal |
+|---|---|---|
+| X0 | `0x00` | video as received (normal video, normal burst) |
+| X1 | `0x08` | black level |
+| X2 | `0x10` | inverted burst |
+| X4 | `0x20` | inverted video |
+| X5 | `0x28` | sync level |
+
+## Encoder and decoder on the same board
+
+The encoder uses the same board: same pins, same 4051 codes. It drives the 4051 from a *clean* input
+instead of a coded one. Whether the analog path (levels, the L1–L4 filters) gives clean data-bit levels at
+the decoder's slicer is the main open hardware question – see the bring-up steps in
+[USAGE.md](../USAGE.md) §7. How the two programs work is explained in the
+[firmware notes](../firmware/README.md); the signal they exchange in the [protocol notes](../docs/PROTOCOL.md).
 
 ## Design files
 
-* `Multiplatform CVBS Processor.sch` / `.brd` – schematic and board layout in the EAGLE format
-  (the parts list contains the 4051, 4066, BS170 and the crystal of this design); `Multiplatform CVBS Processor.gif`
-  is a picture of the board. 
+| File | Content |
+|---|---|
+| [`Multiplatform CVBS Processor.sch`](Multiplatform%20CVBS%20Processor.sch) | schematic, EAGLE format |
+| [`Multiplatform CVBS Processor.brd`](Multiplatform%20CVBS%20Processor.brd) | board layout, EAGLE format (parts list: 4051, 4066, BS170, crystal) |
+| [`Multiplatform CVBS Processor.gif`](Multiplatform%20CVBS%20Processor.gif) | picture of the layout, below |
+| [`schematic_v41.jpg`](schematic_v41.jpg) | the schematic above |
+
+![Board layout of the Multiplatform CVBS Processor (EAGLE)](Multiplatform%20CVBS%20Processor.gif)

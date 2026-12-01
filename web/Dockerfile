@@ -1,8 +1,12 @@
+# Build context: the repository root (the Hardware panel bundles ../docs, ../hardware and ../firmware/README.md).
 FROM node:22-slim AS build
-WORKDIR /app
-COPY package*.json ./
+WORKDIR /app/web
+COPY web/package*.json ./
 RUN npm ci
-COPY . .
+COPY web/ ./
+COPY docs/ ../docs/
+COPY hardware/ ../hardware/
+COPY firmware/README.md ../firmware/README.md
 RUN npm run build
 
 FROM node:22-slim AS runtime
@@ -10,9 +14,9 @@ ENV NODE_ENV=production
 ENV PORT=8080
 WORKDIR /app
 RUN npm install --omit=dev express
-COPY --from=build /app/dist ./dist
-COPY package*.json ./
-COPY server.ts ./server.ts
+COPY --from=build /app/web/dist ./dist
+COPY web/package*.json ./
+COPY web/server.ts ./server.ts
 RUN npm install -g tsx
 EXPOSE 8080
 CMD ["tsx", "server.ts"]

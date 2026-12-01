@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type HTMLAttributes, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type HTMLAttributes, type ReactNode } from 'react'
 import './App.css'
 import { erasedEeprom, type AvrRun, type CoreRunState, type FirmwareCore } from './avr-emulator/avrRuntime'
 import { cancelConversion, convertToStandardMp4 } from './media'
@@ -9,9 +9,12 @@ import { videoDriver } from './video-driver/videoStandard'
 import { FirmwareEmulatorPanel } from './panels/FirmwareEmulatorPanel'
 import type { UiFps } from './panels/FirmwareStatus'
 import { ScopePanel, type ScopeCursor } from './panels/ScopePanel'
-import { CreditsPanel, DancingLogo } from './panels/CreditsPanel'
+import { AboutPanel, DancingLogo } from './panels/AboutPanel'
 import { VideoPanel, type ConnectRenderer, type PanelView } from './panels/VideoPanel'
 import type { PanelChrome } from './panels/panelChrome'
+
+/** The documentation (Markdown and pictures) loads only when opened. */
+const DocumentationPanel = lazy(() => import('./panels/DocumentationPanel').then((module) => ({ default: module.DocumentationPanel })))
 
 /** Page sections the user can reorder by dragging their header. */
 type SectionId = 'videos' | 'emulator' | 'scope'
@@ -60,7 +63,8 @@ function App() {
   /** The link box is shown only after "Load Url" is clicked. */
   const [linkOpen, setLinkOpen] = useState(false)
   const [scopeOpen, setScopeOpen] = useState(true)
-  const [creditsOpen, setCreditsOpen] = useState(false)
+  /** Full-height panel over the page, opened from the ☰ menu (one at a time). */
+  const [overlay, setOverlay] = useState<'about' | 'documentation' | null>(null)
   const [sectionOrder, setSectionOrder] = useState<SectionId[]>(['videos', 'emulator', 'scope'])
   const [dropTarget, setDropTarget] = useState<{ id: SectionId; after: boolean } | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -431,7 +435,7 @@ function App() {
   }
 
   return <main>
-    <header className="topbar"><div><div className="mark" title="LAB"><DancingLogo className="mark-logo" still label="Analog Video Lab logo" /></div><div><h1>Analog TV Video Lab</h1><p>Analyzer · Encoder Decoder · AVR Emulation</p></div></div>
+    <header className="topbar"><div><button className="mark" aria-label="About" onClick={() => setOverlay('about')}><DancingLogo className="mark-logo" still label="Analog Video Lab logo" /></button><div><h1>Analog TV Video Lab</h1><p>Analyzer · Encoder Decoder · AVR Emulation</p></div></div>
       {/* Remounted per message, so its fade-out (5 s, CSS) restarts. */}
       <div className="status" key={status} role="status"><i />{status}</div>
       <div className="app-menu" ref={menuRef}>
@@ -439,12 +443,14 @@ function App() {
         {menuOpen && <div className="menu-popup" role="menu">
           <button role="menuitemcheckbox" aria-checked={emulatorOpen} onClick={menuAction(() => setEmulatorOpen((open) => !open))}>Firmware emulator</button>
           <button role="menuitemcheckbox" aria-checked={scopeOpen} onClick={menuAction(() => setScopeOpen((open) => !open))}>Scope</button>
-          <button role="menuitemcheckbox" aria-checked={creditsOpen} onClick={menuAction(() => setCreditsOpen((open) => !open))}>Credits</button>
+          <button role="menuitemcheckbox" aria-checked={overlay === 'documentation'} onClick={menuAction(() => setOverlay((open) => open === 'documentation' ? null : 'documentation'))}>Documentation</button>
+          <button role="menuitemcheckbox" aria-checked={overlay === 'about'} onClick={menuAction(() => setOverlay((open) => open === 'about' ? null : 'about'))}>About</button>
         </div>}
       </div>
     </header>
 
-    {creditsOpen && <CreditsPanel onClose={() => setCreditsOpen(false)} />}
+    {overlay === 'about' && <AboutPanel onClose={() => setOverlay(null)} />}
+    {overlay === 'documentation' && <Suspense fallback={null}><DocumentationPanel onClose={() => setOverlay(null)} /></Suspense>}
 
     {/* Presets first; "Load Url" opens the link box, "Open" a file. A file can be dropped anywhere on the toolbar. */}
     <div className="toolbar" onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }} onDrop={(event) => {

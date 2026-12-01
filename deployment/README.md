@@ -7,7 +7,8 @@ The lab is published two ways: as a static site on GitHub Pages and as a Docker 
 Live at <https://chaveiro.github.io/Analog-Video-Lab/>.
 
 The workflow [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) builds `web/` (`npm ci && npm run build`)
-and publishes `web/dist`. To update the site, push changes under `web/` to `main`:
+and publishes `web/dist`. To update the site, push changes under `web/` (or the notes shown in the Documentation panel:
+`docs/`, `hardware/`, `firmware/README.md`) to `main`:
 
 ```sh
 git add web

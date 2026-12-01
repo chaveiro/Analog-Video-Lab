@@ -60,7 +60,7 @@ Never bypass this chain by hard-coding an encoded or decoded image.
 | `video-driver/renderWorker.ts` | One per output panel: draws encoded / decoded frames on an OffscreenCanvas. |
 | `videoSource.ts`, `sourceRaster.ts`, `media.ts` | Source handling: hls.js / native playback, `sources.json` + M3U playlists, still images, FFmpeg WASM conversion. |
 | `App.tsx` | Shared state, source sampling, worker wiring, toolbar, ☰ menu, drag-to-reorder sections. |
-| `panels/` | `VideoPanel` (output canvas, NO SIGNAL countdown / overlay), `ScopePanel`, `FirmwareEmulatorPanel` (+ `FirmwareConfig`, `FirmwareStatus` content), `CreditsPanel` (credits and the `DancingLogo`, also the top-left logo), `panelChrome`. |
+| `panels/` | `VideoPanel` (output canvas, NO SIGNAL countdown / overlay), `ScopePanel`, `FirmwareEmulatorPanel` (+ `FirmwareConfig`, `FirmwareStatus` content), `DocumentationPanel` (+ `Markdown.tsx` renderer, `markdownParse.ts` parser), `AboutPanel` (credits roll and the `DancingLogo`, also the top-left logo), `panelChrome`. |
 | `SourcePresetSelect.tsx` | Memoized preset dropdown (about a thousand entries). |
 | `scripts/make-test-cards.mjs` | Generates the test cards (`npm run test-cards`). |
 
@@ -184,7 +184,7 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
 ## UI responsiveness
 
 - Page toolbar: preset dropdown (loads on selection) on the left, **Load Url** (opens the link box `[Load][input][×]`: any URL or local path; Esc / × closes it), **Open** (local video file; files can be dropped anywhere on the toolbar; Cancel in the converting box), and **Start / Reset Emulators** (starts both cores; once started, resets both; pausing is per core in the Firmware Emulator panel) on the right. Top-bar status messages fade out after 5 s; on phones the status is a toast under the top bar.
-- Sections are page panels that can be closed (reopen from the ☰ menu) and reordered by dragging their header: videos, Firmware Emulator, Scope. The ☰ menu also opens **Credits** (`panels/CreditsPanel.tsx`, full-height overlay: dancing logo, faster on hover; credits scrolling in green, scrollable by wheel / drag / touch, hover pauses; Esc closes; no auto-scroll with reduced motion).
+- Sections are page panels that can be closed (reopen from the ☰ menu) and reordered by dragging their header: videos, Firmware Emulator, Scope. The ☰ menu also opens **Documentation** (`panels/DocumentationPanel.tsx`, lazy loaded, full-height overlay, one at a time with About: left menu with `hardware/README.md`, `docs/PROTOCOL.md`, `firmware/README.md` and the open file's h2 sections; the text scrolls by hand, white on dark; files and pictures bundled with `import.meta.glob` `?raw` / `?url` from outside `web/`, so `vite.config.ts` sets `server.fs.allow: ['..']`; links between the three files switch the panel, other repository paths open on GitHub, pictures full size, unsafe schemes render as text; heading ids get the prefix `doc-`) and **About** (`panels/AboutPanel.tsx`, also opened by clicking the top-left logo; full-height overlay: dancing logo, faster on hover; credits scrolling in green, scrollable by wheel / drag / touch, hover pauses; Esc closes; no auto-scroll with reduced motion).
 - The Firmware Emulator panel holds the per-core run controls and Reset in its header, and a ▼ / ▲ toggle for its configuration area (hidden by default) with a left menu: Running status (Runtime, CPU stats) and Configuration (Firmware HEX, Encoder EEPROM, Decoder EEPROM).
 - Runtime shows the firmware frame rate, dropped UI frames, dropped CPU cycles and mux switches per frame, plus the UI refresh rate selector: 50, 25, 15, 10, 5, 1 fps.
 - Static bitmap uses the same frame pipeline as video but repeats one frame.
@@ -242,9 +242,9 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
 
 ## Deployment
 
-- `web/Dockerfile`: Node 22 build stage (`npm ci`, `npm run build`) and runtime running `server.ts` with `tsx` (Express: `dist/`, SPA fallback, `/healthz`, `PORT` default 8080).
-- `deployment/`: `docker-build.sh`, `docker-run.sh`, `docker-compose.yml` (image and container `analog-video-lab`, context `../web`), `docker-push.sh` (buildx, default `PLATFORMS=linux/amd64`, pushes to `ghcr.io/chaveiro/analog-video-lab`, `GITHUB_TOKEN` login, `TAG` / `ALSO_LATEST` / `PLATFORMS` overrides, OCI source label).
-- GitHub Pages: `.github/workflows/pages.yml` builds `web/` and publishes `dist/` to <https://chaveiro.github.io/Analog-Video-Lab/>; Vite `base: './'` and relative asset paths make one build work at a root and under a subpath.
+- `web/Dockerfile`: build context = repository root (copies `web/`, `docs/`, `hardware/`, `firmware/README.md`; root `.dockerignore`); Node 22 build stage (`npm ci`, `npm run build`) and runtime running `server.ts` with `tsx` (Express: `dist/`, SPA fallback, `/healthz`, `PORT` default 8080).
+- `deployment/`: `docker-build.sh`, `docker-run.sh`, `docker-compose.yml` (image and container `analog-video-lab`, context `..`, dockerfile `web/Dockerfile`), `docker-push.sh` (buildx, default `PLATFORMS=linux/amd64`, pushes to `ghcr.io/chaveiro/analog-video-lab`, `GITHUB_TOKEN` login, `TAG` / `ALSO_LATEST` / `PLATFORMS` overrides, OCI source label).
+- GitHub Pages: `.github/workflows/pages.yml` builds `web/` and publishes `dist/` to <https://chaveiro.github.io/Analog-Video-Lab/> (runs on pushes touching `web/`, `docs/`, `hardware/`, `firmware/README.md`); Vite `base: './'` and relative asset paths make one build work at a root and under a subpath.
 - Run anywhere: `docker run -d --name analog-video-lab -p 8080:8080 --restart unless-stopped ghcr.io/chaveiro/analog-video-lab:latest`; local build: `docker compose -f deployment/docker-compose.yml up -d --build`.
 - Custom presets in a container: mount `sources.json` at `/app/dist/config/sources.json`.
 

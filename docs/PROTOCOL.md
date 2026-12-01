@@ -1,7 +1,12 @@
 # Coded-signal protocol, PAL B/G timing and key scheme
 
-Everything here was derived from the decoder firmware and checked in an emulator; **not measured on
-real hardware**. Times in µs, "cycle" = 0.1 µs (10 MHz). One TV line = 64 µs = 640 cycles; the firmware
+What the encoder sends and the decoder expects. The programs are explained in the
+[firmware notes](../firmware/README.md), the board in the [hardware notes](../hardware/README.md).
+
+> Everything here was derived from the decoder firmware and checked in an emulator; **not measured on
+> real hardware**.
+
+Times in µs, "cycle" = 0.1 µs (10 MHz). One TV line = 64 µs = 640 cycles; the firmware
 works in 32 µs "sections" (320 cycles, Timer0 overflow) – a line start section and a mid-line section.
 
 ## 1. Relation to PAL B/G (625 lines, 50 Hz, 15.625 kHz)
@@ -15,8 +20,14 @@ works in 32 µs "sections" (320 cycles, Timer0 overflow) – a line start sectio
 | decoder line counter | = line number | wraps at 625 |
 
 ## 2. Mux codes (4051, PD3..PD5)
-`vn=0x00` video normal, `vi=0x20` video inverted, `bn=0x00`/`bi=0x10` burst normal/inverted,
-`pr=0x08` black, `sy=0x28` sync level.
+
+| Code | Name | Output |
+|---|---|---|
+| `0x00` | `vn` / `bn` | video / burst normal (input as received) |
+| `0x20` | `vi` | video inverted |
+| `0x10` | `bi` | burst inverted |
+| `0x08` | `pr` | black |
+| `0x28` | `sy` | sync level |
 
 ## 3. What the coded signal looks like
 * **Every line** is regenerated: sync (4.6 µs) – black – burst window – video window. No equalising/broad pulses.
@@ -55,7 +66,7 @@ for i = 3..0:  t = k[i] + 1 ; X = swap(X + t) ^ t        (swap = rotate by 4)
 With the erased EEPROM (`FF`) `t = 0` every step, so `X = swap(X)` four times = **identity** → original
 behaviour (bit-exact output vs the original firmware in emulation). The encoder computes
 `M = F(0xE0 | K>>3)` and sends `V = B = pattern ^ rol3(M)` (so that `M[4:0]` lines up with the bits
-the decoder compares). `tools/keytool.py` contains the same functions (`F`, `encoder_mask`) and the test-suite
+the decoder compares). [`tools/keytool.py`](../tools/keytool.py) contains the same functions (`F`, `encoder_mask`) and the test-suite
 checks decoder and encoder firmware against them for every input.
 
 Cost: ~127 cycles in the decoder data-line ISR (worst Timer0 count at ISR end 90 of a 124 limit with
@@ -72,17 +83,23 @@ Cost: ~127 cycles in the decoder data-line ISR (worst Timer0 count at ISR end 90
   fixed decoder protocol.
 
 ## 7. Resource budget
-Encoder 512/512 words, 3/3 stack levels. Decoder 463/512 words, 2/3 stack levels.
 
-## 8. Figures (generated from the emulation, `tools/make_figures.py`)
+| Program | Flash | Stack |
+|---|---|---|
+| Encoder | 512 / 512 words | 3 / 3 levels |
+| Decoder | 463 / 512 words | 2 / 3 levels |
+
+## 8. Figures (generated from the emulation, [`tools/make_figures.py`](../tools/make_figures.py))
 
 ![Scrambled and decoded signal: frame, lines, data line](img/protocol_signals.png)
 
-Separate files: `img/fig_a_frame.png` (one frame: which lines are inverted and restored, reference pulse
-lines, data lines), `img/fig_b_lines.png` (clean input / coded / decoded waveform plus the 4051 code of a
-video+burst-inverted line, a normal line, a reference-pulse line and a data line) and
-`img/fig_c_data_line.png` (the 24 data bits, the decoder's sample instants, the K/V/B byte mapping and the
-decision).
+The same figure in three parts:
+
+![One frame: which lines are inverted and restored, reference pulse lines, data lines](img/fig_a_frame.png)
+
+![Clean input, coded and decoded waveform plus the 4051 code of a video+burst-inverted line, a normal line, a reference-pulse line and a data line](img/fig_b_lines.png)
+
+![The 24 data bits, the decoder's sample instants, the K/V/B byte mapping and the decision](img/fig_c_data_line.png)
 
 Notes on reading them:
 * They are an **emulation** with a test ramp as video and **no burst** in the input; levels are sync 0, black 0.3, white 1.0.
@@ -93,4 +110,4 @@ Notes on reading them:
 * **Sampling margin.** With `PAD0 = 11` the decoder's sample instants fall 0.30 µs (minimum) and 0.40 µs (median) away
   from the nearest bit edge over 1008 samples (a bit cell is ~0.78 µs, so the ideal is ~0.39 µs). `PAD0 = 9` or `13`
   shrinks the minimum to 0.10–0.20 µs. Real analog edge times and comparator delay eat into this: calibrate `PAD0`
-  on the real board (USAGE §7).
+  on the real board ([USAGE.md](../USAGE.md) §7).

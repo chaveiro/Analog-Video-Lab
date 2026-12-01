@@ -47,7 +47,8 @@ if [ "$TAG" != "latest" ] && [ "$ALSO_LATEST" = "1" ]; then
   set -- "$@" --tag "$IMAGE:latest"
 fi
 
-printf 'Building %s (%s) from %s and pushing to %s\n' "$IMAGE:$TAG" "$PLATFORMS" "$WEB_DIR" "$REGISTRY"
+printf 'Building %s (%s) from %s and pushing to %s\n' "$IMAGE:$TAG" "$PLATFORMS" "$REPOSITORY_ROOT" "$REGISTRY"
+# Context: the repository root (the web build also reads docs/, hardware/ and firmware/README.md).
 docker buildx build \
   --builder "$BUILDER" \
   --platform "$PLATFORMS" \
@@ -56,6 +57,6 @@ docker buildx build \
   "$@" \
   --file "$WEB_DIR/Dockerfile" \
   --push \
-  "$WEB_DIR"
+  "$REPOSITORY_ROOT"
 
 printf '\nPushed. Run it anywhere with:\n  docker run -d --name %s -p 8080:8080 --restart unless-stopped %s:%s\n' "$NAME" "$IMAGE" "$TAG"

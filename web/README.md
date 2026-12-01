@@ -93,9 +93,18 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 
 ### Layout
 
-- ☰ menu: show / hide the Firmware Emulator, the Scope and the **Credits** (a full-height panel over the page: the
+- ☰ menu: show / hide the Firmware Emulator, the Scope, the **Documentation** and **About**.
+- **Documentation** is a full-height panel over the page that shows the repository's
+  [hardware/README.md](../hardware/README.md) (with the board photo, schematic and layout),
+  [docs/PROTOCOL.md](../docs/PROTOCOL.md) and [firmware/README.md](../firmware/README.md). A menu on the left
+  lists the files and the sections of the open one; the text scrolls by hand. Links between these files
+  open in the panel; other repository files open on GitHub and pictures full size, in a new tab. × or Esc
+  closes it. The files are bundled at build time (`import.meta.glob`), so editing them and rebuilding
+  updates the panel.
+- **About** is a full-height panel over the page: the
   logo's PAL line dancing, faster on hover, and the project credits scrolling in green; hover pauses the scroll, the
-  wheel, a drag or touch scroll it, links open in a new tab, × or Esc closes it). The top-left logo dances on hover.
+  wheel, a drag or touch scroll it, links open in a new tab, × or Esc closes it. The top-left logo dances on hover
+  and opens About when clicked.
 - Drag a panel header to move the video row, Firmware Emulator or Scope above or below each other.
 
 ## Simulator workflow
@@ -401,7 +410,10 @@ web/
       ├─ FirmwareEmulatorPanel.tsx
       ├─ FirmwareConfig.tsx  firmware HEX selection, EEPROM editor
       ├─ FirmwareStatus.tsx  run controls, runtime metrics, CPU stats
-      └─ CreditsPanel.tsx    credits panel and the dancing logo
+      ├─ DocumentationPanel.tsx  documentation: repository Markdown files and pictures (lazy loaded)
+      ├─ Markdown.tsx        Markdown renderer (React elements, link / image resolvers)
+      ├─ markdownParse.ts    Markdown parser (GitHub-flavoured subset)
+      └─ AboutPanel.tsx      about panel (credits roll) and the dancing logo
 ```
 
 ## Development
@@ -424,11 +436,13 @@ web/
 
 `npm run build` produces `dist/`. [server.ts](server.ts) (Express) serves it with an SPA fallback and a
 `/healthz` endpoint on `PORT` (default 8080). The [Dockerfile](Dockerfile) builds the app in a Node 22 image and
-runs the server with `tsx`; scripts and a compose file are in [deployment](../deployment/README.md)
+runs the server with `tsx`; its build context is the **repository root**, because the Documentation panel bundles
+`docs/`, `hardware/` and `firmware/README.md`. Scripts and a compose file are in [deployment](../deployment/README.md)
 (image and container `analog-video-lab`).
 
 The app is also published as a static site on GitHub Pages (<https://chaveiro.github.io/Analog-Video-Lab/>) by
-[`.github/workflows/pages.yml`](../.github/workflows/pages.yml) on every push to `main` that touches `web/`.
+[`.github/workflows/pages.yml`](../.github/workflows/pages.yml) on every push to `main` that touches `web/`,
+`docs/`, `hardware/` or `firmware/README.md`.
 `vite.config.ts` sets `base: './'` and the app fetches its assets with relative paths, so the same build works at a
 site root (Docker) and under a subpath (Pages).
 
