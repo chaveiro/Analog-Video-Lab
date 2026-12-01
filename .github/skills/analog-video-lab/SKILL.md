@@ -278,7 +278,28 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
   read from schematic pictures; on all three the white level (Q12 / Q13 peak detector on C3) only clamps the
   inverted video, it is not a 4051 input. V5, V6
   and CV11 were made for Cabovisão, a Portuguese cable operator that scrambled the audio as well as the video
-  (hence their audio pins); the lab models video only.
+  (hence their audio pins); the lab models video only (no audio driver code yet).
+- Audio scrambling = spectral (frequency) inversion around the line frequency, 15.625 kHz (`audioDriver`
+  `spectralInversion`): the audio is switched between a normal and an inverted (LM358) copy every half line
+  (32 µs), i.e. multiplied by ±1 at the line rate, then low-pass filtered; the same switching descrambles.
+  - CV11 (`CV11f.hex`, read from a disassembly, not run): `r29` = PORTB image, reset value `0x14` (VOL PB4 +
+    SOMI PB2); coded mode = `r19` bit 4 (also clears VOL and SOMI); the Timer0 ISR (every 320 cycles, reload
+    `0xC3` nominal) closes SOMI (PB2) or SOMN (PB3) on alternate half lines (`r19` bit 0, flipped by the main
+    loop) for a short pulse ended at a fixed TCNT0 (`0xCD`–`0xD1`): 31.25 kHz sampling with alternating sign.
+    PD6 drives the clamp switches (IC1D, Q9 to black; Q14 inverted video to white), not a data window.
+  - V5 / V6 (schematic): IC6A inverts SOM_CODIF (SCART audio in); 4053 X (A = SOM_INV PB5) picks normal /
+    inverted -> RC low-pass -> IC6B -> SOM_OUT; 4053 Y / Z (B, C = SOM_DIR PD0) send the direct audio or
+    SOM_OUT to the SCART outputs. R45 pulls SOM_DIR down on the V5 (marked *Retirar*) and up on the V6. No V5 /
+    V6 firmware is kept; a firmware toggling PB5 every half line would use the same method.
+  - V41 encoder / decoder / overlay on a V5 / V6: `DDRB = FC` with PB5 never set (audio never inverted),
+    `DDRD = 38` (PD0 input), so R45 decides: original audio on the V5, filtered normal audio on the V6;
+    scrambled audio is not descrambled. Their `audioDriver` is `none`.
+- Reading the boards and HEX-only firmware: the EAGLE 4 `.sch` / `.brd` files are binary, so read the
+  schematic pictures; zoom by cropping with ffmpeg (no PIL here), e.g.
+  `ffmpeg -i in.png -vf "crop=w:h:x:y,scale=2*w:2*h:flags=neighbor" /tmp/out.png`, then view the crop.
+  There is no avr-objdump (only avra): disassemble an AT90S1200 HEX with a small ad-hoc Python decoder
+  (ldi / out / in / sbi / cbi / sbrc / sbrs / rjmp / rcall / br* / ALU ops) kept in `/tmp`, never committed.
+  Note in the README what was read from pictures or a disassembly rather than run or measured.
 - `firmware/`: `README.md` (index: folder, board, one line), `firmware.schema.json`, and one folder per firmware
   named `<board>-<name>` for board-specific firmware (`v41-encoder+decoder`, `cv11-encoder+decoder`;
   `overlay` predates the rule). Every firmware folder has a `README.md` (the only document for it: how it
@@ -298,15 +319,19 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
   (`hardware/*`, `firmware/*`), so new or renamed folders need no change there.
   The firmware sources are UTF-8 (`encoder.tpl` -> `encoder.asm` via `gen_encoder.py`, `decoder.asm`); keep them
   UTF-8 with their line ends (the Python sim still reads legacy Windows-1252 sources as a fallback).
-- Validate after changes: both schemas (jsonschema), board ids == folder names, unique pins / signals / ports
+- Validate after changes: both schemas (jsonschema; system pip is externally managed, so use a venv, e.g.
+  `python3 -m venv /tmp/jsv && /tmp/jsv/bin/pip install jsonschema`), board ids == folder names, unique pins / signals / ports
   per board, every mux `code` == the channel bits through the select ports, every firmware `pins` entry
   matches its board, every `input` / `output` is source / tv1 / tv2 or another entry's id, `mcu` == `.device`,
   referenced files exist, `tools/build.py` reproduces the HEX files
-  byte for byte, and every relative Markdown link and anchor resolves.
+  byte for byte, and every relative Markdown link and anchor resolves (GitHub slugs keep `_`, e.g.
+  `#why-encodertpl-and-gen_encoderpy`).
 - Planned, not implemented (do not build it unasked): the lab will read these manifests. Selecting a firmware
   selects its programs' `board`; selecting a board overrides the firmware's board, which works when every port the
   firmware maps carries the same signal on that board (e.g. V41 firmware on V5 / V6, not on CV11). Today the
-  lab still loads `web/public/firmware/*.hex` (copies of the V41 encoder / decoder HEX).
+  lab still loads `web/public/firmware/*.hex` (copies of the V41 encoder / decoder HEX). Also planned: an audio
+  driver for `spectralInversion` (the board `audio` connections and the firmware's audio pins drive it), and
+  modelling the V5 / V6 X3 `levelDac` levels.
 
 ## Deployment
 
