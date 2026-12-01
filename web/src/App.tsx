@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type HTMLAttributes, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type DragEvent, type HTMLAttributes, type ReactNode, type SetStateAction } from 'react'
 import './App.css'
 import { erasedEeprom, type AvrRun, type CoreRunState, type FirmwareCore } from './avr-emulator/avrRuntime'
 import { cancelConversion, convertToStandardMp4 } from './media'
@@ -25,10 +25,15 @@ function setMuted(video: HTMLVideoElement, muted: boolean) {
   video.muted = muted
 }
 
-/** Local storage key of the ☰ menu's Sound setting ('off' = start muted). */
-const SOUND_KEY = 'analog-video-lab:sound'
-const storedSound = () => {
-  try { return localStorage.getItem(SOUND_KEY) !== 'off' } catch { return true }
+/** An on/off ☰ menu setting remembered in this browser's local storage (on unless stored as 'off'). */
+function useStoredFlag(key: string): [boolean, Dispatch<SetStateAction<boolean>>] {
+  const [on, setOn] = useState(() => {
+    try { return localStorage.getItem(key) !== 'off' } catch { return true }
+  })
+  useEffect(() => {
+    try { localStorage.setItem(key, on ? 'on' : 'off') } catch { /* storage unavailable */ }
+  }, [key, on])
+  return [on, setOn]
 }
 
 function moveSection(order: SectionId[], dragged: SectionId, target: SectionId, after: boolean): SectionId[] {
@@ -86,8 +91,12 @@ function App() {
   /** The source player was muted by the autoplay fallback (not by the user). */
   const autoMutedRef = useRef(false)
   /** ☰ Sound: play the source with sound (remembered across reloads); the player's mute button sets it too. */
-  const [soundOn, setSoundOn] = useState(storedSound)
+  const [soundOn, setSoundOn] = useStoredFlag('analog-video-lab:sound')
   const soundRef = useRef(soundOn)
+  /** ☰ Auto-load source: show the first preset when the page opens. */
+  const [autoLoad, setAutoLoad] = useStoredFlag('analog-video-lab:auto-load')
+  /** ☰ Auto-start emulators: start both firmware cores once their HEX files are loaded. */
+  const [autoStart, setAutoStart] = useStoredFlag('analog-video-lab:auto-start')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const linkInputRef = useRef<HTMLInputElement>(null)
   const uiFpsRef = useRef(uiFps)
@@ -205,9 +214,10 @@ function App() {
     () => sourcePresets.some((preset) => preset.url === sourceUrl) ? sourceUrl : '',
     [sourcePresets, sourceUrl],
   )
-  /** Default source: the first config entry, loaded as if picked in the dropdown, unless a source was already chosen. */
-  const loadDefaultSourceRef = useRef((presets: SourcePreset[]) => { if (!sourceUrl && !convertingRef.current) pickPreset(presets[0].url, presets) })
-  useEffect(() => { loadDefaultSourceRef.current = (presets: SourcePreset[]) => { if (!sourceUrl && !convertingRef.current) pickPreset(presets[0].url, presets) } })
+  /** Default source: the first config entry, loaded as if picked in the dropdown, unless a source was already
+   *  chosen or ☰ Auto-load source is off. */
+  const loadDefaultSourceRef = useRef((presets: SourcePreset[]) => { if (autoLoad && !sourceUrl && !convertingRef.current) pickPreset(presets[0].url, presets) })
+  useEffect(() => { loadDefaultSourceRef.current = (presets: SourcePreset[]) => { if (autoLoad && !sourceUrl && !convertingRef.current) pickPreset(presets[0].url, presets) } })
 
   // Preset links from the config; the first one (e.g. a test card) becomes the default picture.
   useEffect(() => {
@@ -277,6 +287,16 @@ function App() {
     const name = core ? `${core[0].toUpperCase()}${core.slice(1)}` : 'Emulators (encoder + decoder)'
     setStatus(running ? `${name} paused · state kept` : `${name} running`)
   }
+
+  // ☰ Auto-start emulators: once per page load, when both default HEX files have arrived.
+  const autoStartedRef = useRef(false)
+  const autoStartRef = useRef(() => undefined as void)
+  useEffect(() => { autoStartRef.current = () => { if (autoStart && !workerRef.current) toggleFirmware() } })
+  useEffect(() => {
+    if (autoStartedRef.current || !encoderHex || !decoderHex) return
+    autoStartedRef.current = true
+    autoStartRef.current()
+  }, [encoderHex, decoderHex])
 
   /** Stop both cores and discard their state; the next start reloads firmware and EEPROM. */
   const resetFirmware = () => {
@@ -388,12 +408,11 @@ function App() {
       document.removeEventListener('keydown', unmute, true)
       video.removeEventListener('volumechange', follow)
     }
-  }, [sourceVideo])
+  }, [sourceVideo, setSoundOn])
 
-  // Sound setting: apply it to the player and remember it.
+  // Sound setting: apply it to the player.
   useEffect(() => {
     soundRef.current = soundOn
-    try { localStorage.setItem(SOUND_KEY, soundOn ? 'on' : 'off') } catch { /* storage unavailable */ }
     if (!sourceVideo) return
     autoMutedRef.current = false
     setMuted(sourceVideo, !soundOn)
@@ -500,6 +519,8 @@ function App() {
           <button role="menuitemcheckbox" aria-checked={emulatorOpen} onClick={menuAction(() => setEmulatorOpen((open) => !open))}>Firmware emulator</button>
           <button role="menuitemcheckbox" aria-checked={scopeOpen} onClick={menuAction(() => setScopeOpen((open) => !open))}>Scope</button>
           <button role="menuitemcheckbox" aria-checked={soundOn} title="Play the source with sound (remembered in this browser)" onClick={menuAction(() => setSoundOn((on) => !on))}>Sound</button>
+          <button role="menuitemcheckbox" aria-checked={autoLoad} title="Show the first preset link when the page opens (remembered in this browser)" onClick={menuAction(() => setAutoLoad((on) => !on))}>Auto-load source</button>
+          <button role="menuitemcheckbox" aria-checked={autoStart} title="Start the encoder and decoder emulators when the page opens (remembered in this browser)" onClick={menuAction(() => setAutoStart((on) => !on))}>Auto-start emulators</button>
           <button role="menuitemcheckbox" aria-checked={overlay === 'documentation'} onClick={menuAction(() => setOverlay((open) => open === 'documentation' ? null : 'documentation'))}>Documentation</button>
           <button role="menuitemcheckbox" aria-checked={overlay === 'about'} onClick={menuAction(() => setOverlay((open) => open === 'about' ? null : 'about'))}>About</button>
         </div>}

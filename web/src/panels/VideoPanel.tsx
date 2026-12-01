@@ -159,10 +159,23 @@ export function VideoPanel({
   const stillUrl = sourceUrl && isImageUrl(sourceUrl) ? sourceUrl : null
   const validOutput = avrRun && (encoded ? avrRun.validEncoder : decoded ? avrRun.validDecoder : false)
   const hasOutput = Boolean(validOutput)
+  const screenRef = useRef<HTMLDivElement>(null)
+  const [fullscreen, setFullscreen] = useState(false)
+
+  useEffect(() => {
+    const update = () => setFullscreen(document.fullscreenElement !== null && document.fullscreenElement === screenRef.current)
+    document.addEventListener('fullscreenchange', update)
+    return () => document.removeEventListener('fullscreenchange', update)
+  }, [])
+
+  const toggleFullscreen = () => {
+    if (fullscreen) void document.exitFullscreen().catch(() => undefined)
+    else void screenRef.current?.requestFullscreen().catch(() => undefined)
+  }
 
   return <section className={`video-panel ${variant}${expanded ? ' expanded' : ''}`}>
-    <header {...headerProps}><span>{title}</span><div className="panel-tools">{view && onViewChange && <PanelViewToggles title={title} view={view} onChange={onViewChange} />}<button className="panel-expand" aria-label={expanded ? `Restore ${title}` : `Expand ${title}`} title={expanded ? `Restore ${title}` : `Expand ${title}`} onClick={onToggleExpanded}>{expanded ? '↙' : '↗'}</button></div></header>
-    <div className="screen">
+    <header {...headerProps}><span>{title}</span><div className="panel-tools">{view && onViewChange && <PanelViewToggles title={title} view={view} onChange={onViewChange} />}<button className="panel-expand" aria-label={expanded ? `Restore ${title}` : `Expand ${title}`} title={expanded ? `Restore ${title}` : `Expand ${title}`} onClick={onToggleExpanded}>{expanded ? '↙' : '↗'}</button>{document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}</div></header>
+    <div className="screen" ref={screenRef} onDoubleClick={isOriginal ? undefined : toggleFullscreen}>
       {isOriginal && stillUrl
         ? <div className="bitmap-source"><img src={stillUrl} alt={sourceLabel} onLoad={(event) => setMediaSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} /></div>
         : isOriginal && sourceUrl && onSourceVideo

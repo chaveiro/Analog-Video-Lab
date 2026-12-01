@@ -53,7 +53,8 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   covers it (the picture keeps rendering underneath); **Ignore, show anyway** hides it until the lock returns and is
   lost again. It disappears as soon as the lock returns.
 - Per panel: **TV / Raw** (visible picture, or all 625 lines including sync, burst and VBI, interlaced) and
-  **Color / B&W**; **↗** expands a panel to the full row (4:3, fitted to the window).
+  **Color / B&W**; **↗** expands a panel to the full row (4:3, fitted to the window); **⛶** (or a
+  double-click on an output screen) shows it full screen, Esc leaves.
 - **TV** behaves like a receiver: it checks the panel's sync pulses against PAL (4.7 µs line sync, 2.35 µs
   equalizing and 27.3 µs broad pulses at their half-line positions; a constant line-phase offset is accepted).
   Non-standard V sync (e.g. the encoded signal, which has no equalizing/broad pulses) makes the picture roll at a
@@ -97,6 +98,9 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 - ☰ menu: show / hide the Firmware Emulator, the Scope, the **Documentation** and **About**;
   **Sound** turns the source's sound on or off. The player's own mute button changes it too, and this
   browser remembers it across reloads (local storage `analog-video-lab:sound`, on by default).
+  **Auto-load source** shows the first preset link when the page opens, and **Auto-start emulators** starts
+  the encoder and decoder once their firmware is loaded. Both are on by default and remembered the same way
+  (`analog-video-lab:auto-load`, `analog-video-lab:auto-start`).
 - **Documentation** is a full-height panel over the page that shows the repository's
   [hardware/README.md](../hardware/README.md) (with the board photo, schematic and layout),
   [firmware/encoder+decoder/PROTOCOL.md](../firmware/encoder+decoder/PROTOCOL.md) and [firmware/encoder+decoder/README.md](../firmware/encoder+decoder/README.md). A menu on the left
@@ -351,7 +355,8 @@ Served from `public/`, so it can be edited (or mounted in Docker) without a rebu
 ```
 
 - `sources`: videos, HLS streams or still images; urls are absolute or relative to the site. They appear under
-  **Sources** in the dropdown. **The first entry is the default picture**, loaded as if picked in the dropdown.
+  **Sources** in the dropdown. **The first entry is the default picture**, loaded as if picked in the dropdown
+  (unless ☰ **Auto-load source** is off).
 - `playlists`: M3U / M3U8 channel lists, fetched as they are; each `#EXTINF` becomes an entry under its
   `group-title`. Duplicate urls are kept once (config entries win). A missing file or playlist gives no entries.
 

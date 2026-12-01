@@ -1,19 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
 
 /**
- * About: the logo's PAL line dancing (sync tip, burst and video levels move), and the credits from the
- * READMEs scrolling upwards in green. Opened from the ☰ menu or the top-left logo as a full-height panel over the page.
+ * About: the logo's PAL line dancing (sync jitters, burst phase drifts, picture edges soften), and the credits from
+ * the READMEs scrolling upwards in green. Opened from the ☰ menu or the top-left logo as a full-height panel over
+ * the page.
  */
 
-/** The favicon's PAL line (sync, burst, video steps) in three poses with the same path commands, so SVG can morph them. */
+/**
+ * The favicon's PAL line in poses with the same path commands, so SVG can morph them: the front porch and sync tip
+ * move left / right, the colour burst keeps its place but its peaks drift the same way (a small phase change), and the visible picture
+ * is three half-sine arches of random widths and levels between black (y 27) and white (y 11), so it changes like
+ * a moving picture. Each arch is `L start C … end`: in the first pose (the favicon) the arches are flat and the
+ * `L`s are its step edges.
+ */
 const LINE_POSES = [
-  'M7 27h5v8h5v-8h3l1.5-3 1.5 6 1.5-6 1.5 3h1v-12h5v8h4v-4h4',
-  'M7 27h5v6h5v-6h3l1.5-5 1.5 10 1.5-10 1.5 5h1v-9h5v4h4v-7h4',
-  'M7 27h5v9h5v-9h3l1.5-2 1.5 4 1.5-4 1.5 2h1v-14h5v10h4v-2h4',
+  'M7 27H12V35H17V27H20L21.5 24L23 30L24.5 24L26 27H27L27 15C28.7 15 30.3 15 32 15L32 23C33.3 23 34.7 23 36 23L36 19C37.3 19 38.7 19 40 19',
+  'M7 27H11.2V35H16.2V27H20L21.2 24L22.7 30L24.2 24L26 27H27L27 22.5C28 15.3 29 14.2 30 19L30 19C32.3 10.5 34.7 12 37 23.5L37 23.5C38 13.2 39 12.8 40 22.5',
+  'M7 27H10.8V35H15.8V27H20L21.1 24L22.6 30L24.1 24L26 27H27L27 25C28.5 15.5 30 15.3 31.5 24.5L31.5 24.5C33 13.3 34.5 11.5 36 19L36 19C37.3 16.5 38.7 17.3 40 21.5',
+  'M7 27H12V35H17V27H20L21.5 24L23 30L24.5 24L26 27H27L27 26.5C28.7 14.5 30.3 13.8 32 24.5L32 24.5C33.2 13 34.3 10.8 35.5 18L35.5 18C37 10.8 38.5 12.3 40 22.5',
+  'M7 27H13.2V35H18.2V27H20L21.9 24L23.4 30L24.9 24L26 27H27L27 26.5C28.5 18.5 30 16.5 31.5 20.5L31.5 20.5C33.2 16.3 34.8 16.2 36.5 20L36.5 20C37.7 16.3 38.8 18 40 25',
+  'M7 27H12.8V35H17.8V27H20L21.8 24L23.3 30L24.8 24L26 27H27L27 26.5C28.5 21.7 30 20.2 31.5 22L31.5 22C32.7 17.2 33.8 17.7 35 23.5L35 23.5C36.7 16 38.3 16.5 40 25',
 ]
 
-/** Dance period (morph of the line) and bob period, normal and while hovered, in seconds. */
-const DANCE_S = { normal: [1.6, 0.8], fast: [0.4, 0.2] } as const
+/** Dance period (all poses), normal and while hovered, in seconds. */
+const DANCE_S = { normal: 2.4, fast: 0.6 } as const
 
 /**
  * The logo with its PAL line dancing. Hovering makes it dance fast; `still` keeps it at rest until hovered
@@ -25,61 +35,41 @@ export function DancingLogo({ className = 'credits-logo', still = false, label =
   label?: string
 }) {
   const [hovered, setHovered] = useState(false)
-  const [rest, up, down] = LINE_POSES
-  const [morph, bob] = hovered ? DANCE_S.fast : DANCE_S.normal
+  const morph = hovered ? DANCE_S.fast : DANCE_S.normal
   return <svg className={className} viewBox="0 0 48 48" role="img" aria-label={label}
     onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
     <rect x="2" y="2" width="44" height="44" rx="9" fill="#0d1319" stroke="#50e3c2" strokeWidth="2.5" />
-    {/* Keyed by speed: the animations restart with the new period. */}
-    <path key={still && !hovered ? 'still' : morph} d={rest} fill="none" stroke="#50e3c2" strokeWidth="2.6" strokeLinejoin="round" strokeLinecap="round">
-      {(!still || hovered) && <>
-        <animate attributeName="d" dur={`${morph}s`} repeatCount="indefinite" values={[rest, up, rest, down, rest].join(';')} />
-        <animateTransform attributeName="transform" type="translate" dur={`${bob}s`} repeatCount="indefinite" values="0 0;0 -1.2;0 0;0 0.8;0 0" />
-      </>}
+    {/* Keyed by speed: the animation restarts with the new period. */}
+    <path key={still && !hovered ? 'still' : morph} d={LINE_POSES[0]} fill="none" stroke="#50e3c2" strokeWidth="1.95" strokeLinejoin="round" strokeLinecap="round">
+      {(!still || hovered) && <animate attributeName="d" dur={`${morph}s`} repeatCount="indefinite" values={[...LINE_POSES, LINE_POSES[0]].join(';')} />}
     </path>
   </svg>
 }
 
-/** Scrolling credits: [kind, text]; `h` = heading, `p` = line, `a` = link (https://text, new tab), `s` = spacer. */
+/** Scrolling credits: [kind, text]; `h` = heading, `p` = paragraph (wraps to the box width), `a` = link
+ *  (https://text, new tab), `s` = spacer. */
 const CREDITS: readonly (readonly ['h' | 'p' | 'a' | 's', string])[] = [
   ['h', 'ANALOG VIDEO LAB + ENCODER/DECODER'],
-  ['p', 'A browser laboratory for analog PAL video (CVBS)'],
-  ['p', 'running the real V41 encoder and decoder firmware'],
-  ['p', 'on two emulated AT90S1200 cores, in real time'],
+  ['p', 'A Video laboratory for analog PAL video (CVBS), generates a simulated analog video signal from any source and applies it to ATMEL / Microchip AT90S1200 microcontrolers emulators running the real V41 encoder and decoder firmware, in real time, while processing its video signal output as a real analogic TV.'],
   ['s', ''],
   ['h', 'THE V41 BOX'],
-  ['p', 'Atmel AT90S1200 · 4051 analog multiplexer'],
-  ['p', '4066 analog switches · 10 MHz crystal pulled to line sync'],
-  ['p', 'Known in Portugal as Processador de Vídeo Multifunções,'],
-  ['p', 'Dejav and "Box TVRabo", from about 1997 to 2007'],
-  ['p', 'It watched the line sync and re-inverted the video'],
-  ['p', 'and colour burst that the operator had inverted;'],
-  ['p', 'data lines 5 and 317 told it which parts to flip'],
+  ['p', 'Atmel AT90S1200 · 4051 analog multiplexer · 4066 analog switches · 10 MHz crystal pulled to line sync. Known in Portugal as Processador de Vídeo Multifunções, Dejav and "Box TVRabo", from about 1997 to 2007. It watched the line sync and re-inverted the video and colour burst that the operator had inverted; data lines 5 and 317 told it which parts to flip.'],
   ['s', ''],
   ['h', 'ORIGINAL DECODER FIRMWARE'],
-  ['p', 'Author is Luis, known as "Gremlins" in the forums (2002–2006)'],
-  ['p', 'preserved with his original Portuguese comments'],
+  ['p', 'Author is Luis, known as "Gremlins" in the forums (2002–2006), preserved with his original Portuguese comments.'],
   ['s', ''],
   ['h', 'THIS PROJECT'],
-  ['p', 'A new compatible encoder for the same hardware'],
-  ['p', 'Optional shared-key mode for paired boards'],
-  ['p', 'Schematic, protocol notes, Python emulator and tests'],
-  ['p', 'The lab: PAL signal model, 4051 mux routing, frame scope,'],
-  ['p', 'TV receiver model, firmware emulator with CPU state'],
+  ['p', 'A new compatible encoder for the same hardware, an optional shared-key mode for paired boards, the schematic, protocol notes, a Python emulator and tests. The lab: PAL signal model, 4051 mux routing, frame scope, TV receiver model and firmware emulator with CPU state.'],
   ['a', 'github.com/chaveiro/Analog-Video-Lab'],
   ['s', ''],
   ['h', 'BUILT WITH'],
-  ['p', 'avr8js (Wokwi) · React · Vite · TypeScript'],
-  ['p', 'hls.js · FFmpeg WASM'],
+  ['p', 'avr8js (Wokwi) · React · Vite · TypeScript · hls.js · FFmpeg WASM'],
   ['s', ''],
   ['h', 'LICENSE'],
   ['p', 'GNU General Public License v3'],
   ['s', ''],
   ['h', 'A TECHNICAL AND HISTORICAL PRESERVATION'],
-  ['p', 'Analog pay-TV is gone: every operator moved to digital.'],
-  ['p', 'Receiving paid services without a subscription'],
-  ['p', 'is illegal in most jurisdictions.'],
-  ['p', 'Emulation only, not a hardware validation.'],
+  ['p', 'Analog pay-TV is gone: every operator moved to digital. Receiving paid services without a subscription is illegal in most jurisdictions. Emulation only, not a hardware validation.'],
   ['s', ''],
   ['p', 'Thanks for watching ▮'],
 ]

@@ -116,7 +116,6 @@ main h3 {
   background: #151d24;
   color: inherit;
   cursor: pointer;
-  white-space: nowrap;
 
   &:disabled {
     opacity: 0.45;
@@ -192,7 +191,7 @@ main h3 {
 .transport {
   display: flex;
   align-items: center;
-  height: 36px;
+  min-height: 36px;
   border: 1px solid #36444b;
   border-radius: 6px;
   overflow: hidden;
@@ -220,8 +219,8 @@ main h3 {
   border: 0;
   color: #08201b;
   border-radius: 6px;
-  height: 36px;
-  padding: 0 16px;
+  min-height: 36px;
+  padding: 4px 16px;
   font-weight: 600;
 }
 
@@ -291,6 +290,14 @@ main h3 {
         height: 100%;
         object-fit: contain;
       }
+
+      /* Full screen (⛶ or double-click): the picture fills the display, letterboxed in black. */
+      &:fullscreen {
+        aspect-ratio: auto;
+        border: 0;
+        border-radius: 0;
+        background: #000;
+      }
     }
   }
 
@@ -331,9 +338,9 @@ main h3 {
     gap: 4px;
 
     button {
-      height: 20px;
+      min-height: 20px;
       min-width: 42px;
-      padding: 0 6px;
+      padding: 2px 6px;
       border: 1px solid #36444b;
       border-radius: 4px;
       background: #151d24;
@@ -373,8 +380,8 @@ main h3 {
   grid-template-columns: 14px 8px 1fr;
   align-items: center;
   gap: 8px;
-  height: 38px;
-  padding: 0 14px;
+  min-height: 38px;
+  padding: 6px 14px;
   border-bottom: 1px solid var(--line);
   color: #87999d;
   font-size: 11px;
@@ -428,9 +435,10 @@ main h3 {
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 32px;
-    padding: 0 10px;
+    min-height: 32px;
+    padding: 4px 10px;
     border: 0;
+    text-align: left;
     border-radius: 5px;
     background: none;
     color: #c3d0d0;
@@ -481,8 +489,8 @@ main h3 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 38px;
-  padding: 0 14px;
+  min-height: 38px;
+  padding: 6px 14px;
   border: 0;
   border-bottom: 1px solid var(--line);
   background: #111820;
@@ -522,8 +530,8 @@ main h3 {
 .default-firmware {
   display: block;
   margin: 0 0 8px;
-  height: 30px;
-  padding: 0 12px;
+  min-height: 30px;
+  padding: 4px 12px;
   border: 1px solid #3b6d65;
   border-radius: 6px;
   background: #15302b;
@@ -705,7 +713,8 @@ main h3 {
     margin-inline: 12px;
   }
 
-  /* Top bar: compact title; the status floats below it as a toast (it fades out after 5 s). */
+  /* Top bar: compact title; the status floats over the title as a toast (it fades out after 5 s), so the top
+     bar does not wrap and the toolbar below stays uncovered; the ☰ button stays clear. */
   .topbar {
     min-height: 56px;
     padding-block: 8px;
@@ -729,17 +738,26 @@ main h3 {
   }
   .status {
     position: absolute;
-    top: calc(100% + 6px);
+    top: 50%;
     left: 12px;
-    right: 12px;
+    right: 56px;
     z-index: 25;
-    padding: 8px 10px;
+    /* At most two lines, so the toast stays inside the top bar. */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    transform: translateY(-50%);
+    padding: 6px 10px;
     border: 1px solid #35444a;
     border-radius: 6px;
     background: #10171d;
     box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
     font-size: 11px;
+    line-height: 1.35;
     text-align: left;
+    pointer-events: none;
   }
   .app-menu {
     flex: none;
@@ -756,8 +774,8 @@ main h3 {
   }
   .source-button,
   .run {
-    height: 34px;
-    padding: 0 12px;
+    min-height: 34px;
+    padding: 6px 12px;
     font-size: 12px;
   }
 }
@@ -1100,7 +1118,11 @@ main h3 {
     letter-spacing: 0.12em;
   }
   p {
-    margin: 0;
+    /* One paragraph per section, wrapped to the box (readable line length on wide screens), centred. */
+    max-width: 62ch;
+    margin: 0 auto;
+    padding: 0 8px;
+    text-wrap: balance;
   }
   a {
     color: #7dffa6;
@@ -1484,8 +1506,8 @@ main h3 {
 }
 
 .firmware-emulator-panel > header .run-controls .run {
-  height: 30px;
-  padding: 0 12px;
+  min-height: 30px;
+  padding: 4px 12px;
   font-size: 12px;
 }
 
@@ -1771,8 +1793,8 @@ main h3 {
     white-space: nowrap;
   }
   button {
-    height: 22px;
-    padding: 0 8px;
+    min-height: 22px;
+    padding: 2px 8px;
     border: 1px solid var(--line);
     border-radius: 4px;
     background: #151d24;
@@ -1851,8 +1873,8 @@ main h3 {
     height: 30px;
   }
   .scope-range-row button {
-    height: 30px;
-    padding: 0 12px;
+    min-height: 30px;
+    padding: 4px 12px;
   }
 }
 
@@ -1866,23 +1888,27 @@ main h3 {
   }
 }
 
+/* Runtime metrics wrap onto more rows as the panel narrows; the 1px gaps over the line colour draw the separators. */
 .firmware-runtime-metrics {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  background: var(--line);
   border-bottom: 1px solid var(--line);
 }
 
 .firmware-runtime-metrics > * {
+  flex: 1 1 130px;
   min-width: 0;
   display: grid;
+  align-content: start;
   gap: 4px;
   padding: 10px 12px;
-  border-right: 1px solid var(--line);
+  background: #111820;
 }
 
-.firmware-runtime-metrics > :last-child { border-right: 0; }
 .firmware-runtime-metrics span { color: #7f9297; font-size: 9px; }
-.firmware-runtime-metrics strong { color: var(--cyan); font: 600 12px 'IBM Plex Mono', monospace; }
+.firmware-runtime-metrics strong { color: var(--cyan); font: 600 12px 'IBM Plex Mono', monospace; overflow-wrap: anywhere; }
 .firmware-runtime-metrics select {
   justify-self: center;
   height: 24px;

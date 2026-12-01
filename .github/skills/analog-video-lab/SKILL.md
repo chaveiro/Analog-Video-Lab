@@ -78,8 +78,12 @@ Never bypass this chain by hard-coding an encoded or decoded image.
 - Presets come from `web/public/config/sources.json` (served from `public/`, editable without a rebuild):
   `sources` (videos, HLS streams, still images; urls absolute or site-relative) and `playlists` (M3U / M3U8
   channel lists, fetched and read as they are, grouped by `group-title`).
-- The **first `sources` entry is the default picture**, loaded exactly as if picked in the dropdown. There is no
+- The **first `sources` entry is the default picture**, loaded exactly as if picked in the dropdown, unless ☰
+  **Auto-load source** is off (`autoLoad`). There is no
   built-in test card in the driver; with no source the Original panel shows NO SOURCE.
+- ☰ **Auto-start emulators** (`autoStart`) starts both cores once per page load, when both default HEX files
+  have arrived. Sound, Auto-load and Auto-start are `useStoredFlag` settings: local storage
+  `analog-video-lab:{sound,auto-load,auto-start}`, on unless stored as `off`.
 - Still images (`.png`, `.jpg`, ...) are sampled once into the raster and repeated every frame.
 - A link or file is played once, by the Original panel's `<video>`; that element is also sampled for the firmware.
 - The Original panel's `<video>` follows the ☰ **Sound** setting (`soundOn`, local storage `analog-video-lab:sound`, on by default; the player's mute button updates it through `volumechange`). With Sound on, when autoplay with sound is blocked it plays muted until the first click / key press on the page (`autoMutedRef`, ignored by the `volumechange` sync), and every new source tries with sound again.
@@ -208,7 +212,7 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
 - Original panel: source raster, static image or converted video frame, with a cross at the scope cursor point.
 - Encoded panel: mux/PAL output generated from encoder firmware and source raster.
 - Decoded panel: PAL raster reconstructed exclusively from decoder 4051/mux output.
-- Output panels: TV (visible picture) / Raw (all 625 lines incl. sync, burst, VBI, interlaced) and Color / B&W toggles; ↗ expands a panel to the row (4:3, fitted to the window).
+- Output panels: TV (visible picture) / Raw (all 625 lines incl. sync, burst, VBI, interlaced) and Color / B&W toggles; ↗ expands a panel to the row (4:3, fitted to the window); ⛶ (or double-click on an output screen) puts the panel's `.screen` in browser full screen (`requestFullscreen`, button hidden without `document.fullscreenEnabled`).
 - NO SIGNAL means encoder/decoder did not emit valid `PORTD` mux/video states; NO SOURCE means no source is loaded.
 - TV view is a receiver model (`checkSync` in `pal.ts`): sync pulses are checked against PAL (a constant line phase is accepted). Non-standard V sync rolls the picture; lines without a standard H sync are shifted by a random walk; `drawFrame` returns the `ReceiverLock`. Without vertical lock the panel shows a 10 s countdown, then a semi-transparent NO SIGNAL overlay with **Ignore, show anyway**. Raw view is never moved.
 - Format overlay reports the source (preset group and name, kind, host, raster size) for original; PAL 625/50i/720x576 for simulated outputs.
