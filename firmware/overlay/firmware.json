@@ -2,18 +2,18 @@
   "$schema": "../firmware.schema.json",
   "name": "Text Overlay",
   "description": "Locks to an existing PAL signal and writes a text from the EEPROM (\"Hello World\") in a black box at the bottom left of the picture; the rest of the picture passes through unchanged.",
-  "board": "v41",
-  "driver": "pal",
-  "emulators": 1,
   "firmware": [
     {
       "id": "overlay",
       "name": "Overlay",
+      "board": "v41",
       "output": "tv1",
       "outputName": "Overlay",
       "input": "source",
       "mcu": "AT90S1200",
       "clockHz": 10000000,
+      "videoDriver": "pal",
+      "audioDriver": "none",
       "pins": {
         "PB0": "syncComparatorPlus",
         "PB1": "syncComparatorMinus",

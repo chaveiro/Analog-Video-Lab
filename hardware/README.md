@@ -4,7 +4,7 @@ Boards the firmware runs on. One folder per board, each with a `README.md` (the 
 files), its design files and a `board.json` for the hardware emulator ([schema](board.schema.json)): every wired
 MCU pin (physical pin, port, logical signal, direction, description), the video connections and the 4051 analog
 multiplexer (select pins and the signal and code of each input). Firmware manifests (`firmware/*/firmware.json`)
-name their board (`"board": "v41"`) and map the ports they use to its signal names; the MCU model and clock
+name the board of each program (`"board": "v41"`) and map the ports they use to its signal names; the MCU model and clock
 come from the firmware.
 
 | Folder | Board | Content |
@@ -16,5 +16,5 @@ come from the firmware.
 
 The V5, V6 and CV11 `board.json` files were read from the schematic pictures, not measured. V5 and V6 keep the
 V41 signal names on the same ports (their 4051 select lines run in reverse order, which keeps the same mux
-codes); their second MCU footprint IC8_V6, wired differently, is not described. On the CV11 the 4051 input
-signals are inferred from the circuit, which has no net names.
+codes); their second MCU footprint IC8_V6, wired differently, is not described. The CV11 schematic has no net
+names: its signals are traced through the circuit.

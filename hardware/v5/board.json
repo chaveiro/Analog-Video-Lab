@@ -7,15 +7,19 @@
     "input": "SCART (CVBS in)",
     "output": "SCART (4051 output)"
   },
+  "audio": {
+    "input": "SCART (audio in)",
+    "output": "SCART (4053 audio switch output)"
+  },
   "pins": [
     { "pin": 12, "port": "PB0", "signal": "syncComparatorPlus", "dir": "in", "description": "AIN0, net V_NORM2 (video for the sync slicer)" },
     { "pin": 13, "port": "PB1", "signal": "syncComparatorMinus", "dir": "in", "description": "AIN1, net PB1 (R3000 3K3 to LEIT_DADOS)" },
     { "pin": 14, "port": "PB2", "signal": "dataWindow", "dir": "out", "description": "LEIT_DADOS: data read window" },
     { "pin": 15, "port": "PB3", "signal": "vcxoPull", "dir": "out", "description": "VCO: pulls the crystal up / down" },
     { "pin": 16, "port": "PB4", "signal": "clamp", "dir": "out", "description": "CLAMP_CONTROL: clamp pulse in the back porch" },
-    { "pin": 17, "port": "PB5", "signal": "audioInvert", "dir": "out", "description": "SOM_INV: audio inversion select, 4053 audio switch" },
+    { "pin": 17, "port": "PB5", "signal": "audioInvert", "dir": "out", "description": "SOM_INV: audio inversion select, 4053 audio switch; also R320 into the 4051 X3 DAC" },
     { "pin": 18, "port": "PB6", "signal": "scartSwitch", "dir": "out", "description": "SCART_ACTIV: SCART switching" },
-    { "pin": 19, "port": "PB7", "signal": "vcxoLocked", "dir": "out", "description": "net PB7 to header SV1 (the V41 firmware's VCXO-locked output)" },
+    { "pin": 19, "port": "PB7", "signal": "vcxoLocked", "dir": "out", "description": "net PB7 to header SV1 (the V41 firmware's VCXO-locked output); also R310 into the 4051 X3 DAC" },
     { "pin": 7, "port": "PD3", "signal": "muxA", "dir": "out", "description": "SEL3, 4051 select C" },
     { "pin": 8, "port": "PD4", "signal": "muxB", "dir": "out", "description": "SEL2, 4051 select B" },
     { "pin": 9, "port": "PD5", "signal": "muxC", "dir": "out", "description": "SEL1, 4051 select A" },
@@ -29,11 +33,12 @@
     "part": "4051",
     "select": ["muxC", "muxB", "muxA"],
     "inputs": [
-      { "channel": "X0", "code": 0, "signal": "video", "description": "V_NORM1: video as received" },
-      { "channel": "X1", "code": 32, "signal": "invertedVideo", "description": "V_INV1: inverted video" },
-      { "channel": "X2", "code": 16, "signal": "invertedBurst", "description": "C_BURST_INV: inverted burst" },
-      { "channel": "X4", "code": 8, "signal": "black", "description": "BLACK: black level" },
-      { "channel": "X5", "code": 40, "signal": "sync", "description": "SYNC: sync level" }
+      { "channel": "X0", "code": 0, "signal": "video", "description": "V_NORM1: video as received (clamped to BLACK by IC1C / L3)" },
+      { "channel": "X1", "code": 32, "signal": "invertedVideo", "description": "V_INV1: inverted video (clamped to WHITE, the Q12 / Q13 peak detector on C3, by IC1B / L1)" },
+      { "channel": "X2", "code": 16, "signal": "invertedBurst", "description": "C_BURST_INV: inverted burst (clamped to BLACK by IC1A / L2)" },
+      { "channel": "X3", "code": 48, "signal": "levelDac", "description": "2-bit resistor DAC: PB5 (SOM_INV) through R320 1k2 and PB7 through R310 560R into R340 100R to GND (about 0.33 / 0.71 / 1.04 V with 5 V outputs)" },
+      { "channel": "X4", "code": 8, "signal": "black", "description": "BLACK: black level (R23 / R25 tap; also the clamp level)" },
+      { "channel": "X5", "code": 40, "signal": "sync", "description": "SYNC: sync level (R25 / R17 tap)" }
     ]
   }
 }

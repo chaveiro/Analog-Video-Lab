@@ -107,8 +107,8 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   folder appears without code changes. The menu on the left groups them under Hardware and Firmware (boards that
   run the most firmware first, firmware in the order of its board) and lists the sections of the open file;
   above the text a header from the folder's `board.json` / `firmware.json` gives the description and links
-  the board to its firmware (and the firmware to its board, driver and emulators: input → output screen,
-  MCU, clock). Links between these files or to their folders open in the panel; other repository files open
+  the board to its firmware (and the firmware to its board and emulators: input → output screen,
+  MCU, clock, video and audio driver). Links between these files or to their folders open in the panel; other repository files open
   on GitHub and pictures full size, in a new tab. × or Esc closes it. The files are bundled at build time
   (`import.meta.glob`), so editing them and rebuilding updates the panel.
 - **About** is a full-height panel over the page: the

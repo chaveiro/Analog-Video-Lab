@@ -28,21 +28,65 @@ From the parts list (exported 13-11-2006):
 
 | Pin | Port | Net | Signal (`board.json`) |
 |---|---|---|---|
-| 12, 13 | PB0, PB1 | V_NORM2, PB1 | `syncComparatorPlus`, `syncComparatorMinus` |
-| 14 | PB2 | LEIT_DADOS | `dataWindow` |
-| 15 | PB3 | VCO | `vcxoPull` |
-| 16 | PB4 | CLAMP_CONTROL | `clamp` |
-| 17 | PB5 | SOM_INV | `audioInvert` |
+| 12, 13 | PB0, PB1 | V_NORM2 (AIN0, video for the sync slicer), PB1 (AIN1: R3000 3K3 to LEIT_DADOS, R24 680R to BLACK) | `syncComparatorPlus`, `syncComparatorMinus` |
+| 14 | PB2 | LEIT_DADOS (data read window) | `dataWindow` |
+| 15 | PB3 | VCO (pulls the crystal up / down) | `vcxoPull` |
+| 16 | PB4 | CLAMP_CONTROL (4066 clamp pulse in the back porch) | `clamp` |
+| 17 | PB5 | SOM_INV (4053 audio inversion select; also R320 into the 4051 X3 DAC) | `audioInvert` |
 | 18 | PB6 | SCART_ACTIV | `scartSwitch` |
-| 19 | PB7 | PB7 (to SV1) | `vcxoLocked` |
-| 7, 8, 9 | PD3, PD4, PD5 | SEL3, SEL2, SEL1 | `muxA`, `muxB`, `muxC` |
-| 6 | PD2 | SYNC_LN | `syncLine` |
-| 3 | PD1 | BRANCO | `whiteLevel` |
-| 2 | PD0 | SOM_DIR | `audioDirect` |
+| 19 | PB7 | PB7 (to SV1, the V41 firmware's VCXO-locked output; also R310 into the 4051 X3 DAC) | `vcxoLocked` |
+| 7, 8, 9 | PD3, PD4, PD5 | SEL3, SEL2, SEL1 (4051 C, B, A) | `muxA`, `muxB`, `muxC` |
+| 6 | PD2 | SYNC_LN (LM393 sync comparator, INT0) | `syncLine` |
+| 3 | PD1 | BRANCO (LM393 white level comparator) | `whiteLevel` |
+| 2 | PD0 | SOM_DIR (4053 direct audio select) | `audioDirect` |
+| 4, 5 | XTAL2, XTAL1 | crystal (VCXO) | `crystalOut`, `crystalIn` |
 
-The 4051 select lines are wired in reverse order (SEL1 = PD5 on A, SEL3 = PD3 on C) and the inputs are placed
-so that the V41 mux codes select the same signals: X0 V_NORM1 (video, `00`), X1 V_INV1 (inverted video, `20`),
-X2 C_BURST_INV (inverted burst, `10`), X4 BLACK (`08`), X5 SYNC (`28`).
+## Connections
+
+| | Input | Output |
+|---|---|---|
+| Video | SCART (CVBS in) | SCART (4051 output) |
+| Audio | SCART (audio in) | SCART (4053 audio switch output) |
+
+## 4051 inputs
+
+The select lines are wired in reverse order (SEL1 = PD5 on A, SEL3 = PD3 on C) and the inputs are placed so
+that the V41 mux codes select the same signals:
+
+| Input | Code (PD5..PD3) | Net | Signal (`board.json`) | Description |
+|---|---|---|---|---|
+| X0 | `0x00` | V_NORM1 | `video` | video as received, clamped to BLACK by IC1C / L3 |
+| X1 | `0x20` | V_INV1 | `invertedVideo` | inverted video, clamped to WHITE by IC1B / L1 |
+| X2 | `0x10` | C_BURST_INV | `invertedBurst` | inverted burst, clamped to BLACK by IC1A / L2 |
+| X3 | `0x30` | – | `levelDac` | 2-bit resistor DAC: PB5 through R320 1k2 and PB7 through R310 560R into R340 100R to GND (about 0.33 / 0.71 / 1.04 V with 5 V outputs); the V41 firmware never selects it |
+| X4 | `0x08` | BLACK | `black` | black level, R23 / R25 tap (also the clamp level) |
+| X5 | `0x28` | SYNC | `sync` | sync level, R25 / R17 tap |
+
+X6 and X7 are open, INH is grounded. The 4066 (IC1, switched by CLAMP_CONTROL) clamps V_NORM1, V_NORM2 and
+C_BURST_INV to BLACK and V_INV1 to WHITE, the level held by the Q12 / Q13 peak detector on C3 (fed from
+V_NORM2 through R11); WHITE is a clamp level, not a 4051 input.
+
+## Audio path
+
+The SCART audio input (AIL+MONO, through C21 47 µF) is SOM_CODIF. IC6A (LM358, R41 / R40 47K) makes an
+inverted copy of it. The 4053 (IC7) then:
+
+| Section | Select | Input 0 | Input 1 | Output |
+|---|---|---|---|---|
+| X | A = SOM_INV (PB5) | SOM_CODIF (normal audio) | IC6A output (inverted audio) | to the filter and IC6B |
+| Y | B = SOM_DIR (PD0) | AIL+MONO (direct) | SOM_OUT | AOL+MONO (SCART left / mono out) |
+| Z | C = SOM_DIR (PD0) | AIR (direct) | SOM_OUT | AOR (SCART right out) |
+
+The X output goes through an RC low-pass (R39 3.3K, C23 5.6 nF, R37 / R3500 10K, C22 10 nF) into IC6B
+(LM358, R33 24K / R34 1K) and out through R30 / C18 and R31 / C19 as SOM_OUT. INH is grounded; R45
+(marked *Retirar*, remove) pulls SOM_DIR down, so the direct audio passes when the MCU does not drive it.
+
+This is the same method as the [CV11](../cv11/README.md) firmware: switching the audio between its normal and
+inverted copy every half line (32 µs) multiplies it by a ±1 square wave at the line rate, which mirrors the
+spectrum around 15.625 kHz (frequency inversion); the low-pass removes the products above the audio band, and
+the same switching restores the original. No V5 / V6 firmware is kept here; the V41 firmware holds PB5 low
+(normal audio, never inverted) and leaves PD0 an input, so R45 decides the output: direct audio on the V5,
+the filtered normal audio (SOM_OUT) on the V6.
 
 ## Files
 

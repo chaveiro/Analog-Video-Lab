@@ -201,7 +201,7 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
 ## UI responsiveness
 
 - Page toolbar: preset dropdown (loads on selection) on the left, **Load Url** (opens the link box `[Load][input][×]`: any URL or local path; Esc / × closes it), **Open** (local video file; files can be dropped anywhere on the toolbar; Cancel in the converting box), and **Start / Reset Emulators** (starts both cores; once started, resets both; pausing is per core in the Firmware Emulator panel) on the right. Top-bar status messages fade out after 5 s; on phones the status is a toast under the top bar.
-- Sections are page panels that can be closed (reopen from the ☰ menu) and reordered by dragging their header: videos, Firmware Emulator, Scope. The ☰ menu also opens **Documentation** (`panels/DocumentationPanel.tsx`, lazy loaded, full-height overlay, one at a time with About: discovered at build time with `import.meta.glob` – every `hardware/*/*.md` and `firmware/*/*.md` (`?raw`), pictures under those folders and `docs/img` (`?url`), and the `board.json` / `firmware.json` manifests (JSON) – so new board or firmware folders appear with no code change; left menu grouped Hardware (boards running the most firmware first) / Firmware (by board, then emulators), README first then the folder's other Markdown files, plus the open file's h2 sections; a header above the text from the manifests: description, board -> its firmware, firmware -> board, driver, each program's input -> output (outputName), MCU, clock; the text scrolls by hand, white on dark; `vite.config.ts` sets `server.fs.allow: ['..']`; links to these files or to a board / firmware folder switch the panel, other repository paths open on GitHub, pictures full size, unsafe schemes render as text; heading ids get the prefix `doc-`) and **About** (`panels/AboutPanel.tsx`, also opened by clicking the top-left logo; full-height overlay: dancing logo, faster on hover; credits scrolling in green, scrollable by wheel / drag / touch, hover pauses; Esc closes; no auto-scroll with reduced motion).
+- Sections are page panels that can be closed (reopen from the ☰ menu) and reordered by dragging their header: videos, Firmware Emulator, Scope. The ☰ menu also opens **Documentation** (`panels/DocumentationPanel.tsx`, lazy loaded, full-height overlay, one at a time with About: discovered at build time with `import.meta.glob` – every `hardware/*/*.md` and `firmware/*/*.md` (`?raw`), pictures under those folders and `docs/img` (`?url`), and the `board.json` / `firmware.json` manifests (JSON) – so new board or firmware folders appear with no code change; left menu grouped Hardware (boards running the most firmware first) / Firmware (by board, then most programs), README first then the folder's other Markdown files, plus the open file's h2 sections; a header above the text from the manifests: description, board -> its firmware, firmware -> its programs' boards, each program's input -> output (outputName), MCU, clock, video / audio driver; the text scrolls by hand, white on dark; `vite.config.ts` sets `server.fs.allow: ['..']`; links to these files or to a board / firmware folder switch the panel, other repository paths open on GitHub, pictures full size, unsafe schemes render as text; heading ids get the prefix `doc-`) and **About** (`panels/AboutPanel.tsx`, also opened by clicking the top-left logo; full-height overlay: dancing logo, faster on hover; credits scrolling in green, scrollable by wheel / drag / touch, hover pauses; Esc closes; no auto-scroll with reduced motion).
 - The Firmware Emulator panel holds the per-core run controls and Reset in its header, and a ▼ / ▲ toggle for its configuration area (hidden by default) with a left menu: Running status (Runtime, CPU stats) and Configuration (Flash Load, EEPROM Load / Edit = encoder and decoder EEPROM editors side by side: compact hex dump, Intel HEX collapsed by default).
 - Runtime shows the firmware frame rate, dropped UI frames, dropped CPU cycles and mux switches per frame, plus the UI refresh rate selector: 50, 25, 15, 10, 5, 1 fps.
 - Static bitmap uses the same frame pipeline as video but repeats one frame.
@@ -262,26 +262,33 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
 Structure rules (keep them when adding, moving or renaming anything under `hardware/` or `firmware/`):
 
 - `hardware/`: `README.md` (index: one row per board), `board.schema.json`, and one folder per board
-  (`hardware/<id>/`, the folder name is the board id). Every board folder has a `README.md` (parts, MCU pin table,
-  4051 inputs, files; say what was read from pictures or inferred) and a `board.json`: `id`, `name`,
-  `description`, `video` {input, output}, `pins` [{pin, port, signal (camelCase), dir in|out|clock,
+  (`hardware/<id>/`, the folder name is the board id). Every board folder has a `README.md` (parts, MCU pin table with
+  the `board.json` signal names, connections, 4051 inputs with codes and signals, clamps, files; everything in
+  `board.json` must also be in it; say what was read from pictures or inferred) and a `board.json`: `id`, `name`,
+  `description`, `video` {input, output}, `audio` {input, output} (only boards that switch audio: CV11, V5,
+  V6), `pins` [{pin, port, signal (camelCase), dir in|out|clock,
   description}] for every wired MCU pin, `mux` {part, select [signals for A, B, C], inputs [{channel, code,
   signal, description}]}. Boards are standalone (no inheritance) and carry no MCU model or clock. Mux signal
-  names follow the video driver's `MUX` keys (video, black, invertedBurst, invertedVideo, sync); `code` is the
+  names follow the video driver's `MUX` keys (video, black, invertedBurst, invertedVideo, sync); a level the
+  driver does not model gets its own camelCase name (V5 / V6 X3 `levelDac`); `code` is the
   port value that selects the channel through the board's select wiring.
 - Boards today: `v41` (original), `v5` and `v6` (V41-compatible: same port -> signal names, 4051 select wired
-  in reverse order but same mux codes, plus audio PB5 / PD0 and LM393 inputs PD1 / PD2), `cv11` (different
-  design: no VCXO, 4051 on PD2-PD4, audio on PB2-PB4). V5 / V6 / CV11 were read from schematic pictures. V5, V6
+  in reverse order but same mux codes, plus audio PB5 / PD0, LM393 inputs PD1 / PD2 and a 2-bit resistor DAC from PB5 / PB7 on 4051 X3), `cv11`
+  (different design: no VCXO, 4051 on PD2-PD4, clamp switches on PD6, audio on PB2-PB4). V5 / V6 / CV11 were
+  read from schematic pictures; on all three the white level (Q12 / Q13 peak detector on C3) only clamps the
+  inverted video, it is not a 4051 input. V5, V6
   and CV11 were made for Cabovisão, a Portuguese cable operator that scrambled the audio as well as the video
   (hence their audio pins); the lab models video only.
 - `firmware/`: `README.md` (index: folder, board, one line), `firmware.schema.json`, and one folder per firmware
   named `<board>-<name>` for board-specific firmware (`v41-encoder+decoder`, `cv11-encoder+decoder`;
   `overlay` predates the rule). Every firmware folder has a `README.md` (the only document for it: how it
-  works, build, tools, tests, status) and a `firmware.json`: `name`, `description`, `board` (one board id),
-  `driver` (`web/src/video-driver/<driver>.ts`), `emulators` (count), `firmware` [{id, name, input, output
+  works, build, tools, tests, status, and a Manifest section with everything in `firmware.json`: per program
+  board, MCU / clock, video / audio driver, input -> output, files, mapped ports) and a `firmware.json`: `name`, `description`,
+  `firmware` (one AVR emulator each) [{id, name, board (one board id), input, output
   (each a screen `source` / `tv1` / `tv2` – the Original picture and the two output screens, today Encoded and
   Decoded – or another entry's id; ids may not be source / tv1 / tv2), outputName (the title of the TV screen it
-  targets, e.g. Encoded / Decoded / Overlay), mcu (== the source's `.device`), clockHz, pins {port: board signal} (only
+  targets, e.g. Encoded / Decoded / Overlay), mcu (== the source's `.device`), clockHz, videoDriver (`web/src/video-driver/<videoDriver>.ts`), audioDriver
+  (`spectralInversion` / `none`), pins {port: board signal} (only
   the ports the program uses), asm (optional: omitted for HEX-only firmware), hex, eeprom (HEX or null =
   erased)}]. Sources, `tools/`, `sim/`, `tests/` live inside the folder; a folder with sources has
   `tools/build.py` (reads `firmware.json`, assembles with avra, writes the flash HEX and a full EEPROM image,
@@ -297,7 +304,7 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
   referenced files exist, `tools/build.py` reproduces the HEX files
   byte for byte, and every relative Markdown link and anchor resolves.
 - Planned, not implemented (do not build it unasked): the lab will read these manifests. Selecting a firmware
-  selects its `board`; selecting a board overrides the firmware's board, which works when every port the
+  selects its programs' `board`; selecting a board overrides the firmware's board, which works when every port the
   firmware maps carries the same signal on that board (e.g. V41 firmware on V5 / V6, not on CV11). Today the
   lab still loads `web/public/firmware/*.hex` (copies of the V41 encoder / decoder HEX).
 

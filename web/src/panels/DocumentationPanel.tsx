@@ -27,8 +27,8 @@ const IMAGES = byRepoPath(import.meta.glob<string>(
 
 /** The parts of the manifests the panel shows (hardware/board.schema.json, firmware/firmware.schema.json). */
 type BoardManifest = { id: string; name: string; description: string }
-type FirmwareProgram = { id: string; name: string; input: string; output: string; outputName?: string; mcu: string; clockHz: number }
-type FirmwareManifest = { name: string; description: string; board: string; driver: string; emulators: number; firmware: FirmwareProgram[] }
+type FirmwareProgram = { id: string; name: string; board: string; input: string; output: string; outputName?: string; mcu: string; clockHz: number; videoDriver: string; audioDriver: string }
+type FirmwareManifest = { name: string; description: string; firmware: FirmwareProgram[] }
 
 const BOARDS = byRepoPath(import.meta.glob<BoardManifest>('../../../hardware/*/board.json', { import: 'default', eager: true }))
 const FIRMWARE = byRepoPath(import.meta.glob<FirmwareManifest>('../../../firmware/*/firmware.json', { import: 'default', eager: true }))
@@ -43,9 +43,11 @@ const boardOf = (folder: string) => BOARDS.get(`${folder}/board.json`)
 const firmwareOf = (folder: string) => FIRMWARE.get(`${folder}/firmware.json`)
 /** Folder of the board with this id (the folder name is the id). */
 const boardFolder = (id: string) => `hardware/${id}`
+/** Boards a firmware's programs run on, in order, without repeats. */
+const boardsOf = (manifest: FirmwareManifest) => [...new Set(manifest.firmware.map((program) => program.board))]
 /** Firmware folders whose manifest names this board. */
 const firmwareFor = (boardId: string) =>
-  [...FIRMWARE].filter(([, manifest]) => manifest.board === boardId).map(([path]) => folderOf(path))
+  [...FIRMWARE].filter(([, manifest]) => boardsOf(manifest).includes(boardId)).map(([path]) => folderOf(path))
 
 const naturalOrder = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true })
 const folderTitle = (folder: string) => boardOf(folder)?.name ?? firmwareOf(folder)?.name ?? folder.split('/')[1]
@@ -59,12 +61,13 @@ const BOARD_FOLDERS = foldersOf(docPaths('hardware')).sort((a, b) =>
   firmwareFor(b.split('/')[1]).length - firmwareFor(a.split('/')[1]).length || naturalOrder(folderTitle(a), folderTitle(b)))
 /** Firmware in the order of its board, then the one with the most emulators, then by name. */
 const boardRank = (folder: string) => {
-  const board = firmwareOf(folder)?.board
+  const manifest = firmwareOf(folder)
+  const board = manifest ? boardsOf(manifest)[0] : undefined
   const rank = board === undefined ? -1 : BOARD_FOLDERS.indexOf(boardFolder(board))
   return rank < 0 ? BOARD_FOLDERS.length : rank
 }
 const FIRMWARE_FOLDERS = foldersOf(docPaths('firmware')).sort((a, b) => boardRank(a) - boardRank(b)
-  || (firmwareOf(b)?.emulators ?? 0) - (firmwareOf(a)?.emulators ?? 0) || naturalOrder(folderTitle(a), folderTitle(b)))
+  || (firmwareOf(b)?.firmware.length ?? 0) - (firmwareOf(a)?.firmware.length ?? 0) || naturalOrder(folderTitle(a), folderTitle(b)))
 
 /** Menu entries: boards, then firmware; in each folder the README, then its other Markdown files. */
 const DOCS: Doc[] = (['board', 'firmware'] as const).flatMap((kind) => {
@@ -77,7 +80,7 @@ const DOCS: Doc[] = (['board', 'firmware'] as const).flatMap((kind) => {
       const firmware = firmwareOf(folder)
       const note = !readme ? path.split('/')[2]
         : kind === 'board' ? (firmwareFor(folder.split('/')[1]).map(folderTitle).join(', ') || 'Board')
-          : firmware ? `Firmware · ${folderTitle(boardFolder(firmware.board))}` : 'Firmware'
+          : firmware ? `Firmware · ${boardsOf(firmware).map((id) => folderTitle(boardFolder(id))).join(', ')}` : 'Firmware'
       const heading = /^# (.+)$/m.exec(SOURCES.get(path) ?? '')?.[1]
       return { path, folder, kind, readme, note, title: readme ? folderTitle(folder) : heading ?? path.split('/')[2] }
     }))
@@ -130,11 +133,10 @@ function DocHeader({ doc, onOpen }: { doc: Doc; onOpen: (path: string) => void }
     <dl>
       {board && <><dt>Firmware</dt><dd>{runs.length ? <FolderLinks folders={runs} onOpen={onOpen} /> : 'none yet'}</dd></>}
       {firmware && <>
-        <dt>Board</dt><dd><FolderLinks folders={[boardFolder(firmware.board)]} onOpen={onOpen} /></dd>
-        <dt>Driver</dt><dd>{firmware.driver}</dd>
+        <dt>Board</dt><dd><FolderLinks folders={boardsOf(firmware).map(boardFolder)} onOpen={onOpen} /></dd>
         <dt>Emulators</dt>
         <dd>{firmware.firmware.map((program) => <div key={program.id}>
-          {program.name}: {program.input} → {program.output}{program.outputName ? ` (${program.outputName})` : ''} · {program.mcu}, {program.clockHz / 1e6} MHz
+          {program.name}: {program.input} → {program.output}{program.outputName ? ` (${program.outputName})` : ''} · {program.mcu}, {program.clockHz / 1e6} MHz · video {program.videoDriver}, audio {program.audioDriver}
         </div>)}</dd>
       </>}
       {!doc.readme && <><dt>Folder</dt><dd><FolderLinks folders={[doc.folder]} onOpen={onOpen} /></dd></>}

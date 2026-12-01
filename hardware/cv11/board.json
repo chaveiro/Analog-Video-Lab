@@ -2,10 +2,14 @@
   "$schema": "../board.schema.json",
   "id": "cv11",
   "name": "CV11",
-  "description": "CV11 (2005), for Cabovisão (which scrambled audio as well as video): a different design from the V41 family: fixed 10 MHz crystal (no VCXO, no MCU clamp output), 4051 selected from PD2-PD4, audio switched by the MCU (VOL, SOMN, SOMI to the 4066 / LM358 audio path). Read from schematic.png; the 4051 input signals are inferred from the circuit (no net names).",
+  "description": "CV11 (2005), for Cabovisão (which scrambled audio as well as video): a different design from the V41 family: fixed 10 MHz crystal (no VCXO), 4051 selected from PD2-PD4, clamp switches on PD6, audio switched by the MCU (VOL, SOMN, SOMI to the 4066 / LM358 audio path). Read from schematic.png; the schematic has no net names, so the signals are traced through the circuit.",
   "video": {
     "input": "SCART (CVBS in)",
     "output": "SCART (4051 output)"
+  },
+  "audio": {
+    "input": "SCART (audio in)",
+    "output": "SCART (4066 / LM358 audio path output)"
   },
   "pins": [
     { "pin": 12, "port": "PB0", "signal": "syncComparatorPlus", "dir": "in", "description": "AIN0 from the sync slicer (Q8 2N3906, R6 10K)" },
@@ -14,7 +18,7 @@
     { "pin": 15, "port": "PB3", "signal": "audioNormal", "dir": "out", "description": "SOMN: normal audio path" },
     { "pin": 16, "port": "PB4", "signal": "audioVolume", "dir": "out", "description": "VOL: audio volume" },
     { "pin": 18, "port": "PB6", "signal": "scartSwitch", "dir": "out", "description": "SCART switching (R5, Q10, Q11)" },
-    { "pin": 11, "port": "PD6", "signal": "dataWindow", "dir": "out", "description": "drives Q9 (BS170), the data window switch (inferred, as on the V41)" },
+    { "pin": 11, "port": "PD6", "signal": "clamp", "dir": "out", "description": "gates of the clamp switches: IC1D (4066) and Q9 (BS170) tie the two video lines to the black level, Q14 (BS170) ties the inverted video to the white level (Q12 / Q13 peak detector on C3)" },
     { "pin": 6, "port": "PD2", "signal": "muxA", "dir": "out", "description": "4051 select A" },
     { "pin": 7, "port": "PD3", "signal": "muxB", "dir": "out", "description": "4051 select B" },
     { "pin": 8, "port": "PD4", "signal": "muxC", "dir": "out", "description": "4051 select C" },
@@ -25,10 +29,10 @@
     "part": "4051",
     "select": ["muxA", "muxB", "muxC"],
     "inputs": [
-      { "channel": "X0", "code": 0, "signal": "video", "description": "video from the input buffer (also wired to X6; inferred)" },
-      { "channel": "X1", "code": 4, "signal": "invertedVideo", "description": "the other video buffer output (inferred)" },
-      { "channel": "X4", "code": 16, "signal": "black", "description": "R24 / R25 tap of the level divider (inferred)" },
-      { "channel": "X5", "code": 20, "signal": "sync", "description": "R25 / R17 tap, the lowest level (inferred)" },
+      { "channel": "X0", "code": 0, "signal": "video", "description": "C9 output: video (clamped to black by IC1D); also wired to X6" },
+      { "channel": "X1", "code": 4, "signal": "invertedVideo", "description": "C7 output: inverted video (clamped to the white level by Q14)" },
+      { "channel": "X4", "code": 16, "signal": "black", "description": "R24 / R25 tap of the R23-R24-R25-R17 divider: black level (also the clamp level of IC1D / Q9)" },
+      { "channel": "X5", "code": 20, "signal": "sync", "description": "R25 / R17 tap, the lowest divider level: sync" },
       { "channel": "X6", "code": 24, "signal": "video", "description": "same net as X0" }
     ]
   }

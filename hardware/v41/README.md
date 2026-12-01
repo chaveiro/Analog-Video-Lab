@@ -37,26 +37,28 @@ Read from the schematic; the roles of the analog parts are inferred.
 
 ## Microcontroller pins
 
-| Pin | Port | Use (from the firmware) |
-|---|---|---|
-| 12, 13 | PB0, PB1 (AIN0, AIN1) | comparator – sync slicer; `ACSR` bit 5 = 0 means sync level |
-| 14 | PB2 | high while the decoder samples the data bits – a good scope trigger |
-| 15 | PB3 | VCXO pull (frequency up / down) |
-| 16 | PB4 | clamp pulse in the back porch |
-| 18 | PB6 | SCART switching |
-| 19 | PB7 | VCXO locked indicator |
-| 7, 8, 9 | PD3, PD4, PD5 | 4051 select A, B, C |
-| 4, 5 | XTAL2, XTAL1 | 10 MHz crystal |
+| Pin | Port | Use (from the firmware) | Signal (`board.json`) |
+|---|---|---|---|
+| 12, 13 | PB0, PB1 (AIN0, AIN1) | comparator – sync slicer (Q12, Q13); `ACSR` bit 5 = 0 means sync level | `syncComparatorPlus`, `syncComparatorMinus` |
+| 14 | PB2 | data window switch (Q8, Q9 BS170): high while the decoder samples the data bits – a good scope trigger | `dataWindow` |
+| 15 | PB3 | VCXO pull (frequency up / down, through C11, C12, R19, R20, D2) | `vcxoPull` |
+| 16 | PB4 | clamp pulse in the back porch | `clamp` |
+| 18 | PB6 | SCART switching (Q10, Q11) | `scartSwitch` |
+| 19 | PB7 | VCXO locked indicator | `vcxoLocked` |
+| 7, 8, 9 | PD3, PD4, PD5 | 4051 select A, B, C | `muxA`, `muxB`, `muxC` |
+| 4, 5 | XTAL2, XTAL1 | 10 MHz crystal XT1 (VCXO), trimmer C1 3–33 pF | `crystalOut`, `crystalIn` |
+
+Video: in on X1 SCART pin 20 (CVBS), out on X2 SCART (the 4051 output). No audio path.
 
 ### 4051 inputs
 
-| Input | Code (PD5..PD3) | Signal |
-|---|---|---|
-| X0 | `0x00` | video as received (normal video, normal burst) |
-| X1 | `0x08` | black level |
-| X2 | `0x10` | inverted burst |
-| X4 | `0x20` | inverted video |
-| X5 | `0x28` | sync level |
+| Input | Code (PD5..PD3) | Signal (`board.json`) | Description |
+|---|---|---|---|
+| X0 | `0x00` | `video` | video as received (normal video, normal burst) |
+| X1 | `0x08` | `black` | black level (R23–R25, R17 divider) |
+| X2 | `0x10` | `invertedBurst` | inverted burst |
+| X4 | `0x20` | `invertedVideo` | inverted video |
+| X5 | `0x28` | `sync` | sync level |
 
 ## Encoder and decoder on the same board
 
@@ -70,7 +72,7 @@ the decoder's slicer is the main open hardware question – see the bring-up ste
 
 [`board.json`](board.json) describes this board for the hardware emulator ([schema](../board.schema.json)):
 every wired MCU pin (physical pin, port, logical signal, direction, description), the video connections and
-the 4051 inputs. A firmware manifest (`firmware/*/firmware.json`) names the board it runs on (`"board": "v41"`)
+the 4051 inputs. A firmware manifest (`firmware/*/firmware.json`) names the board each program runs on (`"board": "v41"`)
 and maps the ports it uses to these signal names; the MCU model and clock come from the firmware. The later
 [V5](../v5/README.md) and [V6](../v6/README.md) boards keep these port functions, so V41 firmware runs on them
 too; the [CV11](../cv11/README.md) is a different design. All boards: [hardware index](../README.md).

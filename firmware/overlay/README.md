@@ -10,7 +10,9 @@ inverted video (`vi`).
 
 > The board has no fixed white level, so the letters are the **inverted picture**: white where the picture
 > behind them is black, dark where it is white. A true white needs a white DC level on a spare 4051 input
-> (X3, X6 or X7) and `LETTER` in `overlay.asm` set to that code.
+> (X3, X6 or X7) and `LETTER` in `overlay.asm` set to that code. (On the V5 / V6, X3 carries a 2-bit resistor
+> DAC from PB5 / PB7, see the [V5 4051 inputs](../../hardware/v5/README.md#4051-inputs); its levels have not
+> been checked against white.)
 
 | File | What it is |
 |---|---|
@@ -20,7 +22,22 @@ inverted video (`vi`).
 | [`tools/build.py`](tools/build.py) | Assembles `overlay.asm` with avra: `overlay.hex` and `overlay-eeprom.hex` (see [Build](#build)) |
 | [`overlay.hex`](overlay.hex) | Assembled flash image |
 | [`overlay-eeprom.hex`](overlay-eeprom.hex) | EEPROM image, Intel HEX |
-| [`firmware.json`](firmware.json) | Manifest: name, PAL driver, one AT90S1200 core (see [the firmware index](../README.md)) |
+| [`firmware.json`](firmware.json) | Manifest: board, MCU, clock, drivers, ports – see [Manifest](#manifest) |
+
+## Manifest
+
+| Program | Board | MCU, clock | Video / audio driver | Input → output | Flash / EEPROM |
+|---|---|---|---|---|---|
+| `overlay` (Overlay) | [`v41`](../../hardware/v41/README.md) | AT90S1200, 10 MHz | `pal` / `none` | `source` → `tv1` (screen *Overlay*) | `overlay.asm` → `overlay.hex` / `overlay-eeprom.hex` |
+
+Ports mapped to the board's signals: PB0 `syncComparatorPlus`, PB1 `syncComparatorMinus`, PB3 `vcxoPull`,
+PB4 `clamp`, PD3 `muxA`, PD4 `muxB`, PD5 `muxC`. The V5 and V6 boards have the same port functions, so it
+runs on them too.
+
+Audio driver `none`: the program does not touch audio. On the V5 / V6 it sets `DDRB = FC` and writes PB5 low,
+so SOM_INV keeps the audio normal (never inverted), and `DDRD = 38` leaves SOM_DIR (PD0) an input: the board's
+R45 passes the original audio on the V5 and the filtered normal audio on the V6
+([V5 audio path](../../hardware/v5/README.md#audio-path)).
 
 ## How it works
 

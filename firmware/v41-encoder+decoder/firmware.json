@@ -2,18 +2,18 @@
   "$schema": "../firmware.schema.json",
   "name": "V41 Encoder + Decoder",
   "description": "The original V41 descrambler (decoder) and a new compatible encoder that produces the coded signal it expects, with an optional shared 4-byte key in EEPROM.",
-  "board": "v41",
-  "driver": "pal",
-  "emulators": 2,
   "firmware": [
     {
       "id": "encoder",
       "name": "Encoder",
+      "board": "v41",
       "output": "tv1",
       "outputName": "Encoded",
       "input": "source",
       "mcu": "AT90S1200",
       "clockHz": 10000000,
+      "videoDriver": "pal",
+      "audioDriver": "none",
       "pins": {
         "PB0": "syncComparatorPlus",
         "PB1": "syncComparatorMinus",
@@ -31,11 +31,14 @@
     {
       "id": "decoder",
       "name": "Decoder",
+      "board": "v41",
       "output": "tv2",
       "outputName": "Decoded",
       "input": "encoder",
       "mcu": "AT90S1200",
       "clockHz": 10000000,
+      "videoDriver": "pal",
+      "audioDriver": "none",
       "pins": {
         "PB0": "syncComparatorPlus",
         "PB1": "syncComparatorMinus",

@@ -16,7 +16,7 @@ signal itself is described in [the protocol notes](PROTOCOL.md).
 | [`key.inc`](key.inc) | EEPROM image with the shared key; ships as `FF FF FF FF` = standard mode |
 | [`encoder.hex`](encoder.hex), [`decoder.hex`](decoder.hex) | Assembled flash images (`tools/build.py`), the same files the browser lab loads from `web/public/firmware/` |
 | [`encoder-eeprom.hex`](encoder-eeprom.hex), [`decoder-eeprom.hex`](decoder-eeprom.hex) | EEPROM images (`tools/build.py`, the key from `key.inc`) |
-| [`firmware.json`](firmware.json) | Manifest: name, PAL driver, two AT90S1200 cores (see [the firmware index](../README.md)) |
+| [`firmware.json`](firmware.json) | Manifest: board, MCU, clock, drivers, ports for both programs – see [Manifest](#manifest) |
 | [`tools/`](tools) | Build script, key tool, encoder generator, figure generator – see [Build](#build) and [Tools](#tools) |
 | [`sim/`](sim) | Python AT90S1200 emulator + AVRASM-dialect assembler, PAL signal generator, the encoder → decoder closed loop and the original decoder (reference for the bit-exact test) |
 | [`tests/`](tests) | Emulator test-suite – see [Tests](#tests-emulator-no-hardware) |
@@ -38,6 +38,27 @@ signal itself is described in [the protocol notes](PROTOCOL.md).
 
 Both use the same hardware. The encoder drives the 4051 select lines PD3..PD5 exactly like the
 decoder and relies on the same comparator input (sync) and VCXO circuit.
+
+## Manifest
+
+[`firmware.json`](firmware.json) runs both programs in the lab, the encoder feeding the decoder:
+
+| Program | Board | MCU, clock | Video / audio driver | Input → output | Flash / EEPROM |
+|---|---|---|---|---|---|
+| `encoder` (Encoder) | [`v41`](../../hardware/v41/README.md) | AT90S1200, 10 MHz | `pal` / `none` | `source` → `tv1` (screen *Encoded*) | `encoder.asm` → `encoder.hex` / `encoder-eeprom.hex` |
+| `decoder` (Decoder) | [`v41`](../../hardware/v41/README.md) | AT90S1200, 10 MHz | `pal` / `none` | `encoder` → `tv2` (screen *Decoded*) | `decoder.asm` → `decoder.hex` / `decoder-eeprom.hex` |
+
+Ports mapped to the board's signals: both use PB0 `syncComparatorPlus`, PB1 `syncComparatorMinus`, PB3
+`vcxoPull`, PB4 `clamp`, PB7 `vcxoLocked`, PD3 `muxA`, PD4 `muxB`, PD5 `muxC`; the decoder also PB2
+`dataWindow` and PB6 `scartSwitch`. The V5 and V6 boards have the same port functions, so both run on them too.
+
+### Audio
+
+Neither program handles audio (audio driver `none`); the V41 board has no audio path. On the V5 / V6, which
+scramble audio by spectral inversion ([V5 audio path](../../hardware/v5/README.md#audio-path)), both programs
+set `DDRB = FC` and never set bit 5, so SOM_INV (PB5) stays low (normal, never inverted audio), and `DDRD = 38`
+leaves SOM_DIR (PD0) an input, so the board's R45 decides: the original audio on the V5 (pull-down), the
+filtered normal audio on the V6 (pull-up). A spectrally inverted (scrambled) soundtrack is not descrambled.
 
 ## The chip and its limits
 

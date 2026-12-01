@@ -10,12 +10,14 @@ sources and tools when it has them, and its built HEX files.
 | [`overlay/`](overlay/README.md) | V41 | Text overlay: locks to a PAL signal and writes a text from the EEPROM at the bottom left of the picture. |
 | [`cv11-encoder+decoder/`](cv11-encoder+decoder/README.md) | CV11 | The CV11 board's firmware, kept as its HEX image only (no source); not run yet. |
 
-Each folder has a `firmware.json` manifest ([schema](firmware.schema.json)): the firmware name and description,
-the board it runs on (`board`, the id of a [board definition](../hardware/README.md), `hardware/<board>/board.json`, which
-fixes pin descriptions and the 4051 inputs), the video driver to use (`driver`, `web/src/video-driver/<driver>.ts`),
-the number of AVR emulators (`emulators`) and, per program (`firmware`), the name shown in the UI, the MCU model
+Each folder has a `firmware.json` manifest ([schema](firmware.schema.json)): the firmware name and description
+and, per program (`firmware`, one AVR emulator each), the name shown in the UI, the board it runs on (`board`, the
+id of a [board definition](../hardware/README.md), `hardware/<board>/board.json`, which fixes pin descriptions and
+the 4051 inputs), the MCU model
 (any 8-bit AVR, as in the source's `.device`; sizes and timing come from the emulator's profile for that model)
-and clock, the ports the program uses mapped to the board's signal names (`"PB4": "clamp"`), the assembler
+and clock, the video driver (`videoDriver`, `web/src/video-driver/<videoDriver>.ts`), the audio driver
+(`audioDriver`: `spectralInversion` – the audio switched between its normal and inverted copy every half line,
+which mirrors its spectrum around the line frequency, as on the CV11, V5 and V6 – or `none`), the ports the program uses mapped to the board's signal names (`"PB4": "clamp"`), the assembler
 source (omitted when the firmware is only a HEX image), the flash HEX, the EEPROM HEX (or `null` = erased) and
 where its video input comes from and where its output goes (`input` / `output`: a screen of the web UI –
 `source` = the Original picture, `tv1`, `tv2` – or another program's id, e.g. the decoder's input is
