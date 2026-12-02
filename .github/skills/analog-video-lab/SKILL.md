@@ -9,7 +9,7 @@ description: "Use when recreating or extending the Analog Video Lab (web/): a br
 
 - Repository: <https://github.com/chaveiro/Analog-Video-Lab>. Published image:
   `ghcr.io/chaveiro/analog-video-lab`.
-- Layout: `firmware/v41-encoder+decoder/` (decoder.asm original, encoder.asm, encoder.tpl, key.inc, README.md, PROTOCOL.md + `img/`
+- Layout: `firmware/v41-encoder+decoder/` (decoder.asm original, encoder.tpl -> generated encoder-v2.asm, encoder-v1.asm/.hex = old v1 reference, key.inc, README.md, PROTOCOL.md + `img/`
   (coded-signal protocol and its figures), `tools/` = build, keytool,
   encoder generator, figure generator, `sim/` + `tests/` = Python AT90S1200 emulator and closed-loop tests), `firmware/overlay/`,
   `firmware/cv11-encoder+decoder/` (original decoder HEX + reconstructed source, new encoder), `hardware/` (one folder per board: `v41/` with the board photo, `v5/`,
@@ -32,7 +32,7 @@ description: "Use when recreating or extending the Analog Video Lab (web/): a br
 ## Authority and provenance
 
 - Treat `firmware/v41-encoder+decoder/decoder.asm` as the historical firmware source.
-- Treat `firmware/v41-encoder+decoder/encoder.asm` and its Intel HEX as the generated encoder.
+- Treat `firmware/v41-encoder+decoder/encoder-v2.asm` and its Intel HEX as the generated encoder (edit `encoder.tpl`).
 - Treat repository documents and Python emulators as emulation/reference data, not hardware validation.
 - Real firmware execution emulated in AVR8js or equivalent software CPU core is the real source of truth for firmware behavior and the only input to it is by simulation of the source PAL raster and analog signals feeding the encoder and output from the 4051 mux to feed the decoder
 - Never claim real PAL/analog hardware equivalence where only AVR8js and a software waveform model exist.
@@ -403,6 +403,17 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
   (tested). It only samples the input at -0.1..+0.4 µs (sync edge) and about +20 µs (broad pulses), so the
   encoder also removes the equalizing pulses and whites out lines 14-23 / 327-336 (no sync): the encoded TV
   view rolls with the unchanged TV model.
+- V41 encoder v2 (`encoder.tpl` -> `firmware/v41-encoder+decoder/encoder-v2.asm`, 511/512 words, same cycle
+  timing as v1 on every line, key kept: mask computed inline in `nextline` (`kmix`..`kmixe`, in `datab`), r5 =
+  `zonaS`): on picture lines with line bit 4 set (blocks of 16) the 4.7 µs sync starts 2.4 µs early (`zonaB2`
+  = sy at +22 cycles, set by `nextline`; `leu1` writes `zonaS` = black at +69), as in a raw capture of the
+  original TV Cabo signal (PROTOCOL.md §3.1). The V41 decoder's two sync windows
+  (`osci`..`oscf`, then `ler2` 24 cycles later; `subi ace,24`) make exactly 2.4 µs the accepted offset.
+  Measured in the emulator: a pulse ending before the first window makes the decoder flip its half-line phase
+  in PAL mode (never codes); one starting >= 3.5 µs early leaks into the decoded picture; one covering the
+  first window but ending before the regular edge drifts the decoder 0.1 µs/line. An early-interrupt variant
+  (mid-line `ace` + `TIMER` fix after) needed `TFIX = shift - 3` (the TIMER write cycle does not count).
+  The Python sim assembler has no `PC+1`: use labels.
 - `firmware/`: `README.md` (index: folder, board, one line), `firmware.schema.json`, and one folder per firmware
   named `<board>-<name>` for board-specific firmware (`v41-encoder+decoder`, `cv11-encoder+decoder`;
   `overlay` predates the rule). Every firmware folder has a `README.md` (the only document for it: how it
@@ -419,7 +430,7 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
 - Moving or renaming: `git mv`, then update every path (READMEs, skill, `.gitignore`, tool docstrings, comments
   that name the folder). The Documentation panel, the Docker build and the Pages trigger use wildcards
   (`hardware/*`, `firmware/*`), so new or renamed folders need no change there.
-  The firmware sources are UTF-8 (`encoder.tpl` -> `encoder.asm` via `gen_encoder.py`, `decoder.asm`); keep them
+  The firmware sources are UTF-8 (`encoder.tpl` -> `encoder-v2.asm` via `gen_encoder.py`, `decoder.asm`); keep them
   UTF-8 with their line ends (the Python sim still reads legacy Windows-1252 sources as a fallback).
 - Validate after changes: both schemas (jsonschema; system pip is externally managed, so use a venv, e.g.
   `python3 -m venv /tmp/jsv && /tmp/jsv/bin/pip install jsonschema`), board ids == folder names, unique pins / signals / ports

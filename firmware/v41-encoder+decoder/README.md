@@ -11,10 +11,11 @@ signal itself is described in [the protocol notes](PROTOCOL.md).
 | File | What it is |
 |---|---|
 | [`decoder.asm`](decoder.asm) | Original decoder (Portuguese comments by its author) plus the optional `[KEY]` extension |
-| [`encoder.asm`](encoder.asm) | Encoder, **generated** – do not edit by hand |
+| [`encoder-v2.asm`](encoder-v2.asm) | Encoder (v2, with the advanced-sync blocks), **generated** – do not edit by hand |
 | [`encoder.tpl`](encoder.tpl) | Encoder source; the unrolled data-bit code is inserted at `@@DATA@@` |
+| [`encoder-v1.asm`](encoder-v1.asm), [`encoder-v1.hex`](encoder-v1.hex) | The first encoder (v1, sync always at the regular place), kept for reference; not in `firmware.json`, not rebuilt |
 | [`key.inc`](key.inc) | EEPROM image with the shared key; ships as `FF FF FF FF` = standard mode |
-| [`encoder.hex`](encoder.hex), [`decoder.hex`](decoder.hex) | Assembled flash images (`tools/build.py`), the files the browser lab loads (named in `firmware.json`) |
+| [`encoder-v2.hex`](encoder-v2.hex), [`decoder.hex`](decoder.hex) | Assembled flash images (`tools/build.py`), the files the browser lab loads (named in `firmware.json`) |
 | [`encoder-eeprom.hex`](encoder-eeprom.hex), [`decoder-eeprom.hex`](decoder-eeprom.hex) | EEPROM images (`tools/build.py`, the key from `key.inc`) |
 | [`firmware.json`](firmware.json) | Manifest: board, MCU, clock, drivers, ports for both programs – see [Manifest](#manifest) |
 | [`tools/`](tools) | Build script, key tool, encoder generator, figure generator – see [Build](#build) and [Tools](#tools) |
@@ -34,7 +35,7 @@ signal itself is described in [the protocol notes](PROTOCOL.md).
 | Board | Flash | Input | Output |
 |---|---|---|---|
 | **Decoder** | `decoder.asm` | coded PAL on the SCART input | normal PAL |
-| **Encoder** | `encoder.asm` | clean PAL (625 lines) on the SCART input | coded PAL |
+| **Encoder** | `encoder-v2.asm` | clean PAL (625 lines) on the SCART input | coded PAL |
 
 Both use the same hardware. The encoder drives the 4051 select lines PD3..PD5 exactly like the
 decoder and relies on the same comparator input (sync) and VCXO circuit.
@@ -45,7 +46,7 @@ decoder and relies on the same comparator input (sync) and VCXO circuit.
 
 | Program | Board | MCU, clock | Input → output | Flash / EEPROM |
 |---|---|---|---|---|
-| `encoder` (Encoder) | [`v41`](../../hardware/v41/README.md) | AT90S1200, 10 MHz | `source` → `tv1` (screen *Encoded*) | `encoder.asm` → `encoder.hex` / `encoder-eeprom.hex` |
+| `encoder` (Encoder) | [`v41`](../../hardware/v41/README.md) | AT90S1200, 10 MHz | `source` → `tv1` (screen *Encoded*) | `encoder-v2.asm` → `encoder-v2.hex` / `encoder-eeprom.hex` |
 | `decoder` (Decoder) | [`v41`](../../hardware/v41/README.md) | AT90S1200, 10 MHz | `encoder` → `tv2` (screen *Decoded*) | `decoder.asm` → `decoder.hex` / `decoder-eeprom.hex` |
 
 Ports mapped to the board's signals: both use PB0 `syncComparatorPlus`, PB1 `syncComparatorMinus`, PB3
@@ -64,7 +65,7 @@ filtered normal audio on the V6 (pull-up). A spectrally inverted (scrambled) sou
 
 | Resource | AT90S1200 | Decoder uses | Encoder uses |
 |---|---|---|---|
-| Flash | 512 words | 463 words | **512 words** (full) |
+| Flash | 512 words | 463 words | **511 words** (1 free) |
 | Hardware stack | 3 levels | 2 levels | **3 levels** (full) |
 | SRAM | none – only 32 registers | registers only | registers only |
 | EEPROM | 64 bytes | key, 4 bytes | key, 4 bytes |
@@ -153,7 +154,7 @@ The **only** change to the original program is the `[KEY]` part: one `rcall keym
 the `keymix` routine itself. With an erased EEPROM (`FF FF FF FF`) `keymix` is the identity, and the
 test-suite checks that the output is bit-exact with the original firmware.
 
-## Encoder (`encoder.asm`)
+## Encoder (`encoder-v2.asm`)
 
 The encoder takes a clean PAL signal (625 lines) and produces the coded one.
 
@@ -166,22 +167,45 @@ The encoder takes a clean PAL signal (625 lines) and produces the coded one.
 3. **Prepare the next line** (`nextline`, in the mid-line section):
    * picture lines 24–308 and 337–621 get the video window (`vn` or `vi`) and burst window
      (`bn` or `bi`) from the current flags;
+   * picture lines with line bit 4 set (blocks of 16: 24–31, 48–63, 80–95, …) get the **advanced
+     sync** (`zonaB2` = `sy`, `zonaS` = `pr`, see below);
    * lines 335, 336, 622, 623 get the **reference pulse**: sync level from +14 µs to +59 µs;
    * every other line is regenerated as sync + black only – no equalising or broad pulses are sent.
+
+   Before a data line it also builds the three data bytes, including the key mask. The `kmix` … `kmixe`
+   block reads the key from EEPROM.
 4. **Send the data line** (lines 5 and 317, `dline`). 24 bits, ~0.78 µs each, as unrolled code:
    every bit is a few instructions followed by exact padding so it lands on the decoder's sample
    instants. Bytes sent: `K` (nonce), `V` and `B` (pattern `0xFF` = normal or `0x00` = inverted, XOR
    the key mask).
 5. **Rotate the flags.** A counter (`seqn`) steps the four (video, burst) combinations field by field,
-   the nonce `K` advances by `0x3B` per data line, and `kmix` prepares the key mask for the next data
-   line while there is time.
+   and the nonce `K` advances by `0x3B` per data line.
+
+### Advanced sync (v2)
+
+A raw capture of the original TV Cabo signal shows the line sync in two positions, switching in blocks of
+lines, so a TV shows the picture torn into horizontally shifted bands. In v2 the line-start section
+writes `zonaB2` at +2.2 µs, the regular sync at +4.6 µs (`zonaC`) and `zonaS` at `leu1`, +6.9 µs. On a
+normal line these are black, sync and sync. On a shifted line they are sync, sync and black, so the
+4.7 µs sync starts **2.4 µs early**. Everything else, including every cycle of the timing, is as in v1.
+
+The decoder decides the 2.4 µs. It samples the sync in a first window (`osci` … `oscf`), and 24 cycles
+later in a second one (`ler2`) when the first sees none. Its software step `subi ace,24` is the same
+24 cycles. An edge in either window reads as "on time", so the decoder stays locked through the blocks
+and regenerates its own sync at the regular place: the decoded picture is the same as with v1. Other
+placements fail in the emulator ([protocol notes](PROTOCOL.md), §3.1). The block pattern (line bit 4,
+`SHIFTBIT`) is this encoder's choice; the capture only shows that blocks exist.
+
+To stay within 512 words with the key, v2 computes the key mask inline in `nextline` (v1 had a `kmix`
+subroutine and a register `kpre`, now `zonaS`) and uses shorter delays (`rcall pausar` for the 7-cycle
+pad before the sync window).
 
 ### Why `encoder.tpl` and `gen_encoder.py`
 
 Counting the padding between the 24 bits by hand is error-prone, and the bit train may need moving
 on real hardware. The generator (see [Tools](#tools)) writes that block (bit `k` at cycle
 `131 + 8·(k mod 4) + 31·(k div 4)` after the line edge, shifted by `PAD0`) and inserts it into
-`encoder.tpl`. The sources are UTF-8, the original Portuguese comments included (only comments contain
+`encoder.tpl`, writing `encoder-v2.asm`. The sources are UTF-8, the original Portuguese comments included (only comments contain
 non-ASCII text, so the assembled HEX does not depend on the encoding).
 
 ## Shared key (optional)
@@ -198,7 +222,7 @@ encoder holds the same key. It is a pairing code, not encryption – see the [pr
 
 ### Standard mode (no key) – default
 
-1. Assemble `decoder.asm` / `encoder.asm`, program the flash.
+1. Assemble `decoder.asm` / `encoder-v2.asm`, program the flash.
 2. Leave the EEPROM **erased** (`FF`). A new/blank AT90S1200 already is.
 3. Done: this encoder works with the *original, unmodified* decoder firmware, and the patched decoder
    works with any original-compatible coded signal.
@@ -234,11 +258,11 @@ Rules:
 ## Build
 
 ```
-python3 firmware/v41-encoder+decoder/tools/build.py         # encoder.asm from encoder.tpl, then avra: *.hex + *-eeprom.hex
+python3 firmware/v41-encoder+decoder/tools/build.py         # encoder-v2.asm from encoder.tpl, then avra: *.hex + *-eeprom.hex
 avrdude -p 1200 -c <prog> -U flash:w:firmware/v41-encoder+decoder/decoder.hex:i      # decoder board
 ```
 
-The build regenerates `encoder.asm` from `encoder.tpl` (see [Tools](#tools)) and writes `encoder.hex`,
+The build regenerates `encoder-v2.asm` from `encoder.tpl` (see [Tools](#tools)) and writes `encoder-v2.hex`,
 `decoder.hex` and the EEPROM images `encoder-eeprom.hex`, `decoder-eeprom.hex` (the key from `key.inc`;
 all `FF` = standard mode). With AVRASM2 instead:
 `avrasm2 -fI -I firmware/v41-encoder+decoder firmware/v41-encoder+decoder/decoder.asm -o decoder.hex -e decoder.eep`.
@@ -247,13 +271,15 @@ none for the clock – use the 10 MHz crystal XT1. The firmware enables the watc
 **C1** so the VCXO sits near its centre (the decoder only acquires if the sync edge falls inside its
 capture window). Check the pins (see [Port pins](#port-pins)) against your copy of the schematic.
 
-The browser lab runs the same two programs (the `encoder.hex` / `decoder.hex` named in `firmware.json`) on emulated cores.
+The browser lab runs the same two programs (the `encoder-v2.hex` / `decoder.hex` named in `firmware.json`) on emulated cores.
+Its EEPROM editor writes key bytes 0..3 of either program, as `avrdude` would.
 
 ## Bring-up and calibration
 
 Do this with a scope or logic analyser, encoder first:
 
-1. Feed the encoder clean PAL; check regenerated sync (4.6 µs) every 64 µs on the output.
+1. Feed the encoder clean PAL; check regenerated sync (4.6 µs) every 64 µs on the output, 2.4 µs early (and
+   4.7 µs wide) on the picture lines of the shifted blocks (24–31, 48–63, …).
 2. Feed the encoder output to a **standard-mode** decoder board. Watch decoder PB2 (data marker): it must
    pulse on lines 5 and 317. If it never does, the reference pulses (lines 335/336, 622/623) are not seen:
    check the comparator threshold (`TH` in the emulator = sync threshold).
@@ -277,7 +303,7 @@ python3 firmware/v41-encoder+decoder/tests/run_tests.py           # + mismatched
 * Everything was validated **on the emulator** (AVR core + an analog model of the board), not on hardware.
 * The sources use an AVRASM-style dialect (`.def .equ exp2() low() high() .eseg .db .include`); they were
   assembled and run with the bundled Python mini-assembler, **not yet with Atmel AVRASM2**.
-* The encoder fills the AT90S1200 flash completely (512/512 words) and uses all 3 hardware stack levels;
+* The encoder uses 511 of the 512 flash words and all 3 hardware stack levels;
   the decoder ISR has ~34 cycles of margin left in the data-line routine with the key mixer (`KEYLEN = 4`).
 * Assumptions that need a scope: data-slicer threshold, analog inversion, burst phase, the exact bit
   alignment of the data lines (see [Bring-up and calibration](#bring-up-and-calibration)).
@@ -305,7 +331,7 @@ firmware; the test-suite checks both programs against them for every input.
 
 ### `tools/gen_encoder.py` – encoder generator
 
-Writes the unrolled data-bit block into `encoder.tpl` and saves `encoder.asm` (see
+Writes the unrolled data-bit block into `encoder.tpl` and saves `encoder-v2.asm` (see
 [Why `encoder.tpl`](#why-encodertpl-and-gen_encoderpy)):
 
 ```

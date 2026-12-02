@@ -147,7 +147,8 @@ The boards ([hardware/README.md](hardware/README.md)) can run several firmwares,
 
 * **[V41 encoder + decoder](firmware/v41-encoder+decoder/README.md)** – the original decoder and the new encoder,
   standard and keyed (paired boards) mode, build, keys, bring-up and tests. The keyed mode is pairing, not
-  cryptography (see the [protocol notes](firmware/v41-encoder+decoder/PROTOCOL.md) §6).
+  cryptography (see the [protocol notes](firmware/v41-encoder+decoder/PROTOCOL.md) §6). The encoder (v2) also
+  sends the original signal's blocks of lines with the sync 2.4 µs early (protocol notes §3.1).
 * **[overlay](firmware/overlay/README.md)** – a text overlay on a PAL picture.
 * **[CV11 encoder + decoder](firmware/cv11-encoder+decoder/README.md)** – the CV11 board's original decoder
   (HEX image, with a commented source reconstructed from it) and a new compatible encoder: the coded signal, what

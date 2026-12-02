@@ -1,11 +1,17 @@
 ; =====================================================================
-; ENCODER for the V41 / TVRabo board (AT90S1200 @ 10 MHz, same hardware)
+; ENCODER v2 for the V41 / TVRabo board (AT90S1200 @ 10 MHz, same hardware)
 ; Companion of decoder.asm: produces the "coded" PAL that it decodes.
 ; GENERATED FILE: edit firmware/v41-encoder+decoder/encoder.tpl and run firmware/v41-encoder+decoder/tools/gen_encoder.py
+; (v1, without the advanced sync: encoder-v1.asm, kept for reference)
 ;
 ; Coded signal (what the existing decoder needs, derived from its code):
 ;  * every line: regenerated 4.6 us sync, black, burst window (bn/bi),
 ;    video window (vn/vi). No broad/equalizing pulses are sent.
+;  * [v2] ADVANCED SYNC: on picture lines with line bit 4 set (blocks of 16
+;    lines) a 4.7 us sync starts 2.4 us early (zonaB2 = sy at +22 cycles, black
+;    at leu1, +69), as in the original TV Cabo signal. 2.4 us (24 cycles) is
+;    the distance between the decoder's two sync windows (osci..oscf and
+;    ler2, cf. its subi ace,24): it stays locked, a TV shifts those lines.
 ;  * reference pairs (sync-level pulse from +14 us to +59 us after the
 ;    line start): lines 335+336 (pair A) and 622+623 (pair B). The decoder
 ;    counts lines (counter = line number) and enters coded mode on pair B.
@@ -48,7 +54,7 @@
 	.def	zonaB2	= r2
 	.def	zonaC	= r3	; constant: sync
 	.def	zonaI	= r4	; mux code at cycle 186 of line-start section
-	.def	kpre	= r5	; [KEY] mask actually used for V and B (computed by kmix from kreg)
+	.def	zonaS	= r5	; code at leu1: sync, or black after an advanced sync
 	.def	zonaF	= r6	; burst window code
 	.def	zonaAm	= r7	; code for the mid-line section A
 	.def	zonaH	= r8	; video window code
@@ -123,6 +129,7 @@
 	.equ	F1B	= 308	; last line with video, field 1
 	.equ	F2A	= 337
 	.equ	F2B	= 621	; (line 621 has video only up to the line-start section)
+	.equ	SHIFTBIT = 4	; [v2] picture lines with this line-number bit set get the advanced sync
 
 
 	
@@ -134,9 +141,9 @@ reset:	rjmp	main		; salta para o inicio do programa
 tmrovr:	rjmp	tmrov		; salta para a rotina de interrupção de timer overflow
 
 tmrov:	out	PORTD,zonaA
-	mov	zonaB2,zonaB
 	sbrc	flag,aosce	; verifica se está no principio da linha ou no meio
-	mov	zonaB2,zonaA
+	mov	zonaB2,zonaA	; (line start: zonaB2 was set by nextline)
+	nop			; (keeps the v1 cycle count)
 	mov	temp,flag
 	andi	temp,exp2(iosc)
 	eor	flgvco,temp
@@ -155,14 +162,11 @@ f1:	out	PORTB,VportB	; acerto do VCO
 
 
 	in	iref,ACSR	; verifica impulso de referência
-	out	PORTD,zonaB2
+	out	PORTD,zonaB2	; line start: black, or the start of an advanced sync
 	sbrs	flag,aosce
 	rjmp	tm2	
 	rjmp	midl
-tm2:	rjmp	tm2a
-tm2a:	rjmp	tm4
-tm4:	rjmp	tm4a
-tm4a:	nop
+tm2:	rcall	pausar		; 7 cycles
 	in	osci,ACSR
 	in	osc1,ACSR
 	in	osc2,ACSR
@@ -184,12 +188,10 @@ ler2:	rcall	pausar		; pausa de 0,7 uS
 	in	osc3,ACSR
 	rcall	pausar
 	in	oscv,ACSR
-leu1:	out	PORTD,zonaC
-	ldi	temp,0x11
-	nop
-	nop
-	nop
-	nop
+leu1:	out	PORTD,zonaS	; sync, or black: end of an advanced sync
+	rjmp	lu2		; 5 cycles
+lu2:	rjmp	lu3
+lu3:	nop
 	ldi	temp,3
 	rcall	pausa		; 1,5 uS
 	in	iref,ACSR	; lê 3º oscv
@@ -403,7 +405,14 @@ nl3:	mov	zonaF,zonaB
 nl4:	cbr	flag,exp2(vprv)
 	sbrc	acet,3
 	sbr	flag,exp2(vprv)
-	sbrs	acet,2
+	mov	zonaS,zonaC	; [v2] regular sync at leu1 ...
+	mov	zonaB2,zonaB	; ... black before it
+	sbrc	acet,0		; picture line ...
+	sbrs	linhal,SHIFTBIT	; ... in a shifted block:
+	rjmp	nl5
+	mov	zonaS,zonaB	; black at leu1,
+	mov	zonaB2,zonaC	; sync from +22 cycles (the decoder's first window)
+nl5:	sbrs	acet,2
 	ret
 ; data line coming: choose inversion pattern and build the 3 bytes
 	inc	seqn
@@ -412,17 +421,46 @@ nl4:	cbr	flag,exp2(vprv)
 	sbr	flag,exp2(video)	;  the video flag to the field)
 	sbrc	seqn,2
 	sbr	flag,exp2(burst)
-	mov	datak,kreg	; nonce; kpre was prepared (F(kreg)) in the previous data ISR
-	ldi	temp,0xFF
+	mov	datak,kreg	; nonce
+; [KEY] mask for the data line, derived from the nonce (computed in datab).
+; The decoder samples 3 bit-times before the first transmitted bit, so its
+; first register ("desco") holds 111 + the top 5 bits of the nonce:
+;     desco = 0xE0 | (kreg >> 3)
+; and it then computes  M = F(desco)  with the key in EEPROM:
+;     for i = KEYLEN-1..0:  t = key[i] + 1 ; X = swap(X + t) ^ t
+; Only the low 5 bits of M are compared against the first 5 bits of the V and B
+; bytes (the rest of those bytes is nonce/free bits), so the encoder sends
+; V = B-pattern ^ rol3(M)  (rol3 puts M[4:0] at bit positions 7..3).
+; key = FF*KEYLEN (erased EEPROM) -> t = 0 -> swap^KEYLEN (KEYLEN even) = identity
+;   -> M = desco -> STANDARD mode (same classes as the original coded signal).
+kmix:	mov	datab,kreg	; (kmix..kmixe: run by tests/run_tests.py)
+	lsr	datab
+	lsr	datab
+	lsr	datab
+	ori	datab,0xE0
+	ldi	acet,KEYLEN-1
+km1:	out	EEAR,acet
+	sbi	EECR,EERE
+	in	temp,EEDR
+	inc	temp
+	add	datab,temp
+	swap	datab
+	eor	datab,temp
+	dec	acet
+	brpl	km1
+	swap	datab		; rol3 = swap (rol4) then ror1
+	bst	datab,0
+	lsr	datab
+	bld	datab,7		; datab = mask
+kmixe:	ldi	temp,0xFF
 	sbrc	flag,video
 	clr	temp
-	eor	temp,kpre
+	eor	temp,datab
 	mov	datav,temp
 	ldi	temp,0xFF
 	sbrc	flag,burst
 	clr	temp
-	eor	temp,kpre
-	mov	datab,temp
+	eor	datab,temp
 	sbr	flag,exp2(data)
 	ret
 
@@ -449,44 +487,10 @@ dline:	cbr	flag,exp2(data); desliga o modo de leitura de dados
 	ldi	temp,exp2(aosce)
 	eor	flag,temp	; this ISR covers two sections
 	rcall	nextline
-	ldi	temp,0x3B	; [KEY] prepare nonce and mask for the NEXT data line
+	ldi	temp,0x3B	; nonce for the NEXT data line
 	add	kreg,temp
-	rcall	kmix
 	ldi	ace,131
 	rjmp	tmrex3
-
-; [KEY] kpre := mask for the data line, derived from the nonce kreg.
-; The decoder samples 3 bit-times before the first transmitted bit, so its
-; first register ("desco") holds 111 + the top 5 bits of the nonce:
-;     desco = 0xE0 | (kreg >> 3)
-; and it then computes  M = F(desco)  with the key in EEPROM:
-;     for i = KEYLEN-1..0:  t = key[i] + 1 ; X = swap(X + t) ^ t
-; Only the low 5 bits of M are compared against the first 5 bits of the V and B
-; bytes (the rest of those bytes is nonce/free bits), so the encoder sends
-; V = B-pattern ^ rol3(M)  (rol3 puts M[4:0] at bit positions 7..3).
-; key = FF*KEYLEN (erased EEPROM) -> t = 0 -> swap^KEYLEN (KEYLEN even) = identity
-;   -> M = desco -> STANDARD mode (same classes as the original coded signal).
-kmix:	mov	kpre,kreg
-	lsr	kpre
-	lsr	kpre
-	lsr	kpre
-	ldi	temp,0xE0
-	or	kpre,temp
-	ldi	acet,KEYLEN-1
-km1:	out	EEAR,acet
-	sbi	EECR,EERE
-	in	temp,EEDR
-	inc	temp
-	add	kpre,temp
-	swap	kpre
-	eor	kpre,temp
-	dec	acet
-	brpl	km1
-	swap	kpre		; rol3 = swap (rol4) then ror1
-	bst	kpre,0
-	lsr	kpre
-	bld	kpre,7
-	ret
 
 pausa:	dec	temp
 	brne	pausa
@@ -510,6 +514,7 @@ main:	cli			; desliga todas as interrupções
 	ldi	temp,pr
 	mov	zonaA,temp
 	mov	zonaB,temp
+	mov	zonaB2,temp
 	mov	zonaAm,temp
 	mov	zonaF,temp
 	mov	zonaH,temp
@@ -517,6 +522,7 @@ main:	cli			; desliga todas as interrupções
 	out	PORTD,temp	; video normal
 	ldi	temp,sy
 	mov	zonaC,temp
+	mov	zonaS,temp
 	clr	flag
 	clr	flgvco
 	clr	linhah
@@ -526,7 +532,6 @@ main:	cli			; desliga todas as interrupções
 	clr	seqn
 	ldi	temp,0x3B	; first nonce
 	mov	kreg,temp
-	rcall	kmix	; [KEY] mask for the first data line (before sei)
 	ldi	temp,0x01
 	out	TCCRO,temp	; define o controle do timer com o CK (320 impulsos para 32uS)
 	ldi	temp,2

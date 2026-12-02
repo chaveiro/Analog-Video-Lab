@@ -6,7 +6,7 @@ sources and tools when it has them, and its built HEX files.
 
 | Folder | Board | Firmware |
 |---|---|---|
-| [`v41-encoder+decoder/`](v41-encoder+decoder/README.md) | V41 | The original descrambler (decoder) for TV Cabo's scrambled channels and a new compatible encoder, with an optional shared key: how they work, build, keys, bring-up, tests. The browser lab runs these two. |
+| [`v41-encoder+decoder/`](v41-encoder+decoder/README.md) | V41 | The original descrambler (decoder) for TV Cabo's scrambled channels and a new compatible encoder (v2: with the original signal's blocks of lines whose sync comes 2.4 µs early), with an optional shared key: how they work, build, keys, bring-up, tests. The browser lab runs these two. |
 | [`overlay/`](overlay/README.md) | V41 | Text overlay (written for the lab, no cable operator): locks to a PAL signal and writes a text from the EEPROM at the bottom left of the picture. |
 | [`cv11-encoder+decoder/`](cv11-encoder+decoder/README.md) | CV11 | The CV11 board's original decoder for Cabovisão's scrambled channels (its HEX image, with a source reconstructed from it that assembles to the same image) and a new compatible encoder: the coded signal (inverted picture lines, a second group of broad pulses, equalizing pulses removed, the lines the decoder blanks whited out, audio spectral inversion), what the decoder uses, build, tests. |
 
@@ -36,5 +36,5 @@ python3 firmware/cv11-encoder+decoder/tools/build.py
 ```
 
 `avra` must be on the PATH (`apt install avra`), or set `AVRA=/path/to/avra`. The encoder + decoder build
-regenerates `encoder.asm` from `encoder.tpl` first. The browser lab loads the `hex` / `eeprom` files named in each
+regenerates `encoder-v2.asm` from `encoder.tpl` first. The browser lab loads the `hex` / `eeprom` files named in each
 `firmware.json` (bundled at build time), so a rebuilt image needs no copy; rebuild the lab to pick it up.

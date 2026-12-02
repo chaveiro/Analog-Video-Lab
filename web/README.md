@@ -187,7 +187,7 @@ output. It is not the 4051 input X1 (`pr`, black level) in the mux table below.
 flowchart TD
   SRC["Source<br/>test card · image · file · link · HLS"] --> RASTER["720×576 RGBA raster<br/>(sampled at ≤ 25 fps)"]
   RASTER --> CLEAN["Clean PAL composite<br/>pal.ts cleanSignalAt(line, u)"]
-  CLEAN -->|"X1 pin 20 · sync slicer → ACO"| ENC["Encoder AT90S1200<br/>encoder.hex + EEPROM"]
+  CLEAN -->|"X1 pin 20 · sync slicer → ACO"| ENC["Encoder AT90S1200<br/>encoder-v2.hex + EEPROM"]
   ENC -->|"OUT PORTD (PD3–PD5)"| ENCMUX["Encoder 4051<br/>vn · pr · bi · vi · sy"]
   CLEAN --> ENCMUX
   ENCMUX -->|"encoded CVBS"| ENCOUT["Encoded picture + trace"]

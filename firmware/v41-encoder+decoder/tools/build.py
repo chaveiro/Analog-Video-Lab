@@ -2,7 +2,9 @@
 """Build the flash and EEPROM images of every program listed in ../firmware.json with avra.
 
 For each `firmware` entry: assembles `asm` and writes `hex` (flash, Intel HEX) and `eeprom` (the full EEPROM
-image, erased bytes FF, Intel HEX). encoder.asm is regenerated from encoder.tpl first (tools/gen_encoder.py).
+image, erased bytes FF, Intel HEX). encoder-v2.asm is regenerated from encoder.tpl first (tools/gen_encoder.py).
+encoder-v1.asm / encoder-v1.hex (the first encoder, without the advanced sync) are not in firmware.json and are
+kept as they are.
 Assembler by-products stay in a temporary folder.
 
 Usage: python3 firmware/v41-encoder+decoder/tools/build.py        (needs avra on the PATH, or AVRA=/path/to/avra)
@@ -17,6 +19,8 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 FW = os.path.dirname(HERE)
 AVRA = os.environ.get('AVRA', 'avra')
+# The encoder the build generates (tools/gen_encoder.py, from encoder.tpl): v2, with the advanced-sync blocks.
+ENCODER_ASM = 'encoder-v2.asm'
 # EEPROM size per MCU model (bytes).
 EEPROM_BYTES = {'AT90S1200': 64}
 
@@ -84,9 +88,11 @@ def main():
         sys.exit(f'{AVRA} not found: install avra or set AVRA=/path/to/avra')
     subprocess.run([sys.executable, os.path.join(HERE, 'gen_encoder.py')], check=True)
     with open(os.path.join(FW, 'firmware.json')) as manifest:
-        for entry in json.load(manifest)['firmware']:
-            if entry.get('asm'):
-                build(entry)
+        entries = [entry for entry in json.load(manifest)['firmware'] if entry.get('asm')]
+    if ENCODER_ASM not in (entry['asm'] for entry in entries):
+        sys.exit(f'firmware.json has no program with "asm": "{ENCODER_ASM}" (the encoder v2 this build generates)')
+    for entry in entries:
+        build(entry)
 
 
 if __name__ == '__main__':

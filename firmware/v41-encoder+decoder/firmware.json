@@ -1,6 +1,6 @@
 {
   "$schema": "../firmware.schema.json",
-  "name": "V41 Encoder + Decoder",
+  "name": "TV Cabo V41 Encoder + Decoder",
   "description": "The original V41 descrambler (decoder) for TV Cabo's scrambled channels, also run on the V5 / V6 boards, and a new compatible encoder that produces the coded signal it expects, with an optional shared 4-byte key in EEPROM.",
   "firmware": [
     {
@@ -22,8 +22,8 @@
         "PD4": "muxB",
         "PD5": "muxC"
       },
-      "asm": "encoder.asm",
-      "hex": "encoder.hex",
+      "asm": "encoder-v2.asm",
+      "hex": "encoder-v2.hex",
       "eeprom": "encoder-eeprom.hex"
     },
     {

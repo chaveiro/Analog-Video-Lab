@@ -21,7 +21,7 @@ def check(name, ok, info=''):
     if not ok: fails.append(name)
 
 K1 = [0x1A, 0x2B, 0x3C, 0x4D]; K2 = [0x1A, 0x2B, 0x3C, 0x4E]; STD = [0xFF] * 4
-enc = {k: load(FW + '/encoder.asm', e) for k, e in (('std', STD), ('K1', K1), ('K2', K2))}
+enc = {k: load(FW + '/encoder-v2.asm', e) for k, e in (('std', STD), ('K1', K1), ('K2', K2))}
 dec = {k: load(FW + '/decoder.asm', e) for k, e in (('std', STD), ('K1', K1), ('K2', K2))}
 
 # 1 ---- size
@@ -37,13 +37,13 @@ rnd = random.Random(1)
 keys = [K1, K2, STD, [0, 0, 0, 0]] + [[rnd.randrange(256) for _ in range(4)] for _ in range(6)]
 bad = 0
 for key in keys:
-    da = load(FW + '/decoder.asm', key); ea = load(FW + '/encoder.asm', key)
+    da = load(FW + '/decoder.asm', key); ea = load(FW + '/encoder-v2.asm', key)
     for n in range(256):
         r, _ = run_routine(da, 'keymix', 17, n)          # decoder: desco -> M
         bad += r != keytool.F(n, key)
-        cpu = CPU(ea); cpu.r[26] = n; cpu.stack.append(0); cpu.pc = ea.labels['kmix']
-        cpu.run(10**6, stop=lambda s: s.pc == 0)          # encoder: nonce -> rol3(M)
-        bad += cpu.r[5] != keytool.encoder_mask(n, key)
+        cpu = CPU(ea); cpu.r[26] = n; cpu.pc = ea.labels['kmix']
+        cpu.run(10**6, stop=lambda s: s.pc == ea.labels['kmixe'])   # encoder (inline in nextline): nonce -> rol3(M)
+        bad += cpu.r[19] != keytool.encoder_mask(n, key)
 check('decoder keymix == keytool.F and encoder kmix == keytool.encoder_mask (%d keys x 256 values)' % len(keys), bad == 0, 'mismatches=%d' % bad)
 check('standard key (erased EEPROM) is the identity', all(keytool.F(n, STD) == n for n in range(256)))
 
@@ -73,7 +73,9 @@ if os.path.exists(ORIG):
     o = load(ORIG)
     Ra = closed_loop(enc['std'], dec['std'], nfr=NFR // 2)
     Rb = closed_loop(enc['std'], o, nfr=NFR // 2)
-    f = lambda R: [(round(t), c) for t, c, _ in R['dev'] if t > 10 * 4e7]
+    f = lambda R: [(t, c) for t, c, _ in R['dev'] if t > 10 * 4e7]
     A, B = f(Ra), f(Rb)
-    check('patched decoder (std key) output identical to original decoder', A == B and len(A) > 1000, '%d mux edges compared' % len(A))
+    # Same codes at the same times (float noise only: rounding could split an edge that sits on .5 ns)
+    same = len(A) == len(B) and all(ca == cb and abs(ta - tb) < 1e-3 for (ta, ca), (tb, cb) in zip(A, B))
+    check('patched decoder (std key) output identical to original decoder', same and len(A) > 1000, '%d mux edges compared' % len(A))
 print('\n%d failure(s)' % len(fails)); sys.exit(1 if fails else 0)

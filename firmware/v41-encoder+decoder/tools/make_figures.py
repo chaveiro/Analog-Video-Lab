@@ -20,10 +20,10 @@ COL = {0x00: '#2a9d8f', 0x20: '#e76f51', 0x08: '#adb5bd', 0x28: '#212529', 0x10:
 NAME = {0x00: 'vn/bn', 0x20: 'vi', 0x10: 'bi', 0x08: 'pr', 0x28: 'sy'}
 
 def capture():
-    enc = load(FW + '/encoder.asm', KEY); dec = load(FW + '/decoder.asm', KEY)
+    enc = load(FW + '/encoder-v2.asm', KEY); dec = load(FW + '/decoder.asm', KEY)
     EL = []; DL = []; SM = []; DR = []
     def e_t(c): EL.append((c.t, c.r[24] * 256 + c.r[23], (c.r[20] >> 2) & 1, c.r[20] & 3))
-    def e_d(c): DL.append((c.t, c.r[24] * 256 + c.r[23], c.r[17], c.r[18], c.r[19], c.r[20] & 3, c.r[5]))
+    def e_d(c): DL.append((c.t, c.r[24] * 256 + c.r[23], c.r[17], c.r[18], c.r[19], c.r[20] & 3, c.r[19] ^ (0 if c.r[20] & 2 else 0xFF)))
     def d_s(c): SM.append(c.t + 100.0)
     def d_k(c): DR.append((c.t, c.r[17], c.r[18], c.r[19]))
     R = closed_loop(enc, dec, nfr=24, ehooks={'tmrov': e_t, 'dline': e_d},

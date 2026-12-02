@@ -1,6 +1,6 @@
 {
   "$schema": "../firmware.schema.json",
-  "name": "CV11 Encoder + Decoder",
+  "name": "Cabo Visão CV11 Encoder + Decoder",
   "description": "The CV11 board's original decoder for Cabovisão's scrambled channels (CV11f.hex, with a reconstructed and commented source) and a new compatible encoder that produces the coded signal it expects: inverted picture lines, a second group of broad pulses on lines 17-19 / 330-332, no equalizing pulses, and audio spectral inversion.",
   "firmware": [
     {
