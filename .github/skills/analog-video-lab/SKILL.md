@@ -71,7 +71,7 @@ Never bypass this chain by hard-coding an encoded or decoded image.
 | `lab/useLabRuntime.ts` | Hook: load a firmware (images from firmware.json, remembered in `analog-video-lab:firmware`), drive `labWorker.ts`, snapshots, run state, flash / EEPROM per program. |
 | `video-driver/videoDriver.ts` | Driver contract (`VideoStandardDriver`: `cyclesPerSecond`, `signals`, `signalAt(chain)`, `inputVoltageAtCycle`, `comparator`, `digitalInput`, `drawFrame(chain, key)`) and helpers: `MUX` signal ids, mux chain, timelines (`at`, `codes`, `levels`), `chainMuxAt`, line ranges. |
 | `video-driver/pal.ts`, `video-driver/videoStandard.ts` | PAL driver (timing, levels, zones, raster, board inputs, `drawFrame`) and the registry by firmware.json `videoDriver` name. |
-| `audio-driver/audioDriver.ts`, `spectralInversion.ts`, `audioDrivers.ts` | Audio driver contract (controls, signals, `createProcessor` → `process(input, output, controls)`), the CV11 / V5 / V6 spectral inversion driver, registry by `audioDriver` name (`none`). Not connected to sound output yet. |
+| `audio-driver/audioDriver.ts`, `spectralInversion.ts`, `audioDrivers.ts`, `audioStage.ts`, `audioWorklet.ts` | Audio driver contract (controls, signals, `createProcessor` → `process(input, output, controls)`), the CV11 / V5 / V6 spectral inversion driver (CV11: switch pulses sample and the filter holds), registry by `audioDriver` name (`none`); the AudioWorklet (`lab-audio-chain`, one per TV screen) running the source audio through every program on the screen's path at 4× the context rate, controls laid on the audio clock by source cycle mod frame; `lab/useLabAudio.ts` builds the Web Audio graph (player → Original gain; player → chain node → TV gain) and posts each board's controls per snapshot. |
 | `avr-emulator/mcu.ts` | MCU profiles by firmware.json `mcu` (AT90S1200: flash 512 words, EEPROM 64, 3-level stack, ports B (8) / D (7), comparator PB0 / PB1, I/O addresses, quirks). |
 | `avr-emulator/avrBoard.ts`, `ihex.ts` | `createBoard(BoardConfig, driver)`: avr8js core with the profile's timing, wired by the board (mux switches, VCXO, audio controls, comparator / digital inputs from the driver), upstream mux replay, history, snapshots. Intel HEX parsing. |
 | `avr-emulator/labRuntime.ts` | `createLabRuntime(programs, driver)`: every board in one thread (headless parity checks); `LabSnapshot`, `RuntimeProgram`, `RunState`. |
@@ -90,7 +90,8 @@ Never bypass this chain by hard-coding an encoded or decoded image.
   `sources` (videos, HLS streams, still images; urls absolute or site-relative) and `playlists` (M3U / M3U8
   channel lists, fetched and read as they are, grouped by `group-title`).
 - The **first `sources` entry is the default picture**, loaded exactly as if picked in the dropdown, unless ☰
-  **Auto-load source** is off (`autoLoad`). There is no
+  **Auto-load source** is off (`autoLoad`); a link loaded before in this browser (preset or typed, not a file:
+  local storage `analog-video-lab:source`, saved by `setSourceLink`) opens instead. There is no
   built-in test card in the driver; with no source the Original panel shows NO SOURCE.
 - ☰ **Auto-start emulators** (`autoStart`) starts the loaded firmware's programs once per page load, when the
   firmware (the one remembered in `analog-video-lab:firmware`, else `v41-encoder+decoder`) has loaded. Sound, Auto-load and Auto-start are `useStoredFlag` settings: local storage
@@ -201,6 +202,19 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
 - Drag on the trace (left button or one finger) pans; double-click or double-tap zooms to the full line under the pointer. Canvas input uses pointer events (`touch-action: none`).
 - A range bar under the trace has two draggable knobs (left / right edge of the view); dragging the window between them pans, pressing the track centres the window there; a "Full frame" button resets the view.
 - Line numbering and field sync must remain stable across zoom/pan.
+- Header: `panel-maximize` (▢ / ❐, left of `panel-close`) toggles `.scope-panel.maximized` (position fixed, inset 0,
+  flex column; the canvas grows with `fillHeight`, its height attribute set from `clientHeight` by the
+  ResizeObserver); Esc restores.
+- Readout (`scope-axis`): edge labels, then fixed-width cells (time, line, position, zone, one per trace voltage
+  and audio level; values right-aligned in `ch` widths, tabular numbers) that wrap on narrow screens.
+- Left menu *Show* group: **Show video** (default on; off hides the video traces and their voltage cells) and
+  **Show audio**.
+- Audio (left menu *Show* → **Show audio**, offered when a trace has `audio`: firmware with an audio driver and
+  a video source): `readAudio(id)` from `lab/useLabAudio.ts` (an AnalyserNode per panel, before its mute gain,
+  fftSize ≥ one frame of samples) gives the latest samples; the last frame (40 ms) is laid over the frame on the
+  same time axis, 1 px in the trace colour. Video + audio: the volt scale becomes −1.5 V .. 1 (canvas 560 px
+  instead of 280), audio full scale spans −1.5 to −0.5 V (centre −1 V); video or audio alone: 0..1 V, 280 px
+  (audio centred at 0.5). The audio readout is 1 Vpp (sample × 0.5 V).
 
 
 ## Real-time firmware performance
@@ -309,8 +323,11 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
   Cabovisão and TV Cabo; CV11 for Cabovisão only (firmware: V41 decoder = TV Cabo, CV11f = Cabovisão, overlay =
   lab only; each `firmware.json` description names it). The V5 / V6 second MCU footprint IC8_V6 had another pin
   mapping, for a V6 Cabovisão firmware (not kept, not described in board.json). Cabovisão scrambled the audio as well as the video
-  (hence the V5 / V6 / CV11 audio pins); the lab models their video, and the audio driver `spectralInversion` exists as a
-  plug-in (its controls are recorded per board) but is not connected to sound output yet.
+  (hence the V5 / V6 / CV11 audio pins); the lab models their video and plays their audio: with a firmware that
+  has an audio driver, the Original and each TV screen whose path has one get an **Audio / Muted** button (next to
+  Color / B&W; one panel heard at a time: Original by default, unmuting a panel mutes the others, the choice kept in local storage `analog-video-lab:audible`; ☰ Sound = master, it mutes the player feeding the graph).
+  Do not resample between stages (a 48 kHz hop delays ~25 µs, near a half line, and breaks the decoder's
+  cancellation): one worklet runs the whole path.
 - Audio scrambling = spectral (frequency) inversion around the line frequency, 15.625 kHz (`audioDriver`
   `spectralInversion`): the audio is switched between a normal and an inverted (LM358) copy every half line
   (32 µs), i.e. multiplied by ±1 at the line rate, then low-pass filtered; the same switching descrambles.
@@ -321,8 +338,9 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
     PD6 drives the clamp switches (IC1D, Q9 to black; Q14 inverted video to white), not a data window.
   - V5 / V6 (schematic): IC6A inverts SOM_CODIF (SCART audio in); 4053 X (A = SOM_INV PB5) picks normal /
     inverted -> RC low-pass -> IC6B -> SOM_OUT; 4053 Y / Z (B, C = SOM_DIR PD0) send the direct audio or
-    SOM_OUT to the SCART outputs. R45 pulls SOM_DIR down on the V5 (marked *Retirar*) and up on the V6. No V5 /
-    V6 firmware is kept; a firmware toggling PB5 every half line would use the same method.
+    SOM_OUT to the SCART outputs. R45 pulls SOM_DIR down on the V5 (marked *Retirar*) and up on the V6. With their
+    Cabovisão firmware the V5 / V6 scrambled the audio like the CV11 (user's information); that firmware is not
+    available, so V5 / V6 audio is untested; `spectralInversion` already handles `audioInvert` / `audioDirect`.
   - V41 encoder / decoder / overlay on a V5 / V6: `DDRB = FC` with PB5 never set (audio never inverted),
     `DDRD = 38` (PD0 input), so R45 decides: original audio on the V5, filtered normal audio on the V6;
     scrambled audio is not descrambled. Their `audioDriver` is `none`.

@@ -8,6 +8,7 @@ import { DEFAULT_VIDEO_DRIVER, videoDriverFor } from './video-driver/videoStanda
 import { chainTimelines, SOURCE } from './lab/labConfig'
 import { DEFAULT_FIRMWARE, firmwareEntry } from './lab/manifests'
 import { storedFirmware, useLabRuntime } from './lab/useLabRuntime'
+import { audioPanels, defaultAudible, useLabAudio } from './lab/useLabAudio'
 import { FirmwareEmulatorPanel } from './panels/FirmwareEmulatorPanel'
 import { FirmwarePanel } from './panels/FirmwarePanel'
 import type { UiFps } from './panels/FirmwareStatus'
@@ -42,6 +43,24 @@ function useStoredFlag(key: string): [boolean, Dispatch<SetStateAction<boolean>>
     try { localStorage.setItem(key, on ? 'on' : 'off') } catch { /* storage unavailable */ }
   }, [key, on])
   return [on, setOn]
+}
+
+/** Last source link loaded in this browser (preset or typed; files cannot be reopened, so they are not kept). */
+const SOURCE_KEY = 'analog-video-lab:source'
+const storedSource = (): string | null => {
+  try { return localStorage.getItem(SOURCE_KEY) } catch { return null }
+}
+const storeSource = (url: string) => {
+  try { localStorage.setItem(SOURCE_KEY, url) } catch { /* storage unavailable */ }
+}
+
+/** Which panels are heard (panel id → on), remembered in this browser so a reload starts with the same sound. */
+const AUDIBLE_KEY = 'analog-video-lab:audible'
+const storedAudible = (): Record<string, boolean> => {
+  try {
+    const value = JSON.parse(localStorage.getItem(AUDIBLE_KEY) ?? '{}') as unknown
+    return value && typeof value === 'object' ? value as Record<string, boolean> : {}
+  } catch { return {} }
 }
 
 function moveSection(order: SectionId[], dragged: SectionId, target: SectionId, after: boolean): SectionId[] {
@@ -114,6 +133,24 @@ function App() {
   })
   const connectRenderer = useCallback((screen: string, port: MessagePort) => connectRendererRef.current(screen, port), [])
 
+  /** Sound per panel (SOURCE or a program id): the source audio through the firmware's audio stages. */
+  const [audible, setAudible] = useState<Record<string, boolean>>(storedAudible)
+  useEffect(() => {
+    try { localStorage.setItem(AUDIBLE_KEY, JSON.stringify(audible)) } catch { /* storage unavailable */ }
+  }, [audible])
+  const { readAudio } = useLabAudio({ video: sourceVideo, lab: loaded?.lab, snapshot, driver, audible })
+  const withAudio = useMemo(() => audioPanels(loaded?.lab), [loaded?.lab])
+  const panelAudio = (panel: string) => withAudio.has(panel) ? {
+    on: audible[panel] ?? defaultAudible(panel),
+    onToggle: () => {
+      const on = !(audible[panel] ?? defaultAudible(panel))
+      // One panel is heard at a time: unmuting one mutes the others (no doubled sound).
+      setAudible(on ? Object.fromEntries([...withAudio].map((each) => [each, each === panel])) : { ...audible, [panel]: false })
+      // ☰ Sound mutes the player that feeds every panel: switching a panel on switches it on too.
+      if (on) setSoundOn(true)
+    },
+  } : undefined
+
   useEffect(() => { uiFpsRef.current = uiFps }, [uiFps])
 
   // The firmware chosen last in this browser (or the default one) loads when the page opens; ☰ Auto-start
@@ -180,6 +217,7 @@ function App() {
     }
     if (sourceUrl.startsWith('blob:')) URL.revokeObjectURL(sourceUrl)
     setSourceUrl(url.href)
+    storeSource(url.href)
     const preset = presets.find((entry) => entry.url === url.href)
     const image = isImageUrl(url.href)
     const kind = image ? 'Still image' : isHlsUrl(url.href) ? 'HLS stream' : 'Video link'
@@ -203,18 +241,22 @@ function App() {
     () => sourcePresets.some((preset) => preset.url === sourceUrl) ? sourceUrl : '',
     [sourcePresets, sourceUrl],
   )
-  /** Default source: the first config entry, loaded as if picked in the dropdown, unless a source was already
-   *  chosen or ☰ Auto-load source is off. */
-  const loadDefaultSourceRef = useRef((presets: SourcePreset[]) => { if (autoLoad && !sourceUrl && !convertingRef.current) pickPreset(presets[0].url, presets) })
-  useEffect(() => { loadDefaultSourceRef.current = (presets: SourcePreset[]) => { if (autoLoad && !sourceUrl && !convertingRef.current) pickPreset(presets[0].url, presets) } })
+  /** Default source: the link loaded last in this browser, else the first config entry, loaded as if picked in the
+   *  dropdown, unless a source was already chosen or ☰ Auto-load source is off. */
+  const loadDefaultSource = (presets: SourcePreset[]) => {
+    const url = storedSource() ?? presets[0]?.url
+    if (url && autoLoad && !sourceUrl && !convertingRef.current) pickPreset(url, presets)
+  }
+  const loadDefaultSourceRef = useRef(loadDefaultSource)
+  useEffect(() => { loadDefaultSourceRef.current = loadDefaultSource })
 
-  // Preset links from the config; the first one (e.g. a test card) becomes the default picture.
+  // Preset links from the config; then the default source (the last link used, or the first preset).
   useEffect(() => {
     let cancelled = false
     loadSourcePresets().then((presets) => {
       if (cancelled) return
       setSourcePresets(presets)
-      if (presets[0]) loadDefaultSourceRef.current(presets)
+      loadDefaultSourceRef.current(presets)
     })
     return () => { cancelled = true }
   }, [])
@@ -338,15 +380,16 @@ function App() {
 
   /** Scope traces: the source, then the signal of every TV screen (the mux chain from the source to it). */
   const traces = useMemo((): ScopeTrace[] => [
-    { id: SOURCE, label: 'Original', color: '#dce7e4', chain: [], valid: true },
+    { id: SOURCE, label: 'Original', color: '#dce7e4', chain: [], valid: true, audio: sourceVideo !== null && withAudio.has(SOURCE) },
     ...screens.map((program, index) => ({
       id: program.id,
       label: program.title,
       color: TRACE_COLORS[index % TRACE_COLORS.length],
       chain: chainTimelines(snapshot, program),
       valid: snapshot?.boards[program.id]?.valid ?? false,
+      audio: sourceVideo !== null && withAudio.has(program.id),
     })),
-  ], [screens, snapshot])
+  ], [screens, snapshot, sourceVideo, withAudio])
 
   /** Header props that make a section draggable. */
   const dragHandle = (id: SectionId): HTMLAttributes<HTMLElement> => ({
@@ -398,14 +441,15 @@ function App() {
 
   const sections: Record<SectionId, ReactNode> = {
     videos: <section key="videos" {...dropZone('videos', 'panels')} style={{ '--columns': Math.min(3, 1 + screens.length) } as CSSProperties}>
-      <VideoPanel title="Original" driver={driver} driverName={driverName} onSourceVideo={setSourceVideo} sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} expanded={expandedPanel === SOURCE} onToggleExpanded={toggleExpanded(SOURCE)} rasterCursor={scopeOpen && scopeCursor ? driver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} headerProps={dragHandle('videos')} />
+      <VideoPanel title="Original" driver={driver} driverName={driverName} onSourceVideo={setSourceVideo} sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} audio={sourceVideo ? panelAudio(SOURCE) : undefined} expanded={expandedPanel === SOURCE} onToggleExpanded={toggleExpanded(SOURCE)} rasterCursor={scopeOpen && scopeCursor ? driver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} headerProps={dragHandle('videos')} />
       {screens.map((program) => {
         const upstream = program.chain.map((id) => loaded?.lab.programs.find((each) => each.id === id)?.name ?? id)
         return <VideoPanel key={`${loaded?.lab.entry.folder}:${program.id}`} title={program.title} driver={driver} driverName={driverName}
           screen={{ id: program.id, chain: [...program.chain, program.id], output: program.output }} valid={snapshot?.boards[program.id]?.valid ?? false}
-          idleHint={`Run ${program.name}${upstream.length ? ` (fed by ${upstream.join(' → ')})` : ''} to show its ${program.output} output`}
+          idleHint={`Run ${program.name}${upstream.length ? ` (fed by ${upstream.join(' → ')})` : ''} to show its ${program.output.toUpperCase()} output`}
           sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels}
           view={panelViews[program.id] ?? DEFAULT_VIEW} onViewChange={(view) => setPanelViews((views) => ({ ...views, [program.id]: view }))}
+          audio={sourceVideo ? panelAudio(program.id) : undefined}
           onConnectRenderer={connectRenderer} expanded={expandedPanel === program.id} onToggleExpanded={toggleExpanded(program.id)} headerProps={dragHandle('videos')} />
       })}
     </section>,
@@ -417,21 +461,21 @@ function App() {
       uiFps={uiFps} onUiFpsChange={setUiFps} droppedFrames={lab.droppedFrames} />,
 
     scope: scopeOpen && <ScopePanel key="scope" {...chrome('scope', 'page-panel scope-panel', () => { setScopeOpen(false); setScopeCursor(null) })}
-      driver={driver} traces={traces} pixels={sourcePixels} onCursor={setScopeCursor} />,
+      driver={driver} traces={traces} pixels={sourcePixels} onCursor={setScopeCursor} readAudio={readAudio} />,
   }
 
   return <main>
-    <header className="topbar"><div><button className="mark" aria-label="About" onClick={() => setOverlay('about')}><DancingLogo className="mark-logo" still label="Analog Video Lab logo" /></button><div><h1>Analog TV Video Lab</h1><p>Analyzer · Encoder Decoder · AVR Emulation</p></div></div>
+    <header className="topbar"><div><button className="mark" aria-label="About" onClick={() => setOverlay('about')}><DancingLogo className="mark-logo" still label="Analog Video Lab logo" /></button><div><h1>Analog TV Video Lab</h1><p>TV Simulator · Osciloscope · MCU Emulator · AV Processor</p></div></div>
       {/* Remounted per message, so its fade-out (5 s, CSS) restarts. */}
       <div className="status" key={status} role="status"><i />{status}</div>
       <div className="app-menu" ref={menuRef}>
         <button className="config-menu" aria-label="Menu" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>☰</button>
         {menuOpen && <div className="menu-popup" role="menu">
           <button role="menuitemcheckbox" aria-checked={firmwareOpen} onClick={menuAction(() => setFirmwareOpen((open) => !open))}>Firmware</button>
-          <button role="menuitemcheckbox" aria-checked={emulatorOpen} onClick={menuAction(() => setEmulatorOpen((open) => !open))}>Firmware emulator</button>
+          <button role="menuitemcheckbox" aria-checked={emulatorOpen} onClick={menuAction(() => setEmulatorOpen((open) => !open))}>MCU Emulator</button>
           <button role="menuitemcheckbox" aria-checked={scopeOpen} onClick={menuAction(() => setScopeOpen((open) => !open))}>Scope</button>
           <button role="menuitemcheckbox" aria-checked={soundOn} title="Play the source with sound (remembered in this browser)" onClick={menuAction(() => setSoundOn((on) => !on))}>Sound</button>
-          <button role="menuitemcheckbox" aria-checked={autoLoad} title="Show the first preset link when the page opens (remembered in this browser)" onClick={menuAction(() => setAutoLoad((on) => !on))}>Auto-load source</button>
+          <button role="menuitemcheckbox" aria-checked={autoLoad} title="Show the last link used (else the first preset) when the page opens (remembered in this browser)" onClick={menuAction(() => setAutoLoad((on) => !on))}>Auto-load source</button>
           <button role="menuitemcheckbox" aria-checked={autoStart} title="Start the loaded firmware's emulators when the page opens (remembered in this browser)" onClick={menuAction(() => setAutoStart((on) => !on))}>Auto-start emulators</button>
           <button role="menuitemcheckbox" aria-checked={overlay === 'documentation'} onClick={menuAction(() => setOverlay((open) => open === 'documentation' ? null : 'documentation'))}>Documentation</button>
           <button role="menuitemcheckbox" aria-checked={overlay === 'about'} onClick={menuAction(() => setOverlay((open) => open === 'about' ? null : 'about'))}>About</button>

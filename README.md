@@ -25,7 +25,7 @@ in real time, showing what each one does to the analog video signal. What runs i
 - **Scope:** one continuous trace of the whole frame (625 lines × 64 µs ≈ 40 ms) for the original signal and
   every TV screen, with line zones shaded. Zoom from the full frame down to a single line (mouse wheel or
   pinch, double-click or double-tap a line, or the two-knob range bar); the readout gives time, line, position in the line, zone and
-  voltages.
+  voltages. With a firmware that handles audio, **Show audio** adds each trace's audio under the video.
 - **Firmware:** pick any firmware folder, see its programs, change the board each runs on, check every firmware
   pin against the board (and every board signal against the emulator and drivers), load it; replace flash images
   and edit EEPROMs (bytes or Intel HEX) applied to the running AVRs.
@@ -34,6 +34,9 @@ in real time, showing what each one does to the analog video signal. What runs i
   named by the board, mux input, Timer0, hardware stack).
 - **TV receiver model:** the TV view checks the sync pulses against PAL; a non-standard field sync makes the
   picture roll (and, after 10 s, shows NO SIGNAL), a non-standard line sync shifts lines sideways.
+- **Audio:** with a firmware that scrambles audio (CV11), the source's sound follows the video through every
+  board's audio driver: each panel has an Audio / Muted button, so you can hear the original, the scrambled
+  (spectrum-inverted) and the descrambled sound.
 - **Documentation and About** (☰ menu): the hardware, protocol and encoder/decoder notes of this repository,
   readable in the app; About shows the credits (also opened by clicking the top-left logo).
 - The video standard and the audio scrambling are replaceable drivers (`web/src/video-driver/pal.ts`,

@@ -1,12 +1,38 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import type { ScopeAudio } from '../lab/useLabAudio'
 import { clamp, type LineZone, type SignalChain, type VideoStandardDriver } from '../video-driver/videoDriver'
 import type { PanelChrome } from './panelChrome'
 
 /** Point of the frame under the scope cursor. */
 export type ScopeCursor = { line: number; u: number }
 
-/** One trace: the source (`chain` = []) or a TV screen's signal (the mux timelines from the source to it). */
-export type ScopeTrace = { id: string; label: string; color: string; chain: SignalChain; valid: boolean }
+/** One trace: the source (`chain` = []) or a TV screen's signal (the mux timelines from the source to it);
+ *  `audio`: the panel has sound (a firmware audio driver on its path). */
+export type ScopeTrace = { id: string; label: string; color: string; chain: SignalChain; valid: boolean; audio?: boolean }
+
+/** The latest audio of a trace's panel, or null (no audio graph, or the audio context is suspended). */
+export type ReadAudio = (id: string) => ScopeAudio | null
+
+/**
+ * Audio on the scope: full scale (-1..1) spans -1.5 to -0.5 on the video volt scale, below the video (0 = sync tip,
+ * 1 = peak white), and reads as 1 V peak to peak (±0.5 V). Shown alone (no video), it spans the whole 0..1 scale.
+ */
+const AUDIO_CENTER_V = { withVideo: -1, alone: 0.5 } as const
+const AUDIO_HALF_SPAN_V = 0.5
+/** Bottom of the scope's volt scale with video and audio together, and with one of them (the top is 1). */
+const SCALE_BOTTOM_V = { both: AUDIO_CENTER_V.withVideo - AUDIO_HALF_SPAN_V, one: 0 } as const
+/** Canvas height with one of video / audio, and with both. */
+const SCOPE_HEIGHT = { one: 140, both: 560 } as const
+
+/** Audio sample at a frame fraction (0..1), with the last frame of samples laid over the frame. */
+function audioAt(audio: ScopeAudio, frameSeconds: number, frameFraction: number): number {
+  const { samples, sampleRate } = audio
+  const frameSamples = Math.min(samples.length - 1, frameSeconds * sampleRate)
+  const position = samples.length - 1 - frameSamples + clamp(frameFraction, 0, 1) * frameSamples
+  const index = Math.floor(position)
+  const next = samples[Math.min(samples.length - 1, index + 1)]
+  return samples[index] + (next - samples[index]) * (position - index)
+}
 
 /** Visible part of the frame in frame mode, as fractions of the full frame (0 = line 1 start, 1 = last line end). */
 type FrameView = { start: number; end: number }
@@ -164,7 +190,7 @@ function drawStaticLayers(driver: VideoStandardDriver, w: number, h: number, vie
   return { background, separators }
 }
 
-function Scope({ driver, traces, pixels, onCursor, onCursorLeave, onViewChange, redraw, viewVersion }: {
+function Scope({ driver, traces, pixels, onCursor, onCursorLeave, onViewChange, redraw, viewVersion, readAudio, showVideo, fillHeight }: {
   driver: VideoStandardDriver
   /** Visible traces, drawn in order. */
   traces: readonly ScopeTrace[]
@@ -176,8 +202,16 @@ function Scope({ driver, traces, pixels, onCursor, onCursorLeave, onViewChange, 
   onViewChange: (view: FrameView) => void
   redraw: () => void
   viewVersion: number
+  /** Draws the audio band and each trace's audio (null: no audio band). */
+  readAudio: ReadAudio | null
+  /** Draws the video traces. */
+  showVideo: boolean
+  /** The canvas fills the panel's height (maximized): its resolution follows the displayed height. */
+  fillHeight: boolean
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
+  /** Displayed canvas height while `fillHeight` (0 until measured). */
+  const [fillPx, setFillPx] = useState(0)
   const [view, setViewState] = useState<FrameView>(FULL_FRAME)
   /** Mirror of `view` for the native wheel listener and canvas drags. */
   const viewRef = useRef<FrameView>(FULL_FRAME)
@@ -252,6 +286,13 @@ function Scope({ driver, traces, pixels, onCursor, onCursorLeave, onViewChange, 
         ctx.restore()
       }
 
+      // Video and audio together: audio in a band under the video; either alone uses the whole 0..1 scale.
+      const both = readAudio !== null && showVideo
+      const bottom = both ? SCALE_BOTTOM_V.both : SCALE_BOTTOM_V.one
+      const audioCenter = both ? AUDIO_CENTER_V.withVideo : AUDIO_CENTER_V.alone
+      /** Canvas y of a value on the volt scale (video: 0 = sync tip .. 1 = peak white). */
+      const yOf = (volts: number) => ((1 - volts) / (1 - bottom)) * h
+
       const drawContinuous = ({ color, chain }: ScopeTrace) => {
         ctx.strokeStyle = color
         ctx.lineWidth = 1.8
@@ -262,7 +303,23 @@ function Scope({ driver, traces, pixels, onCursor, onCursorLeave, onViewChange, 
           const frameLine = Math.min(driver.lines, Math.max(1, Math.floor(continuousLine) + 1))
           const u = continuousLine - Math.floor(continuousLine)
           const level = driver.signalAt(chain, frameLine, u, pixels).normalized
-          const y = h - level * h
+          const y = yOf(level)
+          if (screenX === 0) ctx.moveTo(screenX, y); else ctx.lineTo(screenX, y)
+        }
+        ctx.stroke()
+      }
+
+      // Audio: the last frame of samples over the same time axis, in the trace's colour.
+      const frameSeconds = (driver.lines * driver.lineDurationUs) / 1e6
+      const drawAudio = ({ id, color }: ScopeTrace) => {
+        const audio = readAudio?.(id)
+        if (!audio) return
+        ctx.strokeStyle = color
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        for (let screenX = 0; screenX < w; screenX++) {
+          const sample = clamp(audioAt(audio, frameSeconds, (screenX + panPx) / contentWidth), -1, 1)
+          const y = yOf(audioCenter + sample * AUDIO_HALF_SPAN_V)
           if (screenX === 0) ctx.moveTo(screenX, y); else ctx.lineTo(screenX, y)
         }
         ctx.stroke()
@@ -270,7 +327,14 @@ function Scope({ driver, traces, pixels, onCursor, onCursorLeave, onViewChange, 
 
       ctx.save()
       ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip()
-      for (const trace of traces) drawContinuous(trace)
+      if (readAudio) {
+        // Audio zero line.
+        ctx.strokeStyle = 'rgba(255,255,255,0.18)'
+        ctx.lineWidth = 1
+        ctx.beginPath(); ctx.moveTo(0, yOf(audioCenter)); ctx.lineTo(w, yOf(audioCenter)); ctx.stroke()
+      }
+      if (showVideo) for (const trace of traces) drawContinuous(trace)
+      if (readAudio) for (const trace of traces) if (trace.audio) drawAudio(trace)
       ctx.restore()
       ctx.drawImage(separators, 0, 0)
     }
@@ -278,7 +342,7 @@ function Scope({ driver, traces, pixels, onCursor, onCursorLeave, onViewChange, 
     drawScope(pixels)
 
     return () => { cancelled = true }
-  }, [driver, traces, pixels, viewVersion, redraw, hover, view])
+  }, [driver, traces, pixels, viewVersion, redraw, hover, view, readAudio, showVideo])
 
   const wheelHandler = useCallback((event: WheelEvent) => {
     event.preventDefault()
@@ -310,17 +374,20 @@ function Scope({ driver, traces, pixels, onCursor, onCursorLeave, onViewChange, 
         canvas.width = width
         redraw()
       }
+      if (fillHeight) {
+        setFillPx(Math.max(1, Math.round(canvas.clientHeight)))
+        redraw()
+      }
     })
     observer.observe(canvas)
     return () => observer.disconnect()
-  }, [redraw])
+  }, [redraw, fillHeight])
 
   const firstLine = lineAt(driver, view.start).line
   const lastLine = lineAt(driver, view.end - 1e-9).line
 
   return <div className="scope-canvas-wrap">
-    <canvas ref={ref} width={980} height={280} aria-label={`${driver.name} frame oscilloscope`}
-      title="Wheel or pinch: zoom · drag: pan · double-click / double-tap: zoom to that line"
+    <canvas ref={ref} width={980} height={fillHeight && fillPx > 0 ? fillPx : readAudio && showVideo ? SCOPE_HEIGHT.both : SCOPE_HEIGHT.one} aria-label={`${driver.name} frame oscilloscope`}
       onPointerDown={(event) => {
         if (event.pointerType === 'mouse' && event.button !== 0) return
         const canvas = event.currentTarget
@@ -385,7 +452,7 @@ function Scope({ driver, traces, pixels, onCursor, onCursorLeave, onViewChange, 
 }
 
 /** Oscilloscope panel: full-frame traces of the source and of every TV screen of the loaded firmware. */
-export function ScopePanel({ driver, traces, pixels, onCursor, sectionProps, headerProps, onClose }: PanelChrome & {
+export function ScopePanel({ driver, traces, pixels, onCursor, readAudio = null, sectionProps, headerProps, onClose }: PanelChrome & {
   driver: VideoStandardDriver
   /** Every trace the scope can show (the source first); a TV screen trace is drawn while its program outputs valid video. */
   traces: readonly ScopeTrace[]
@@ -393,13 +460,26 @@ export function ScopePanel({ driver, traces, pixels, onCursor, sectionProps, hea
   pixels: Uint8ClampedArray | null
   /** Hovered frame point (for the cross on the original picture); null when the pointer leaves. */
   onCursor: (cursor: ScopeCursor | null) => void
+  /** Audio of the traces with `audio` (the lab's audio graph). */
+  readAudio?: ReadAudio | null
 }) {
   /** Traces switched off in the left menu. */
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
+  /** Left menu "Show": the video traces, and the audio band under the video. */
+  const [showVideo, setShowVideo] = useState(true)
+  const [showAudio, setShowAudio] = useState(false)
   const [cursor, setCursor] = useState<ScopeCursor>({ u: 0.5, line: 250 })
   const [frameView, setFrameView] = useState<FrameView>(FULL_FRAME)
   const [viewVersion, setViewVersion] = useState(0)
   const redraw = useCallback(() => setViewVersion((version) => version + 1), [])
+  /** The panel fills the browser window; Esc restores it. */
+  const [maximized, setMaximized] = useState(false)
+  useEffect(() => {
+    if (!maximized) return
+    const onKey = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') setMaximized(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [maximized])
 
   const shown = useMemo(() => traces.filter((trace) => trace.valid && !hidden.has(trace.id)), [traces, hidden])
   const toggle = (id: string, on: boolean) => setHidden((current) => {
@@ -407,20 +487,34 @@ export function ScopePanel({ driver, traces, pixels, onCursor, sectionProps, hea
     if (on) next.delete(id); else next.add(id)
     return next
   })
-  const cursorVoltage = shown
-    .map(({ label, chain }) => {
-      const signal = driver.signalAt(chain, cursor.line, cursor.u, pixels)
-      return `${label} ${signal.voltage.toFixed(2)} V${signal.levelName ? ` (${signal.levelName})` : ''}`
-    })
-    .join(' · ') || '— V'
+  const hasAudio = readAudio !== null && traces.some((trace) => trace.audio)
+  const audioReader = hasAudio && showAudio ? readAudio : null
+  const voltages = showVideo ? shown.map(({ id, label, color, chain }) => {
+    const signal = driver.signalAt(chain, cursor.line, cursor.u, pixels)
+    return { id, label, color, value: signal.voltage.toFixed(2), level: signal.levelName ?? '' }
+  }) : []
+  const frameFraction = (cursor.line - 1 + cursor.u) / driver.lines
+  const frameSeconds = (driver.lines * driver.lineDurationUs) / 1e6
+  /** Audio readout (trace id → volts): live while the mouse is over the scope (or after a touch, whose readout stays
+   *  where the finger lifted); after the mouse leaves it keeps the last values. */
+  const [cursorActive, setCursorActive] = useState(false)
+  const lastAudioRef = useRef<Record<string, string>>({})
+  const liveAudio = cursorActive && audioReader ? Object.fromEntries(shown.flatMap(({ id, audio: withAudio }) => {
+    const audio = withAudio ? audioReader(id) : null
+    return audio ? [[id, (clamp(audioAt(audio, frameSeconds, frameFraction), -1, 1) * AUDIO_HALF_SPAN_V).toFixed(2)]] : []
+  })) as Record<string, string> : null
+  useEffect(() => { if (liveAudio) lastAudioRef.current = liveAudio })
+  const audioReadout = liveAudio ?? lastAudioRef.current
+  const audioLevels = audioReader ? shown.filter((trace) => trace.audio).map(({ id, label, color }) => ({ id, label, color, value: audioReadout[id] ?? '—' })) : []
   // Line type (e.g. Visible Image, Field Vertical Synch pulses) and the line zone under the cursor.
   const lineZoneLabel = driver.lineZone(cursor.u).replaceAll('-', ' ')
   const lineTypeLabel = driver.lineZoneName(cursor.line, cursor.u)
   const frameZoneLabel = lineTypeLabel === lineZoneLabel ? lineZoneLabel : `${lineTypeLabel} · ${lineZoneLabel}`
 
-  return <section aria-label="Scope" {...sectionProps}>
+  return <section aria-label="Scope" {...sectionProps} className={`${sectionProps.className ?? ''}${maximized ? ' maximized' : ''}`}>
     <header {...headerProps}>
       <div><h2>Scope</h2><p>{`Full ${driver.name} frame — continuous trace · ${driver.lines} lines × ${driver.lineDurationUs} µs ≈ ${1000 / driver.frameRate} ms`}</p></div>
+      <button className="panel-maximize" aria-pressed={maximized} aria-label={maximized ? 'Restore scope' : 'Maximize scope'} title={maximized ? 'Restore (Esc)' : 'Maximize to the browser window'} onClick={() => setMaximized((on) => !on)}>{maximized ? '❐' : '▢'}</button>
       <button className="panel-close" aria-label="Close scope" title="Close (reopen from ☰)" onClick={onClose}>×</button>
     </header>
     <div className="panel-body">
@@ -432,12 +526,37 @@ export function ScopePanel({ driver, traces, pixels, onCursor, sectionProps, hea
             <i style={{ background: trace.color }} />{trace.label}
           </label>)}
         </div>
+        <div className="tab-group">
+          <span>Options</span>
+          <label className="check" title="Video of each trace">
+            <input type="checkbox" checked={showVideo} onChange={(event) => setShowVideo(event.target.checked)} />Show video
+          </label>
+          {hasAudio && <label className="check" title="Audio of each trace under the video (1 V peak to peak, -1.5 to -0.5 V on the scale)">
+            <input type="checkbox" checked={showAudio} onChange={(event) => setShowAudio(event.target.checked)} />Show audio
+          </label>}
+        </div>
       </nav>
       <div className="panel-content">
         <Scope driver={driver} traces={shown} pixels={pixels}
-          onCursor={(u, hoverLine) => { setCursor({ u, line: hoverLine }); onCursor({ u, line: hoverLine }) }}
-          onCursorLeave={() => onCursor(null)} onViewChange={setFrameView} redraw={redraw} viewVersion={viewVersion} />
-        <div className="scope-axis"><span>{pointLabel(driver, lineAt(driver, frameView.start))}</span><strong>{`${(((cursor.line - 1 + cursor.u) * driver.lineDurationUs) / 1000).toFixed(3)} ms · Line ${cursor.line} · ${(cursor.u * driver.lineDurationUs).toFixed(2)} µs · ${frameZoneLabel} · ${cursorVoltage}`}</strong><span>{pointLabel(driver, lineEndingAt(driver, frameView.end))}</span></div>
+          onCursor={(u, hoverLine) => { setCursor({ u, line: hoverLine }); setCursorActive(true); onCursor({ u, line: hoverLine }) }}
+          onCursorLeave={() => { setCursorActive(false); onCursor(null) }} onViewChange={setFrameView} redraw={redraw} viewVersion={viewVersion} readAudio={audioReader} showVideo={showVideo} fillHeight={maximized} />
+        <div className="scope-axis">
+          <span className="scope-axis-edge">{pointLabel(driver, lineAt(driver, frameView.start))}</span>
+          <div className="scope-axis-readout">
+            <span className="scope-cell scope-cell-time">{(frameFraction * frameSeconds * 1000).toFixed(3)} ms</span>
+            <span className="scope-cell scope-cell-line">Line {cursor.line}</span>
+            <span className="scope-cell scope-cell-position">{(cursor.u * driver.lineDurationUs).toFixed(2)} µs</span>
+            <span className="scope-cell scope-cell-zone" title={frameZoneLabel}>{frameZoneLabel}</span>
+            {voltages.length === 0 && showVideo && <span className="scope-cell">— V</span>}
+            {voltages.map((each) => <span className="scope-cell scope-cell-value" key={each.id}>
+              <i style={{ background: each.color }} />{each.label} <b>{each.value} V</b> <em>{each.level && `(${each.level})`}</em>
+            </span>)}
+            {audioLevels.map((each) => <span className="scope-cell scope-cell-value scope-cell-audio" key={`audio-${each.id}`}>
+              <i style={{ background: each.color }} />{each.label} audio <b>{each.value} V</b>
+            </span>)}
+          </div>
+          <span className="scope-axis-edge">{pointLabel(driver, lineEndingAt(driver, frameView.end))}</span>
+        </div>
       </div>
     </div>
   </section>

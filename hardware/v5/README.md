@@ -86,7 +86,10 @@ The X output goes through an RC low-pass (R39 3.3K, C23 5.6 nF, R37 / R3500 10K,
 This is the same method as the [CV11](../cv11/README.md) firmware: switching the audio between its normal and
 inverted copy every half line (32 µs) multiplies it by a ±1 square wave at the line rate, which mirrors the
 spectrum around 15.625 kHz (frequency inversion); the low-pass removes the products above the audio band, and
-the same switching restores the original. No V5 / V6 firmware is kept here; the V41 firmware holds PB5 low
+the same switching restores the original. With their Cabovisão firmware the V5 and V6 did handle the audio this
+way, like the CV11 (same operator); that firmware is not available, so it is not kept here or tested in the lab.
+The lab's `spectralInversion` audio driver already reads the V5 / V6 controls (`audioInvert` PB5, `audioDirect`
+PD0), so such a firmware would play through the same audio path. The V41 firmware holds PB5 low
 (normal audio, never inverted) and leaves PD0 an input, so R45 decides the output: direct audio on the V5,
 the filtered normal audio (SOM_OUT) on the V6.
 

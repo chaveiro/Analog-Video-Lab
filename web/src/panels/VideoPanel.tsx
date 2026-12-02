@@ -38,6 +38,15 @@ function PanelViewToggles({ title, view, driver, onChange }: { title: string; vi
   </div>
 }
 
+/** A panel's sound: heard or muted (shown only when the firmware handles audio on this panel's path). */
+export type PanelAudio = { on: boolean; onToggle: () => void }
+
+function AudioToggle({ title, audio }: { title: string; audio: PanelAudio }) {
+  return <div className="panel-view" role="group" aria-label={`${title} audio`}>
+    <button className={audio.on ? undefined : 'muted'} aria-pressed={audio.on} title={audio.on ? `${title} audio on — click to mute` : `${title} audio muted — click to hear it`} onClick={audio.onToggle}>{audio.on ? 'Audio' : 'Muted'}</button>
+  </div>
+}
+
 /** Without vertical lock, a TV shows NO SIGNAL after this long (a countdown runs until then). */
 const NO_SIGNAL_DELAY_MS = 10000
 
@@ -139,6 +148,7 @@ export function VideoPanel({
   pixels,
   view,
   onViewChange,
+  audio,
   expanded,
   onToggleExpanded,
   rasterCursor = null,
@@ -163,6 +173,8 @@ export function VideoPanel({
   /** TV screens only; the original panel shows the source as is. */
   view?: PanelView
   onViewChange?: (view: PanelView) => void
+  /** Audio button, when the firmware handles audio on this panel's path. */
+  audio?: PanelAudio
   expanded: boolean
   onToggleExpanded: () => void
   rasterCursor?: { x: number; y: number } | null
@@ -192,7 +204,7 @@ export function VideoPanel({
   }
 
   return <section className={`video-panel ${isOriginal ? 'original' : 'tv'}${expanded ? ' expanded' : ''}`}>
-    <header {...headerProps}><span>{title}</span><div className="panel-tools">{view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} />}<button className="panel-expand" aria-label={expanded ? `Restore ${title}` : `Expand ${title}`} title={expanded ? `Restore ${title}` : `Expand ${title}`} onClick={onToggleExpanded}>{expanded ? '↙' : '↗'}</button>{document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}</div></header>
+    <header {...headerProps}><span>{title}</span><div className="panel-tools">{view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} />}{audio && <AudioToggle title={title} audio={audio} />}<button className="panel-expand" aria-label={expanded ? `Restore ${title}` : `Expand ${title}`} title={expanded ? `Restore ${title}` : `Expand ${title}`} onClick={onToggleExpanded}>{expanded ? '↙' : '↗'}</button>{document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}</div></header>
     <div className="screen" ref={screenRef} onDoubleClick={isOriginal ? undefined : toggleFullscreen}>
       {isOriginal && stillUrl
         ? <div className="bitmap-source"><img src={stillUrl} alt={sourceLabel} onLoad={(event) => setMediaSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} /></div>

@@ -25,6 +25,8 @@ function createProcessor(sampleRate: number): AudioProcessor {
   const alpha = 1 - Math.exp((-2 * Math.PI * LOW_PASS_HZ) / sampleRate)
   let filtered = 0
   let held = 0
+  /** CV11: the board samples through SOMN / SOMI pulses; once one was seen, open switches hold the last sample. */
+  let sampleAndHold = false
   return {
     process(input, output, controls) {
       for (let index = 0; index < input.length; index++) {
@@ -37,11 +39,12 @@ function createProcessor(sampleRate: number): AudioProcessor {
         // CV11: a closed path samples the normal or inverted copy, the filter capacitor holds it in between.
         if (bits & AUDIO_NORMAL) held = sample
         else if (bits & AUDIO_INVERTED) held = -sample
-        else if (!(bits & (AUDIO_DIRECT | AUDIO_INVERT))) held = sample
+        else if (!sampleAndHold && !(bits & (AUDIO_DIRECT | AUDIO_INVERT))) held = sample
+        if (bits & (AUDIO_NORMAL | AUDIO_INVERTED)) sampleAndHold = true
         // V5 / V6: SOM_INV picks the copy, SOM_DIR the direct or the switched path.
-        const switched = bits & (AUDIO_NORMAL | AUDIO_INVERTED) ? held : bits & AUDIO_INVERT ? -sample : sample
+        const switched = sampleAndHold ? held : bits & AUDIO_INVERT ? -sample : sample
         filtered += alpha * (switched - filtered)
-        output[index] = bits & AUDIO_DIRECT || bits & (AUDIO_NORMAL | AUDIO_INVERTED) ? filtered : sample
+        output[index] = bits & AUDIO_DIRECT || sampleAndHold ? filtered : sample
       }
     },
   }

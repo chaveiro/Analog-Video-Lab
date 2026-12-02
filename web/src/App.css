@@ -352,6 +352,13 @@ main h3 {
     button:hover {
       border-color: var(--cyan);
     }
+    button.muted {
+      border-color: #8a3b3b;
+      color: #ff6b6b;
+    }
+    button.muted:hover {
+      border-color: #ff6b6b;
+    }
   }
 }
 
@@ -468,6 +475,11 @@ main h3 {
 
 .panel-content {
   min-width: 0;
+}
+
+/* A check without a colour dot (e.g. Show video / Show audio): the text takes the dot's column too. */
+.panel-menu .check:not(:has(> i)) {
+  grid-template-columns: 14px 1fr;
 }
 
 .panel-menu {
@@ -1551,7 +1563,7 @@ main h3 {
   }
 }
 
-/* Page panels (firmware emulator, scope): rounded card with a header and a body. */
+/* Page panels (MCU emulator, scope): rounded card with a header and a body. */
 .page-panel {
   margin: 0 28px 16px;
   border: 1px solid var(--line);
@@ -1615,13 +1627,73 @@ main h3 {
   margin-left: auto;
 }
 
-.page-panel > header .panel-close {
+.page-panel > header .panel-close,
+.page-panel > header .panel-maximize {
   width: 30px;
   height: 30px;
   border: 1px solid var(--line);
   border-radius: 5px;
   background: #151d24;
   color: #b7c5c5;
+}
+
+/* Maximize sits just left of the close button. */
+.page-panel > header .panel-maximize {
+  margin-left: auto;
+  margin-right: -4px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.page-panel > header .panel-maximize[aria-pressed='true'] {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
+/* Maximized scope: fills the browser window, the trace takes the free height. */
+.scope-panel.maximized {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  margin: 0;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+
+  > header {
+    cursor: default;
+  }
+  .panel-body {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .panel-menu {
+    overflow: auto;
+  }
+  .panel-content {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .scope-canvas-wrap {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  canvas {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+  }
+}
+
+@media (max-width: 700px) {
+  .scope-panel.maximized .panel-body {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
 }
 
 /* Inside the menu content the metrics need no outer separator. */
@@ -1812,25 +1884,69 @@ main h3 {
 }
 
 .scope-axis {
-  height: 30px;
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: 10px;
+  min-height: 30px;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  padding: 0 10px;
+  justify-content: space-between;
+  gap: 4px 10px;
+  padding: 4px 10px;
   border-top: 1px solid var(--line);
   color: #7f9297;
   font: 9px 'IBM Plex Mono', monospace;
-  text-align: center;
   white-space: nowrap;
 }
 
-.scope-axis strong {
+/* Readout cells at fixed widths: a value changing length does not move the others; cells wrap on narrow screens. */
+.scope-axis-readout {
+  flex: 1 1 360px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 14px;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   color: #b1bfbd;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.scope-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+
+  i {
+    width: 7px;
+    height: 7px;
+    border-radius: 2px;
+    flex: none;
+  }
+
+  b {
+    display: inline-block;
+    min-width: 7ch;
+    font-weight: 500;
+    text-align: right;
+  }
+
+  em {
+    display: inline-block;
+    min-width: 13ch;
+    font-style: normal;
+    color: #7f9297;
+  }
+}
+
+.scope-cell-time { min-width: 10ch; justify-content: flex-end; }
+.scope-cell-line { min-width: 9ch; }
+.scope-cell-position { min-width: 9ch; justify-content: flex-end; }
+
+.scope-cell-zone {
+  display: inline-block;
+  width: 34ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
 }
 
 .scope-canvas-wrap {

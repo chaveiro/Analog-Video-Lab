@@ -98,7 +98,7 @@ export function RuntimeMetrics({ programs, snapshot, uiFps, onUiFpsChange, dropp
     </label>
     <div><span>Dropped UI frames</span><strong>{droppedFrames}</strong></div>
     <div><span>Dropped CPU cycles</span><strong>{snapshot?.droppedCycles ?? 0}</strong></div>
-    <div title="Mux switches in the latest frame, per program"><span>Mux switches / frame ({programs.map((program) => program.name).join(' / ')})</span>
+    <div title="Mux switches in the latest frame, per program"><span>Mux switches / Frame<br />({programs.map((program) => program.name).join(' / ')})</span>
       <strong>{programs.map((program) => snapshot?.boards[program.id]?.timeline.codes.length ?? 0).join(' / ')}</strong></div>
   </div>
 }

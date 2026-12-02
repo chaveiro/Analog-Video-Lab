@@ -65,7 +65,7 @@ const CREDITS: readonly (readonly ['h' | 'p' | 'a' | 's', string])[] = [
   ['p', 'V41: author is Luis, known as "Gremlins" in the forums (2002–2006), preserved with his original Portuguese comments. CV11: kept as its flash image, with a commented source reconstructed from it that assembles to the same bytes. V6: author was Casainho.'],
   ['s', ''],
   ['h', 'THIS PROJECT'],
-  ['p', 'New compatible encoders for the V41 and the CV11, an optional shared-key mode for paired V41 boards, a text overlay, the schematics and board definitions, protocol notes, a Python emulator and tests. The lab: PAL signal model, 4051 mux routing, up to five firmware emulators per signal chain, frame scope, TV receiver model and CPU state.'],
+  ['p', 'New compatible encoders for the V41 and the CV11, an optional shared-key mode for paired V41 boards, a text overlay, the schematics and board definitions, protocol notes, a Python emulator and tests. The lab: PAL signal model, 4051 mux routing, up to five firmware emulators per signal chain, frame scope, TV receiver model, CPU state, and the audio through each board\'s audio driver.'],
   ['a', 'github.com/chaveiro/Analog-Video-Lab'],
   ['s', ''],
   ['h', 'BUILT WITH'],

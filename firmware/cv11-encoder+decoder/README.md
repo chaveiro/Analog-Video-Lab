@@ -136,8 +136,8 @@ The audio is sampled at 31.25 kHz with its sign flipped on every sample: that mu
 rate, which mirrors its spectrum around the line frequency, 15.625 kHz (frequency inversion: a tone at *f*
 comes out at about 15.625 kHz − *f*). The LM358 on the board filters the result. The same switching scrambles
 and descrambles, since inverting twice restores the original. The V5 and V6 boards have the same normal /
-inverted audio switch on a 4053 ([V5 audio path](../../hardware/v5/README.md#audio-path)), so a V5 / V6 firmware
-that toggles SOM_INV (PB5) every half line would use the same method.
+inverted audio switch on a 4053 ([V5 audio path](../../hardware/v5/README.md#audio-path)); with their Cabovisão
+firmware (not available) they handled the audio the same way, toggling SOM_INV (PB5) every half line.
 
 ## Encoder
 
@@ -195,7 +195,15 @@ grey-ramp source), from several power-up phases:
 
 Fed a plain PAL signal, the decoder stays in uncoded mode and passes it through.
 
+Audio, headless through the lab's audio path (`audio-driver/audioWorklet.ts` with the controls both boards
+recorded): a 1 kHz tone (0.5) leaves the encoder only as its mirror image at 14.6 kHz (0.19; the 1 kHz tone is
+gone) and the decoder as 1 kHz again (0.12, about −13 dB; the mirror image 17 dB below it). The level loss comes
+from the model's 12 kHz output filter and sample-and-hold, not from the firmware.
+
 In the browser lab: load *CV11 Encoder + Decoder* in the Firmware panel and start the emulators. The *Encoded*
 screen shows the inverted picture and rolls (no equalizing pulses); *Decoded* shows the source. On the scope, zoom
 to lines 1–15 (or 309–320) to see the equalizing pulses on the Original trace missing from the Encoded one, and
-the white, sync-free lines from line 14. After rebuilding the HEX, rebuild the lab and reload the page.
+the white, sync-free lines from line 14. With a video source, the **Audio / Muted** button of each panel switches
+its sound (one panel at a time: unmuting one mutes the others): *Encoded* plays the scrambled audio (spectrum
+inverted), *Decoded* the restored audio. After rebuilding
+the HEX, rebuild the lab and reload the page.

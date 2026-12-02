@@ -38,15 +38,15 @@ export function FirmwareEmulatorPanel({
   const mcus = [...new Set(programs.map((program) => program.manifest.mcu))].join(', ') || 'AVR'
   const audio = [...new Set(programs.map((program) => program.manifest.audioDriver))].join(', ') || 'none'
 
-  return <section aria-label="Firmware emulator" {...sectionProps}>
+  return <section aria-label="MCU emulator" {...sectionProps}>
     <header {...headerProps}>
-      <div><h2>Firmware Emulator</h2><p>{lab ? `${lab.entry.manifest.name} · ${programs.length} × ${mcus} emulator${programs.length > 1 ? 's' : ''} · ${driver.name} video driver · audio driver ${audio}` : 'No firmware loaded'}</p></div>
+      <div><h2>MCU Emulator</h2><p>{lab ? `${lab.entry.manifest.name} · ${programs.length} × ${mcus} emulator${programs.length > 1 ? 's' : ''} · ${driver.name} video driver · audio driver ${audio}` : 'No firmware loaded'}</p></div>
       <RunControls programs={programs} running={running} onToggle={onToggle} onReset={onReset} />
       <button className="details-toggle" aria-expanded={configOpen} aria-controls="firmware-emulator-body" aria-label={configOpen ? 'Hide status' : 'Show status'} title={configOpen ? 'Hide status' : 'Show status'} onClick={() => setConfigOpen((open) => !open)}>{configOpen ? '▲' : '▼'}</button>
-      <button className="panel-close" aria-label="Close firmware emulator" title="Close (reopen from ☰)" onClick={onClose}>×</button>
+      <button className="panel-close" aria-label="Close MCU emulator" title="Close (reopen from ☰)" onClick={onClose}>×</button>
     </header>
     {configOpen && <div className="panel-body" id="firmware-emulator-body">
-      <nav className="panel-menu" aria-label="Firmware emulator sections" aria-orientation="vertical">
+      <nav className="panel-menu" aria-label="MCU emulator sections" aria-orientation="vertical">
         <div className="tab-group">
           <span>Running status</span>
           {TABS.map(({ id, label }) => <button key={id} className={tab === id ? 'active' : ''} aria-current={tab === id} onClick={() => setTab(id)}>{label}</button>)}

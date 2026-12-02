@@ -56,6 +56,15 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   standard, e.g. the encoded signal), the picture rolls under a 10 s countdown and then a semi-transparent NO SIGNAL
   covers it (the picture keeps rendering underneath); **Ignore, show anyway** hides it until the lock returns and is
   lost again. It disappears as soon as the lock returns.
+- **Audio / Muted** (next to **Color / B&W**): when the loaded firmware has an audio driver (CV11), the Original
+  and every TV screen whose signal path has one get their own sound button. The source's audio follows the video
+  path: a TV screen plays it through the audio driver of every board on its path (scrambled on *Encoded*,
+  descrambled on *Decoded*). One panel is heard at a time: the Original at first, and unmuting another panel mutes
+  the rest, so the sound is never doubled. The choice is remembered in this browser (local storage
+  `analog-video-lab:audible`), so after a reload with **Auto-start emulators** the same panel (e.g. *Decoded*) is
+  heard again (browsers keep audio paused until the first click on the page). ☰ **Sound** stays the master switch (switching a panel's audio on
+  turns it on). Firmware without audio (V41,
+  overlay) shows no button.
 - Per panel: **TV / Raw** (visible picture, or all 625 lines including sync, burst and VBI, interlaced) and
   **Color / B&W**; **↗** expands a panel to the full row (4:3, fitted to the window); **⛶** (or a
   double-click on an output screen) shows it full screen, Esc leaves.
@@ -108,6 +117,8 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 
 ### Scope panel
 
+- **▢ Maximize** (left of × in the header) fills the browser window with the scope; the trace takes the free
+  height (its canvas resolution follows). **❐ Restore** or **Esc** brings it back.
 - One continuous trace of the whole frame (625 lines × 64 µs ≈ 40 ms) for **Original** and **every TV screen**
   (one checkbox each in the left menu, labelled with the screen title; a screen's trace is drawn while its program
   outputs valid video), with line zones shaded (front porch, sync tip, breezeway, burst,
@@ -119,16 +130,27 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   finger and stays where it lifts), **double-tap** to zoom to a line; the range bar has bigger knobs on touch screens.
 - Axis: start and end of the view (`Line 250 · 0.00 µs` … `Line 250 · 64.00 µs`); the centre readout gives frame
   time (ms), line, position in the line (µs), line type (e.g. *Visible Image*, *Field Vertical Synch pulses*), line
-  zone and the voltage of each trace with its level name (sync, blanking, black, peak white).
+  zone and the voltage of each trace with its level name (sync, blanking, black, peak white). Each item has its own
+  fixed-width cell (a value changing length does not move the others); the cells wrap onto more lines when the
+  panel is narrow.
+- **Show** group (left menu): **Show video** (on by default) draws the video traces and their voltages; **Show
+  audio** (only when the firmware handles audio and the source is a video): the
+  last 40 ms of each trace's audio, drawn under the video on the same time axis, in the trace's colour (1 px).
+  With video too, the volt scale runs from −1.5 V to peak white: full-scale audio spans −1.5 to −0.5 V (centre −1 V, a
+  faint zero line); with only video or only audio shown, the scale is 0..1 V and that one fills the height. The
+  readout gives each trace's audio as 1 V peak to peak (±0.5 V). The audio comes from
+  an analyser on each panel's audio before its mute, so muted panels show too (silence while the audio context
+  is suspended, before the first click on the page).
 
 ### Layout
 
 - ☰ menu: show / hide the Firmware panel, the Firmware Emulator, the Scope, the **Documentation** and **About**;
   **Sound** turns the source's sound on or off. The player's own mute button changes it too, and this
   browser remembers it across reloads (local storage `analog-video-lab:sound`, on by default).
-  **Auto-load source** shows the first preset link when the page opens, and **Auto-start emulators** starts
+  **Auto-load source** shows the link loaded last in this browser (a preset or a typed link; local files are not
+  kept), else the first preset, when the page opens, and **Auto-start emulators** starts
   the loaded firmware's emulators when the page opens. Both are on by default and remembered the same way
-  (`analog-video-lab:auto-load`, `analog-video-lab:auto-start`).
+  (`analog-video-lab:auto-load`, `analog-video-lab:auto-start`; the last link: `analog-video-lab:source`).
 - **Documentation** is a full-height panel over the page that shows the boards and the firmware: every
   Markdown file in a `hardware/<board>/` or `firmware/<firmware>/` folder (README first, then e.g.
   [PROTOCOL.md](../firmware/v41-encoder+decoder/PROTOCOL.md)), found at build time, so a new board or firmware
@@ -366,15 +388,28 @@ The default firmware is [firmware/v41-encoder+decoder](../firmware/v41-encoder+d
 decoder); the last one loaded is remembered. See the [firmware index](../firmware/README.md) and the
 [hardware index](../hardware/README.md).
 
-### Audio drivers (plug-in point)
+### Audio drivers
 
 `src/audio-driver/audioDriver.ts` defines `AudioDriver`: the board signals it reads (`controls`), the signals it
 handles (validation) and `createProcessor(sampleRate)` → `process(input, output, controls)`, one control word per
 audio sample. `audioDrivers.ts` registers drivers by the firmware.json `audioDriver` name (`none` = no audio).
 `spectralInversion.ts` is the CV11 / V5 / V6 scheme: the audio switched between its normal and inverted copy every
-half line, then low-pass filtered. Each board snapshot already carries its audio driver's controls over the frame
-(`BoardSnapshot.audio`, one bit per control on the source time axis); feeding the source audio through a processor
-(e.g. an AudioWorklet) is the next phase.
+half line, then low-pass filtered (on the CV11 the switch pulses sample the audio and the filter capacitor holds it
+between them). Each board snapshot carries its audio driver's controls over the frame (`BoardSnapshot.audio`, one
+bit per control on the source time axis).
+
+Playback (`lab/useLabAudio.ts`): once the loaded firmware has an audio driver, the Original panel's `<video>` is
+routed into a Web Audio graph (`createMediaElementSource`, once per player). The Original gets a gain on the
+player; every TV screen gets one AudioWorklet node (`audio-driver/audioWorklet.ts`, loaded with `?worker&url`)
+that runs the source audio through each program on the screen's path, then a gain. Each snapshot sends every
+stage its board's controls (`off` while the board does not run: silence; `through` for a board without audio
+controls). The worklet lays the last frame's controls on the audio clock frame by frame, as the TV screens repeat
+the last mux timeline: context sample *n* is source cycle *n* · `cyclesPerSecond` / `sampleRate` (mod one
+frame) in every stage, so an encoder's ±1 switching meets the decoder's at the same line phase. The whole chain
+runs at 4× the context rate (192 kHz at 48 kHz: 6 samples per half line, the switch pulses resolved) with no
+resampling between stages, then a box average back to the context rate. Checked headless with the CV11 pair: a
+1 kHz tone comes out of the encoder at 14.6 kHz only (the 1 kHz tone is gone) and out of the decoder at 1 kHz
+(about −13 dB, the mirror image 17 dB below it).
 
 ## Signal model (PAL driver)
 
@@ -437,7 +472,7 @@ Served from `public/`, so it can be edited (or mounted in Docker) without a rebu
 
 - `sources`: videos, HLS streams or still images; urls are absolute or relative to the site. They appear under
   **Sources** in the dropdown. **The first entry is the default picture**, loaded as if picked in the dropdown
-  (unless ☰ **Auto-load source** is off).
+  (unless ☰ **Auto-load source** is off, or another link was loaded last in this browser: that one opens).
 - `playlists`: M3U / M3U8 channel lists, fetched as they are; each `#EXTINF` becomes an entry under its
   `group-title`. Duplicate urls are kept once (config entries win). A missing file or playlist gives no entries.
 
@@ -482,16 +517,19 @@ web/
    │  ├─ labConfig.ts        firmware + board choices → programs, chains, wiring, checks (pins, signals)
    │  ├─ wiring.ts           board.json → board wiring (port bits ↔ signals, mux channels, DAC, VCXO, audio)
    │  ├─ signals.ts          signal roles; the signals the emulator handles itself
-   │  └─ useLabRuntime.ts    hook: load firmware, drive the firmware worker, snapshots
+   │  ├─ useLabRuntime.ts    hook: load firmware, drive the firmware worker, snapshots
+   │  └─ useLabAudio.ts      hook: source audio through the audio drivers per TV screen (Web Audio graph)
    ├─ video-driver/
    │  ├─ videoDriver.ts      driver interface + standard-independent helpers (mux signals and chain, timelines)
    │  ├─ pal.ts              PAL driver (signal model, board inputs, sync check, frame renderer)
    │  ├─ videoStandard.ts    drivers by firmware.json name
    │  └─ renderWorker.ts     OffscreenCanvas renderer for one TV screen
    ├─ audio-driver/
-   │  ├─ audioDriver.ts      audio driver interface (plug-in point)
+   │  ├─ audioDriver.ts      audio driver interface
    │  ├─ spectralInversion.ts  CV11 / V5 / V6 audio spectral inversion
-   │  └─ audioDrivers.ts     drivers by firmware.json name
+   │  ├─ audioDrivers.ts     drivers by firmware.json name
+   │  ├─ audioStage.ts       messages / options shared by the worklet and the UI
+   │  └─ audioWorklet.ts     AudioWorklet: a TV screen's audio through its path's drivers
    ├─ avr-emulator/
    │  ├─ mcu.ts              MCU profiles (AT90S1200: sizes, I/O map, ports, timing)
    │  ├─ avrBoard.ts         one board: AVR core + wiring + driver inputs, mux history, snapshots

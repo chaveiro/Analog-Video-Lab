@@ -1,13 +1,13 @@
 import type { SignalSupport } from '../lab/signals'
 
 /**
- * Audio driver contract (plug-in point; the lab does not play processed audio yet).
+ * Audio driver contract.
  *
  * A board switches its audio path with MCU outputs (board.json pin signals such as `audioInvert`). The firmware
  * names its driver in firmware.json (`audioDriver`). The board runtime records the driver's `controls` over time
  * on the shared source time axis (`AudioControlTimeline` in each board snapshot, one bit per control, in
- * `controls` order). An audio path (e.g. an AudioWorklet fed by the source player) resamples that timeline to
- * one control word per audio sample and runs the source audio through a `processor`.
+ * `controls` order). The lab's audio path (audioWorklet.ts, fed by the source player) lays that timeline on the
+ * audio clock, one control word per audio sample, and runs the source audio through a `processor` per board.
  */
 export interface AudioDriver {
   readonly name: string
