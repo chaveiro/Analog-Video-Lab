@@ -129,7 +129,7 @@ function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displ
   return <>
     <div ref={hostRef} className="firmware-output-host" />
     {remaining !== null && (remaining > 0
-      ? <div className="vsync-countdown" role="status">Lost Vertical Sync {Math.ceil(remaining / 1000)} s</div>
+      ? <div className="vsync-countdown" role="status">Lost Sync {Math.ceil(remaining / 1000)} s</div>
       : <div className="no-signal screen-overlay"><b>NO SIGNAL</b><span>TV cannot lock to this signal</span>
         <button className="show-anyway" onClick={() => setIgnoredLoss(lostSince)} title="Show anyway until lock returns and is lost again">Ignore</button></div>)}
   </>
@@ -216,7 +216,7 @@ export function VideoPanel({
             ? <FirmwareOutputCanvas screen={screen} title={title} driver={driver} driverName={driverName} pixels={pixels} displayMode={view.displayMode} colorMode={view.colorMode} onConnect={onConnectRenderer} />
             : <div className="no-signal"><b>NO SIGNAL</b><span>{idleHint}</span></div>}
 
-      {isOriginal && rasterCursor && <RasterCursor point={rasterCursor} width={mediaSize.width} height={mediaSize.height} />}
+      {(isOriginal || valid) && rasterCursor && <RasterCursor point={rasterCursor} width={mediaSize.width} height={mediaSize.height} />}
     </div>
 
     <div className="format-overlay">

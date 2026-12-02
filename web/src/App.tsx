@@ -94,7 +94,7 @@ function App() {
   const [menuOpen, setMenuOpen] = useState(false)
   /** The link box is shown only after "Load Url" is clicked. */
   const [linkOpen, setLinkOpen] = useState(false)
-  const [scopeOpen, setScopeOpen] = useState(true)
+  const [scopeOpen, setScopeOpen] = useStoredFlag('analog-video-lab:scope')
   /** Full-height panel over the page, opened from the ☰ menu (one at a time). */
   const [overlay, setOverlay] = useState<'about' | 'documentation' | null>(null)
   const [sectionOrder, setSectionOrder] = useState<SectionId[]>(['videos', 'firmware', 'emulator', 'scope'])
@@ -455,7 +455,8 @@ function App() {
           sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels}
           view={panelViews[program.id] ?? DEFAULT_VIEW} onViewChange={(view) => setPanelViews((views) => ({ ...views, [program.id]: view }))}
           audio={sourceVideo ? panelAudio(program.id) : undefined}
-          onConnectRenderer={connectRenderer} expanded={expandedPanel === program.id} onToggleExpanded={toggleExpanded(program.id)} headerProps={dragHandle('videos')} />
+          onConnectRenderer={connectRenderer} expanded={expandedPanel === program.id} onToggleExpanded={toggleExpanded(program.id)}
+          rasterCursor={scopeOpen && scopeCursor ? driver.screenPosition(scopeCursor.line, scopeCursor.u, (panelViews[program.id] ?? DEFAULT_VIEW).displayMode) : null} headerProps={dragHandle('videos')} />
       })}
     </section>,
 

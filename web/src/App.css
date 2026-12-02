@@ -901,10 +901,12 @@ main h3 {
   height: 100%;
   z-index: 2;
   pointer-events: none;
+  /* White lines in difference mode: each pixel shows the inverse of the picture under it. */
+  mix-blend-mode: difference;
 }
 
 .raster-cursor line {
-  stroke: rgba(255, 255, 255, 0.55);
+  stroke: #fff;
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
 }

@@ -274,6 +274,9 @@ export interface VideoStandardDriver {
   // Source raster
   /** Normalized (0..1) source-raster point shown at (line, u), or null outside the picture. */
   rasterPosition(line: number, u: number): { x: number; y: number } | null
+  /** Normalized (0..1) point of (line, u) on a TV screen in `displayMode` (raw: every line, the whole line;
+   *  tv: picture lines, active video; without roll or line shifts), or null when that view does not show it. */
+  screenPosition(line: number, u: number, displayMode: DisplayMode): { x: number; y: number } | null
 
   /**
    * Composite voltage at a board's video input (e.g. X1 pin 20: pin 20 of the input SCART connector X1) at a

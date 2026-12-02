@@ -422,6 +422,19 @@ const TV_ROWS = RAW_ROWS.reduce<number[]>((rows, line) => {
 }, [])
 /** Raw-row index of each TV row: a rolling picture moves through all 625 rows (VBI as the black bar). */
 const TV_RAW_INDEX = TV_ROWS.map((line) => RAW_ROWS.indexOf(line))
+/** Screen row of each line in raw / TV view (-1: not shown). */
+const RAW_ROW_OF_LINE = Int16Array.from({ length: LINES + 1 }, (_, line) => RAW_ROWS.indexOf(line))
+const TV_ROW_OF_LINE = Int16Array.from({ length: LINES + 1 }, (_, line) => TV_ROWS.indexOf(line))
+
+/** Point of (line, u) on a screen canvas, as `drawFrame` lays the view out (rows evenly over the height). */
+function screenPosition(line: number, u: number, displayMode: DisplayMode): { x: number; y: number } | null {
+  const tv = displayMode === 'tv'
+  const row = (tv ? TV_ROW_OF_LINE : RAW_ROW_OF_LINE)[line] ?? -1
+  if (row < 0) return null
+  const x = tv ? (u - ACTIVE.start) / (ACTIVE.end - ACTIVE.start) : u
+  if (x < 0 || x > 1) return null
+  return { x, y: (row + 0.5) / (tv ? TV_ROWS : RAW_ROWS).length }
+}
 
 // ---------------------------------------------------------------------------
 // TV view sync check: H and V sync must follow PAL, otherwise the picture drifts
@@ -852,6 +865,7 @@ export const palDriver: VideoStandardDriver = {
   lineZoneName,
   signalAt,
   rasterPosition,
+  screenPosition,
   inputVoltageAtCycle,
   comparator,
   digitalInput,

@@ -94,8 +94,8 @@ Never bypass this chain by hard-coding an encoded or decoded image.
   local storage `analog-video-lab:source`, saved by `setSourceLink`) opens instead. There is no
   built-in test card in the driver; with no source the Original panel shows NO SOURCE.
 - ☰ **Auto-start emulators** (`autoStart`) starts the loaded firmware's programs once per page load, when the
-  firmware (the one remembered in `analog-video-lab:firmware`, else `v41-encoder+decoder`) has loaded. Sound, Auto-load and Auto-start are `useStoredFlag` settings: local storage
-  `analog-video-lab:{sound,auto-load,auto-start}`, on unless stored as `off`.
+  firmware (the one remembered in `analog-video-lab:firmware`, else `v41-encoder+decoder`) has loaded. Sound, Auto-load, Auto-start and the Scope panel's open state are `useStoredFlag` settings: local storage
+  `analog-video-lab:{sound,auto-load,auto-start,scope}`, on unless stored as `off`.
 - Still images (`.png`, `.jpg`, ...) are sampled once into the raster and repeated every frame.
 - A link or file is played once, by the Original panel's `<video>`; that element is also sampled for the firmware.
 - The Original panel's `<video>` follows the ☰ **Sound** setting (`soundOn`, local storage `analog-video-lab:sound`, on by default; the player's mute button updates it through `volumechange`). With Sound on, when autoplay with sound is blocked it plays muted until the first click / key press on the page (`autoMutedRef`, ignored by the `volumechange` sync), and every new source tries with sound again.
@@ -256,7 +256,7 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
 
 ## Display responsibilities
 
-- Original panel: source raster, static image or converted video frame, with a cross at the scope cursor point.
+- Original panel: source raster, static image or converted video frame, with a cross at the scope cursor point (`.raster-cursor`: white lines, `mix-blend-mode: difference` = inverse of the picture). TV screens with a running program show it too, at `driver.screenPosition(line, u, displayMode)` (raw: all lines / whole line; tv: picture lines / active video; nominal position, no roll or H drift).
 - One TV screen per program (tv1..tv5 order, title from `outputName`, e.g. Encoded / Decoded), the mux output of its chain; never derived from the source raster directly. The video row has min(3, 1 + screens) columns.
 - Output panels: TV (visible picture) / Raw (all 625 lines incl. sync, burst, VBI, interlaced) and Color / B&W toggles; ↗ expands a panel to the row (4:3, fitted to the window); ⛶ (or double-click on an output screen) puts the panel's `.screen` in browser full screen (`requestFullscreen`, button hidden without `document.fullscreenEnabled`).
 - NO SIGNAL means the program did not select a connected mux input; NO SOURCE means no source is loaded.

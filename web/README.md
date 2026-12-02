@@ -48,7 +48,7 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 
 ### Video panels
 
-- **Original:** the source as loaded (still image or `<video>`), with a cross showing the point under the scope cursor.
+- **Original:** the source as loaded (still image or `<video>`), with a cross showing the point under the scope cursor (drawn inverted from the picture under it, so it shows on any background). The TV screens show the same cross: in TV view on the picture, in raw view on the full line and every line.
 - **One TV screen per firmware program** (`tv1`..`tv5`, in screen order), titled from the program's `outputName`
   (e.g. *Encoded* / *Decoded* for the V41 or CV11 encoder + decoder, *Overlay*). Each picture is rebuilt only from
   the mux switching of the boards on its signal path (from the source to that program). It shows NO SIGNAL
@@ -149,7 +149,8 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 
 ### Layout
 
-- ☰ menu: show / hide the Firmware panel, the Firmware Emulator, the Scope, the **Documentation** and **About**;
+- ☰ menu: show / hide the Firmware panel, the Firmware Emulator, the Scope, the **Documentation** and **About**
+  (the Scope's open / closed state is remembered across reloads, local storage `analog-video-lab:scope`, open by default);
   **Sound** turns the source's sound on or off. The player's own mute button changes it too, and this
   browser remembers it across reloads (local storage `analog-video-lab:sound`, on by default).
   **Auto-load source** shows the link loaded last in this browser (a preset or a typed link; local files are not
