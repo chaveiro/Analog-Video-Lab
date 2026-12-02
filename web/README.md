@@ -109,8 +109,10 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   over the whole frame), **↺ Reset** (drop every board), **▼ / ▲** (show / hide the status area, hidden by default),
   **×** (close; reopen from ☰).
 - **Running status → Runtime:** firmware frame rate, **UI refresh rate** selector (50, 25, 15, 10, 5, 1 fps),
-  dropped UI frames, dropped CPU cycles, mux switches per frame of each program.
-- **Running status → CPU stats** (one column per program, two per row): VALID / NO VALID VIDEO, port writes, MCU,
+  dropped UI frames, dropped CPU cycles, mux switches per frame of each program. Rendered only while shown (the
+  status area open on this item, the panel not closed).
+- **Running status → CPU stats** (only while shown: otherwise the boards do not take their CPU state at all; the
+  UI sends `details` to the firmware worker) (one column per program, two per row): VALID / NO VALID VIDEO, port writes, MCU,
   clock, board and screen, PC, opcode, cycles, hardware stack depth / deepest / overflows, clock error (ppm),
   watchdog resets, TIMER0, TIFR / TIMSK, EEAR / EEDR, SREG flags, the mux input the select lines pick (channel and
   board signal), every MCU port (from the MCU profile) with DDR and its bits named by the board (`board.json` signal;
@@ -120,6 +122,8 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 
 - **▢ Maximize** (left of × in the header) fills the browser window with the scope; the trace takes the free
   height (its canvas resolution follows). **❐ Restore** or **Esc** brings it back.
+- CPU: the scope draws only while its trace is on screen (scrolled out of view it stops, an IntersectionObserver
+  resumes it); closed (×), it computes no traces at all.
 - One continuous trace of the whole frame (625 lines × 64 µs ≈ 40 ms) for **Original** and **every TV screen**
   (one checkbox each in the left menu, labelled with the screen title; a screen's trace is drawn while its program
   outputs valid video), with line zones shaded (front porch, sync tip, breezeway, burst,
@@ -305,6 +309,7 @@ sequenceDiagram
 | `reset` | – | Drop every board, counters and the loop. |
 | `source` | RGBA `ArrayBuffer` (transferred) | New source raster (a copy goes to every board). |
 | `fps` | UI refresh rate | Snapshot rate. |
+| `details` | `status` | Whether snapshots carry each board's CPU state (on only while CPU stats are shown). |
 | `ack` | – | The last snapshot has been drawn; another may be sent. |
 | `renderer` | screen (program id), `MessagePort` | Connect a render worker; a snapshot is forced so it draws at once. |
 | `eeprom` | program id, bytes | Write into the running board's EEPROM (seen on its next EEPROM read). |
@@ -325,7 +330,7 @@ timeline, CPU status, port write count, valid-video flag, audio controls – plu
 |---|---|---|
 | `start` | `BoardConfig`, video driver name, source pixels | Create the board. |
 | `step` | step number, `until`, `length`, `run`, one `MuxWrites` per upstream board (typed arrays, transferred) | Feed the inputs, run to `until` if `run`; answers `stepped` with its own mux switches. |
-| `snapshot` | `until`, `frozen` (paused) | Answers with the board's state at the end of the step that reached `until` (when frozen, its latched mux input over the whole frame). |
+| `snapshot` | `until`, `frozen` (paused), `status` (take the CPU state) | Answers with the board's state at the end of the step that reached `until` (when frozen, its latched mux input over the whole frame). |
 | `source` / `eeprom` / `firmware` | as from the UI | For that board. |
 
 ### Real-time loop and back-pressure
@@ -419,7 +424,8 @@ routed into a Web Audio graph (`createMediaElementSource`, once per player). The
 player; every TV screen gets one AudioWorklet node (`audio-driver/audioWorklet.ts`, loaded with `?worker&url`)
 that runs the source audio through each program on the screen's path, then a gain. Each snapshot sends every
 stage its board's controls (`off` while the board does not run: silence; `through` for a board without audio
-controls). The worklet lays the last frame's controls on the audio clock frame by frame, as the TV screens repeat
+controls). A chain runs only while its screen is heard (with ☰ Sound on) or the scope shows audio; otherwise it
+is told `active: false` (silence, no processing, no controls posted), so muted screens cost no CPU. The worklet lays the last frame's controls on the audio clock frame by frame, as the TV screens repeat
 the last mux timeline: context sample *n* is source cycle *n* · `cyclesPerSecond` / `sampleRate` (mod one
 frame) in every stage, so an encoder's ±1 switching meets the decoder's at the same line phase. The processed
 path takes the left channel (V5 / V6: SOM_CODIF = AIL+MONO; the CV11 has one audio input) and sends it to both
@@ -589,6 +595,9 @@ web/
   - keep the CPU cores and per-pixel work out of the main thread;
   - pass typed arrays, transfer buffers where possible;
   - avoid per-pixel allocations in `drawFrame` and the scope (scratch samples, timelines resolved once per frame);
+  - in TV view a line with a lost H sync is shifted and recomputes its column tables (`fillColumns`: two `sin` per
+    column); the flywheel recapture snaps the offset to 0 below 0.005 µs, otherwise every line after one bad line
+    kept recomputing them (the CV11 decoded screen drew a frame in ~60 ms instead of ~40 ms);
   - memoize large lists, such as the ~1000-entry preset dropdown.
 - **Firmware tests** are with the firmware (`python3 firmware/v41-encoder+decoder/tests/run_tests.py quick`, Python emulator in
   `firmware/v41-encoder+decoder/sim/`); the lab follows the same timing assumptions (`sim/harness.py` there).

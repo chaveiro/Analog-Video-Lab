@@ -46,9 +46,11 @@ export function eepromFromHex(text: string, size: number): Uint8Array<ArrayBuffe
   return bytes
 }
 
-export function useLabRuntime({ setStatus, uiFps, sourcePixelsRef }: {
+export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
   setStatus: (message: string) => void
   uiFps: number
+  /** The CPU stats view is open: snapshots carry the boards' CPU state (otherwise it is not taken). */
+  cpuStats: boolean
   /** Latest source frame, handed to a new firmware worker. */
   sourcePixelsRef: { readonly current: Uint8ClampedArray | null }
 }) {
@@ -63,6 +65,7 @@ export function useLabRuntime({ setStatus, uiFps, sourcePixelsRef }: {
   const [droppedFrames, setDroppedFrames] = useState(0)
   const workerRef = useRef<Worker | null>(null)
   const uiFpsRef = useRef(uiFps)
+  const cpuStatsRef = useRef(cpuStats)
 
   const setLoaded = (update: (current: LoadedFirmware | null) => LoadedFirmware | null) => {
     loadedRef.current = update(loadedRef.current)
@@ -108,6 +111,7 @@ export function useLabRuntime({ setStatus, uiFps, sourcePixelsRef }: {
     post({ type: 'configure', driver: current.lab.videoDriver, programs: runtimePrograms(current.lab, current.hex, current.eeprom) })
     setRunningEeprom({ ...current.eeprom })
     post({ type: 'fps', fps: uiFpsRef.current })
+    post({ type: 'details', status: cpuStatsRef.current })
     if (sourcePixelsRef.current) {
       const transfer = sourcePixelsRef.current.slice()
       post({ type: 'source', pixels: transfer.buffer }, [transfer.buffer])
@@ -237,6 +241,11 @@ export function useLabRuntime({ setStatus, uiFps, sourcePixelsRef }: {
     uiFpsRef.current = uiFps
     workerRef.current?.postMessage({ type: 'fps', fps: uiFps } satisfies LabRequest)
   }, [uiFps])
+
+  useEffect(() => {
+    cpuStatsRef.current = cpuStats
+    workerRef.current?.postMessage({ type: 'details', status: cpuStats } satisfies LabRequest)
+  }, [cpuStats])
 
   useEffect(() => () => workerRef.current?.terminate(), [])
 

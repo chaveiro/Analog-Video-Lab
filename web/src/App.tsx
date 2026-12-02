@@ -118,7 +118,9 @@ function App() {
   const uiFpsRef = useRef(uiFps)
 
   /** The loaded firmware and its emulators (one AVR board per program). */
-  const lab = useLabRuntime({ setStatus, uiFps, sourcePixelsRef })
+  /** The MCU emulator panel shows CPU stats (the boards' CPU state is only taken then). */
+  const [cpuStats, setCpuStats] = useState(false)
+  const lab = useLabRuntime({ setStatus, uiFps, cpuStats: emulatorOpen && cpuStats, sourcePixelsRef })
   const { loaded, snapshot, running } = lab
   const driverName = loaded?.lab.videoDriver ?? DEFAULT_VIDEO_DRIVER
   const driver = videoDriverFor(driverName)
@@ -138,7 +140,9 @@ function App() {
   useEffect(() => {
     try { localStorage.setItem(AUDIBLE_KEY, JSON.stringify(audible)) } catch { /* storage unavailable */ }
   }, [audible])
-  const { readAudio } = useLabAudio({ video: sourceVideo, lab: loaded?.lab, snapshot, driver, audible })
+  /** The scope shows audio traces (keeps the audio chains running even when muted). */
+  const [scopeAudio, setScopeAudio] = useState(false)
+  const { readAudio } = useLabAudio({ video: sourceVideo, lab: loaded?.lab, snapshot, driver, audible, sound: soundOn, scopeAudio: scopeOpen && scopeAudio })
   const withAudio = useMemo(() => audioPanels(loaded?.lab), [loaded?.lab])
   const panelAudio = (panel: string) => withAudio.has(panel) ? {
     on: audible[panel] ?? defaultAudible(panel),
@@ -378,8 +382,9 @@ function App() {
   const menuAction = (action: () => void) => () => { action(); setMenuOpen(false) }
   const toggleExpanded = (id: string) => () => setExpandedPanel((current) => current === id ? null : id)
 
-  /** Scope traces: the source, then the signal of every TV screen (the mux chain from the source to it). */
-  const traces = useMemo((): ScopeTrace[] => [
+  /** Scope traces: the source, then the signal of every TV screen (the mux chain from the source to it); none while
+   *  the scope is closed. */
+  const traces = useMemo((): ScopeTrace[] => scopeOpen ? [
     { id: SOURCE, label: 'Original', color: '#dce7e4', chain: [], valid: true, audio: sourceVideo !== null && withAudio.has(SOURCE) },
     ...screens.map((program, index) => ({
       id: program.id,
@@ -389,7 +394,7 @@ function App() {
       valid: snapshot?.boards[program.id]?.valid ?? false,
       audio: sourceVideo !== null && withAudio.has(program.id),
     })),
-  ], [screens, snapshot, sourceVideo, withAudio])
+  ] : [], [scopeOpen, screens, snapshot, sourceVideo, withAudio])
 
   /** Header props that make a section draggable. */
   const dragHandle = (id: SectionId): HTMLAttributes<HTMLElement> => ({
@@ -458,10 +463,10 @@ function App() {
 
     emulator: emulatorOpen && <FirmwareEmulatorPanel key="emulator" {...chrome('emulator', 'page-panel firmware-emulator-panel', () => setEmulatorOpen(false))}
       lab={loaded?.lab ?? null} driver={driver} snapshot={snapshot} running={running} onToggle={lab.toggle} onReset={lab.reset}
-      uiFps={uiFps} onUiFpsChange={setUiFps} droppedFrames={lab.droppedFrames} />,
+      uiFps={uiFps} onUiFpsChange={setUiFps} droppedFrames={lab.droppedFrames} onCpuStats={setCpuStats} />,
 
     scope: scopeOpen && <ScopePanel key="scope" {...chrome('scope', 'page-panel scope-panel', () => { setScopeOpen(false); setScopeCursor(null) })}
-      driver={driver} traces={traces} pixels={sourcePixels} onCursor={setScopeCursor} readAudio={readAudio} />,
+      driver={driver} traces={traces} pixels={sourcePixels} onCursor={setScopeCursor} readAudio={readAudio} onShowAudio={setScopeAudio} />,
   }
 
   return <main>

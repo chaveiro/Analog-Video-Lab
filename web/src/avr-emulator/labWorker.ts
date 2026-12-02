@@ -32,6 +32,8 @@ export type LabRequest =
   | { type: 'renderer'; screen: string; port: MessagePort }
   | { type: 'eeprom'; id: string; eeprom: number[] }
   | { type: 'firmware'; id: string; hex: string }
+  /** Whether snapshots carry each board's CPU state (only while the CPU stats view is open). */
+  | { type: 'details'; status: boolean }
 
 /** Firmware worker → UI. */
 export type LabReply = { type: 'snapshot'; snapshot: LabSnapshot; droppedFrames: number; running: RunState }
@@ -54,6 +56,8 @@ let generation = 0
 let timer: number | undefined
 let sourcePixels: Uint8ClampedArray | null = null
 let uiFps = 25
+/** Snapshots carry the boards' CPU state (registers, ports, timers). */
+let withStatus = false
 let droppedFrames = 0
 let droppedCycles = 0
 let running: RunState = {}
@@ -90,7 +94,7 @@ const requestSnapshot = (force = false) => {
   if (awaitingAck && !force) return
   snapshotParts = new Map()
   // A paused board is shown as its latched mux input.
-  for (const program of programs) post(program.id, { type: 'snapshot', until: completedUntil, frozen: !running[program.id] })
+  for (const program of programs) post(program.id, { type: 'snapshot', until: completedUntil, frozen: !running[program.id], status: withStatus })
 }
 
 const postSnapshot = (parts: Map<string, BoardSnapshot>) => {
@@ -273,6 +277,10 @@ scope.onmessage = ({ data: message }) => {
     }
     case 'fps':
       uiFps = message.fps
+      break
+    case 'details':
+      withStatus = message.status
+      if (withStatus) requestSnapshot(true)
       break
     case 'ack':
       awaitingAck = false

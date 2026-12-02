@@ -81,6 +81,8 @@ class AudioChain extends AudioWorkletProcessor {
   private readonly decimationState = [0, 1].map(() => new Float64Array(4 * BUTTERWORTH_Q.length))
   /** Per channel: the chain's mean over each step of the block. */
   private means = [new Float64Array(0), new Float64Array(0)]
+  /** Off while nobody hears the chain or shows it on the scope: silence, no processing. */
+  private active = true
 
   constructor({ processorOptions }: { processorOptions: AudioChainOptions }) {
     super()
@@ -103,6 +105,10 @@ class AudioChain extends AudioWorkletProcessor {
   }
 
   private receive(message: AudioChainMessage) {
+    if (message.type === 'active') {
+      this.active = message.on
+      return
+    }
     const stage = this.stages[message.stage]
     if (!stage) return
     if (message.type !== 'controls') {
@@ -126,7 +132,7 @@ class AudioChain extends AudioWorkletProcessor {
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
     const input = inputs[0]
     const channels = outputs[0]
-    if (this.stages.some((stage) => stage.mode === 'off') || !input[0]) {
+    if (!this.active || this.stages.some((stage) => stage.mode === 'off') || !input[0]) {
       for (const output of channels) output.fill(0)
       return true
     }

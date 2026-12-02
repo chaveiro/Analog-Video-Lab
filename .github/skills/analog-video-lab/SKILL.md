@@ -205,6 +205,8 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
 - Header: `panel-maximize` (▢ / ❐, left of `panel-close`) toggles `.scope-panel.maximized` (position fixed, inset 0,
   flex column; the canvas grows with `fillHeight`, its height attribute set from `clientHeight` by the
   ResizeObserver); Esc restores.
+- CPU: the canvas draws only while an IntersectionObserver sees it on screen (`onScreen` in the draw effect's
+  deps, so it redraws when it comes back); App builds no traces while the scope is closed.
 - Readout (`scope-axis`): edge labels, then fixed-width cells (time, line, position, zone, one per trace voltage
   and audio level; values right-aligned in `ch` widths, tabular numbers) that wrap on narrow screens.
 - Left menu *Show* group: **Show video** (default on; off hides the video traces and their voltage cells) and
@@ -248,7 +250,9 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
 - Video conversion remains browser-local with FFmpeg WASM.
 - TV screen canvases are drawn by render workers from the latest firmware snapshot and do not block firmware execution.
 - Scope canvas redraw is rate-limited and optional; waveform layers can be paused independently.
-- CPU stats (registers, SREG, ports, mux input) update at UI FPS, not CPU instruction frequency.
+- CPU stats (registers, SREG, ports, mux input) update at UI FPS, not CPU instruction frequency, and only while shown:
+  FirmwareEmulatorPanel `onCpuStats` → `useLabRuntime({ cpuStats })` → labWorker `details` → board `snapshot` with
+  `status` (otherwise `BoardSnapshot.status` is null and nothing is taken). Runtime / CPU views render only while open.
 
 ## Display responsibilities
 
@@ -256,7 +260,9 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
 - One TV screen per program (tv1..tv5 order, title from `outputName`, e.g. Encoded / Decoded), the mux output of its chain; never derived from the source raster directly. The video row has min(3, 1 + screens) columns.
 - Output panels: TV (visible picture) / Raw (all 625 lines incl. sync, burst, VBI, interlaced) and Color / B&W toggles; ↗ expands a panel to the row (4:3, fitted to the window); ⛶ (or double-click on an output screen) puts the panel's `.screen` in browser full screen (`requestFullscreen`, button hidden without `document.fullscreenEnabled`).
 - NO SIGNAL means the program did not select a connected mux input; NO SOURCE means no source is loaded.
-- TV view is a receiver model (`checkSync` in `pal.ts`): sync pulses are checked against PAL (a constant line phase is accepted). Non-standard V sync rolls the picture; lines without a standard H sync are shifted by a random walk; `drawFrame` returns the `ReceiverLock`. Without vertical lock the panel shows a 10 s countdown, then a semi-transparent NO SIGNAL overlay with **Ignore, show anyway**. Raw view is never moved.
+- TV view is a receiver model (`checkSync` in `pal.ts`): sync pulses are checked against PAL (a constant line phase is accepted). Non-standard V sync rolls the picture; lines without a standard H sync are shifted by a random walk (recaptured ×0.6 per good line and snapped to 0 below
+0.005 µs: a non-zero shift makes `drawFrame` recompute the row's column tables, which made the CV11 decoded screen
+~50% slower until the snap); `drawFrame` returns the `ReceiverLock`. Without vertical lock the panel shows a 10 s countdown, then a semi-transparent NO SIGNAL overlay with **Ignore, show anyway**. Raw view is never moved.
 - Format overlay reports the source (preset group and name, kind, host, raster size) for original; PAL 625/50i/720x576 for simulated outputs.
 
 ## Firmware status
@@ -336,6 +342,8 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
   towards a linear target, mean + end value), stages chained at the step rate; then a 16 kHz 4th-order low-pass
   and the mean of each sample's steps. Rounding switch times to 4× samples gave tones at 4.5 kHz ± f; 32×
   oversampling fixed it at 7% of a core, exact timing costs 3–4%; 1 step/sample (48 kHz) loses level and aliases.
+  Idle chains: `{ type: 'active', on }` per node; on = scope shows audio (ScopePanel `onShowAudio`) or (☰ Sound and
+  the screen heard); off = silence, no processing, no controls posted.
   The processed path takes the left channel (both outputs); a direct path keeps stereo. Driver processors are
   classes (state in fields: closures over `let` numbers were slower).
 - Audio scrambling = spectral (frequency) inversion around the line frequency, 15.625 kHz (board.json `audioDriver`

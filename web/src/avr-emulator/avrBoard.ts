@@ -71,7 +71,8 @@ export type BoardSnapshot = {
   writes: number
   cycles: number
   valid: boolean
-  status: CoreStatus
+  /** CPU state; null unless asked for (the CPU stats view is open). */
+  status: CoreStatus | null
   /** Audio driver controls over the same frame (absolute source cycles; the first entry holds at the frame start). */
   audio: AudioControlTimeline | null
 }
@@ -91,7 +92,7 @@ export type Board = {
    * State for the UI with the mux timeline of the frame ending at `at` (default: now). A `frozen` (paused)
    * board holds its latched mux input, so its timeline is that input over the whole frame.
    */
-  snapshot(at?: number, frozen?: boolean): BoardSnapshot
+  snapshot(at?: number, frozen?: boolean, withStatus?: boolean): BoardSnapshot
   /** Drop history older than the kept frames. */
   trim(): void
   setEeprom(eeprom: Uint8Array): void
@@ -479,7 +480,7 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
       outLevels = []
       return writes
     },
-    snapshot(at = st.time, frozen = false) {
+    snapshot(at = st.time, frozen = false, withStatus = true) {
       const frame = lastFrameEvents(events, at, driver.frameCycles).events
       const channel = muxChannel()
       const latched = hasMux ? muxCode(channel) : MUX.open
@@ -497,7 +498,7 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
         writes: st.portWrites,
         cycles: cpu.cycles,
         valid: frozen ? isConnectedMux(latched) : frame.some((event) => isConnectedMux(event.code)),
-        status: status(),
+        status: withStatus ? status() : null,
         audio,
       }
     },

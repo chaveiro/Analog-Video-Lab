@@ -129,6 +129,9 @@ const H_DRIFT_STEP_US = 1.2
 const H_DRIFT_MAX_US = 12
 /** Fraction of the line offset kept on each line with a good sync (flywheel recapture). */
 const H_RECAPTURE = 0.6
+/** A recaptured offset below this (about a tenth of a TV pixel) is zero: the line uses the cached column tables
+ *  again instead of recomputing them (the geometric recapture never reaches 0 by itself). */
+const H_LOCKED_US = 0.005
 
 // ---------------------------------------------------------------------------
 // Derived timing tables
@@ -571,7 +574,7 @@ function horizontalDrift(lines: Uint8Array): Float32Array {
   let driftUs = 0
   for (let line = 1; line <= LINES; line++) {
     driftUs = lines[line]
-      ? driftUs * H_RECAPTURE
+      ? (Math.abs(driftUs) * H_RECAPTURE < H_LOCKED_US ? 0 : driftUs * H_RECAPTURE)
       : clamp(driftUs + (Math.random() * 2 - 1) * H_DRIFT_STEP_US, -H_DRIFT_MAX_US, H_DRIFT_MAX_US)
     shift[line] = driftUs / LINE_US
   }
@@ -583,14 +586,17 @@ function displayLevel(voltage: number, tv: boolean): number {
   return tv ? clamp((voltage - VOLTAGE.black) / (VOLTAGE.peakWhite - VOLTAGE.black), 0, 1) : normalizeVoltage(voltage)
 }
 
-/** Shown value (0..255) of a source colour channel after the chain, inverted by an odd number of inverting stages. */
+/** Raw view: display level of the picture range (black..peak white) on the sync tip..peak white scale. */
+const RAW_BLACK_LEVEL = (VOLTAGE.black - VOLTAGE.syncTip) / (VOLTAGE.peakWhite - VOLTAGE.syncTip)
+const RAW_PICTURE_SPAN = (VOLTAGE.peakWhite - VOLTAGE.black) / (VOLTAGE.peakWhite - VOLTAGE.syncTip)
+
+/** Shown value (0..255) of a source colour channel after the chain, inverted by an odd number of inverting stages
+ *  (`displayLevel` of the picture voltage, folded into constants: it runs three times per picture pixel). */
 function shownChannel(channel: number, inverted: boolean, tv: boolean): number {
   let y = channel / 255
   y = y < 0 ? 0 : y > 1 ? 1 : y
-  // displayLevel() of the voltage, with clamp() inlined.
-  const voltage = VOLTAGE.black + (inverted ? 1 - y : y) * (VOLTAGE.peakWhite - VOLTAGE.black)
-  const level = tv ? (voltage - VOLTAGE.black) / (VOLTAGE.peakWhite - VOLTAGE.black) : (voltage - VOLTAGE.syncTip) / (VOLTAGE.peakWhite - VOLTAGE.syncTip)
-  return Math.round((level < 0 ? 0 : level > 1 ? 1 : level) * 255)
+  if (inverted) y = 1 - y
+  return Math.round((tv ? y : RAW_BLACK_LEVEL + y * RAW_PICTURE_SPAN) * 255)
 }
 
 // --- Frame renderer ----------------------------------------------------------

@@ -31,7 +31,7 @@ export function audioPanels(lab: LabConfig | undefined): Set<string> {
   return panels
 }
 
-export function useLabAudio({ video, lab, snapshot, driver, audible }: {
+export function useLabAudio({ video, lab, snapshot, driver, audible, sound, scopeAudio }: {
   /** The source player (the Original panel's `<video>`), null for a still image or no source. */
   video: HTMLVideoElement | null
   lab: LabConfig | undefined
@@ -39,6 +39,10 @@ export function useLabAudio({ video, lab, snapshot, driver, audible }: {
   driver: VideoStandardDriver
   /** Panel (SOURCE or a program id) -> heard; missing = `defaultAudible`. */
   audible: Record<string, boolean>
+  /** ☰ Sound (the player is not muted). */
+  sound: boolean
+  /** The scope shows the panels' audio: every chain keeps running for it. */
+  scopeAudio: boolean
 }) {
   const contextRef = useRef<AudioContext | null>(null)
   const moduleRef = useRef<Promise<void> | null>(null)
@@ -119,20 +123,28 @@ export function useLabAudio({ video, lab, snapshot, driver, audible }: {
     }
   }, [video, lab, firmwareAudio, driver])
 
-  // Panel gains (a short ramp avoids clicks). A firmware without audio has no audio buttons: the Original (a player
-  // already routed into the graph by an earlier firmware) is then always heard, as an unrouted player would be.
+  /** Panel heard. A firmware without audio has no audio buttons: the Original (a player already routed into the graph
+   *  by an earlier firmware) is then always heard, as an unrouted player would be. */
+  const heard = useCallback((panel: string) => firmwareAudio ? (audible[panel] ?? defaultAudible(panel)) : panel === SOURCE, [audible, firmwareAudio])
+  /** A chain runs only while its screen is heard (with ☰ Sound on) or the scope shows the audio: muted chains cost no CPU. */
+  const chainActive = useCallback((panel: string) => scopeAudio || (sound && heard(panel)), [scopeAudio, sound, heard])
+
+  // Panel gains (a short ramp avoids clicks).
   useEffect(() => {
     const context = contextRef.current
     if (!context) return
-    for (const [panel, gain] of gainsRef.current) {
-      const heard = firmwareAudio ? (audible[panel] ?? defaultAudible(panel)) : panel === SOURCE
-      gain.gain.setTargetAtTime(heard ? 1 : 0, context.currentTime, RAMP_S)
-    }
-  }, [audible, graph, firmwareAudio])
+    for (const [panel, gain] of gainsRef.current) gain.gain.setTargetAtTime(heard(panel) ? 1 : 0, context.currentTime, RAMP_S)
+  }, [heard, graph])
 
-  // Every stage gets its board's audio controls of the last emulated frame.
+  // Start or idle each chain.
   useEffect(() => {
-    for (const { node, stages } of chainsRef.current.values()) {
+    for (const [panel, { node }] of chainsRef.current) node.port.postMessage({ type: 'active', on: chainActive(panel) } satisfies AudioChainMessage)
+  }, [chainActive, graph])
+
+  // Every stage of a running chain gets its board's audio controls of the last emulated frame.
+  useEffect(() => {
+    for (const [panel, { node, stages }] of chainsRef.current) {
+      if (!chainActive(panel)) continue
       stages.forEach((id, stage) => {
         const board = snapshot?.boards[id]
         const state: AudioStageState = !board ? { type: 'off' }
@@ -141,7 +153,7 @@ export function useLabAudio({ video, lab, snapshot, driver, audible }: {
         node.port.postMessage({ ...state, stage } satisfies AudioChainMessage)
       })
     }
-  }, [snapshot, graph])
+  }, [snapshot, graph, chainActive])
 
   // Browsers start an AudioContext suspended until the user interacts with the page.
   useEffect(() => {

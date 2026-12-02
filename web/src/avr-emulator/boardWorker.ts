@@ -21,7 +21,7 @@ export type BoardRequest =
   /** Feed `inputs` (one per upstream stage), then run to source time `until` (if `run`); `length` = cycles of this step. */
   | { type: 'step'; step: number; until: number; length: number; run: boolean; inputs: MuxWrites[] }
   /** State at the end of the step that reached `until`. */
-  | { type: 'snapshot'; until: number; frozen: boolean }
+  | { type: 'snapshot'; until: number; frozen: boolean; status: boolean }
 
 /** Board worker → firmware worker. */
 export type BoardReply =
@@ -55,7 +55,7 @@ scope.onmessage = ({ data: message }) => {
     const writes = board.takeWrites()
     scope.postMessage({ type: 'stepped', step: message.step, writes }, [writes.cycles.buffer, writes.codes.buffer, writes.levels.buffer])
   } else if (message.type === 'snapshot') {
-    const snapshot = board.snapshot(stepTimes.get(message.until) ?? board.time(), message.frozen)
+    const snapshot = board.snapshot(stepTimes.get(message.until) ?? board.time(), message.frozen, message.status)
     const { timeline, audio } = snapshot
     const transfer: Transferable[] = [timeline.at.buffer, timeline.codes.buffer, timeline.levels.buffer]
     if (audio) transfer.push(audio.at.buffer, audio.values.buffer)

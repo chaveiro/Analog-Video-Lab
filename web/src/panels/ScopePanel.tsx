@@ -210,6 +210,15 @@ function Scope({ driver, traces, pixels, onCursor, onCursorLeave, onViewChange, 
   fillHeight: boolean
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
+  /** The canvas is on screen: off screen (scrolled away) nothing is drawn, so the scope costs no CPU. */
+  const [onScreen, setOnScreen] = useState(true)
+  useEffect(() => {
+    const canvas = ref.current
+    if (!canvas) return
+    const observer = new IntersectionObserver(([entry]) => setOnScreen(entry?.isIntersecting ?? true))
+    observer.observe(canvas)
+    return () => observer.disconnect()
+  }, [])
   /** Displayed canvas height while `fillHeight` (0 until measured). */
   const [fillPx, setFillPx] = useState(0)
   const [view, setViewState] = useState<FrameView>(FULL_FRAME)
@@ -261,7 +270,7 @@ function Scope({ driver, traces, pixels, onCursor, onCursorLeave, onViewChange, 
   useEffect(() => {
     let cancelled = false
     const canvas = ref.current
-    if (!canvas) return
+    if (!canvas || !onScreen) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
     const w = canvas.width
@@ -342,7 +351,7 @@ function Scope({ driver, traces, pixels, onCursor, onCursorLeave, onViewChange, 
     drawScope(pixels)
 
     return () => { cancelled = true }
-  }, [driver, traces, pixels, viewVersion, redraw, hover, view, readAudio, showVideo])
+  }, [driver, traces, pixels, viewVersion, redraw, hover, view, readAudio, showVideo, onScreen])
 
   const wheelHandler = useCallback((event: WheelEvent) => {
     event.preventDefault()
@@ -452,7 +461,7 @@ function Scope({ driver, traces, pixels, onCursor, onCursorLeave, onViewChange, 
 }
 
 /** Oscilloscope panel: full-frame traces of the source and of every TV screen of the loaded firmware. */
-export function ScopePanel({ driver, traces, pixels, onCursor, readAudio = null, sectionProps, headerProps, onClose }: PanelChrome & {
+export function ScopePanel({ driver, traces, pixels, onCursor, readAudio = null, onShowAudio, sectionProps, headerProps, onClose }: PanelChrome & {
   driver: VideoStandardDriver
   /** Every trace the scope can show (the source first); a TV screen trace is drawn while its program outputs valid video. */
   traces: readonly ScopeTrace[]
@@ -462,6 +471,8 @@ export function ScopePanel({ driver, traces, pixels, onCursor, readAudio = null,
   onCursor: (cursor: ScopeCursor | null) => void
   /** Audio of the traces with `audio` (the lab's audio graph). */
   readAudio?: ReadAudio | null
+  /** The scope shows (or stops showing) audio: the audio chains keep running only while it does or they are heard. */
+  onShowAudio?: (shown: boolean) => void
 }) {
   /** Traces switched off in the left menu. */
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
@@ -489,6 +500,11 @@ export function ScopePanel({ driver, traces, pixels, onCursor, readAudio = null,
   })
   const hasAudio = readAudio !== null && traces.some((trace) => trace.audio)
   const audioReader = hasAudio && showAudio ? readAudio : null
+  const audioShown = audioReader !== null
+  useEffect(() => {
+    onShowAudio?.(audioShown)
+    return () => onShowAudio?.(false)
+  }, [audioShown, onShowAudio])
   const voltages = showVideo ? shown.map(({ id, label, color, chain }) => {
     const signal = driver.signalAt(chain, cursor.line, cursor.u, pixels)
     return { id, label, color, value: signal.voltage.toFixed(2), level: signal.levelName ?? '' }

@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import type { LabSnapshot, RunState } from '../avr-emulator/labRuntime'
 import type { LabConfig } from '../lab/labConfig'
 import type { VideoStandardDriver } from '../video-driver/videoDriver'
@@ -18,7 +18,7 @@ const TABS: { id: EmulatorTab; label: string }[] = [
  * firmware, flash images and EEPROMs are in the Firmware panel.
  */
 export function FirmwareEmulatorPanel({
-  lab, driver, snapshot, running, onToggle, onReset, uiFps, onUiFpsChange, droppedFrames,
+  lab, driver, snapshot, running, onToggle, onReset, uiFps, onUiFpsChange, droppedFrames, onCpuStats,
   sectionProps, headerProps, onClose,
 }: PanelChrome & {
   lab: LabConfig | null
@@ -31,9 +31,16 @@ export function FirmwareEmulatorPanel({
   uiFps: UiFps
   onUiFpsChange: (fps: UiFps) => void
   droppedFrames: number
+  /** The CPU stats view opens or closes: the boards' CPU state is taken only while it is shown. */
+  onCpuStats?: (shown: boolean) => void
 }) {
   const [configOpen, setConfigOpen] = useState(false)
   const [tab, setTab] = useState<EmulatorTab>('runtime')
+  const cpuShown = configOpen && tab === 'cpu'
+  useEffect(() => {
+    onCpuStats?.(cpuShown)
+    return () => onCpuStats?.(false)
+  }, [cpuShown, onCpuStats])
   const programs = lab?.programs ?? []
   const mcus = [...new Set(programs.map((program) => program.manifest.mcu))].join(', ') || 'AVR'
   const audio = [...new Set(programs.map((program) => program.audioDriver))].join(', ') || 'none'

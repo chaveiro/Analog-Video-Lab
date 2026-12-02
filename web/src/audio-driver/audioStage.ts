@@ -18,5 +18,6 @@ export type AudioStageState =
   | { type: 'through' }
   | { type: 'controls'; time: number; at: Float64Array; values: Uint8Array }
 
-/** Message to a chain node: the new state of stage `stage` (index in `stages`). */
-export type AudioChainMessage = AudioStageState & { stage: number }
+/** Message to a chain node: the new state of stage `stage` (index in `stages`), or whether the chain runs at all
+ *  (`active` false: nobody hears it or shows it on the scope; it outputs silence and processes nothing). */
+export type AudioChainMessage = (AudioStageState & { stage: number }) | { type: 'active'; on: boolean }
