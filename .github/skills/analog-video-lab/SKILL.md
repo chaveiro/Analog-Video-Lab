@@ -77,7 +77,7 @@ Never bypass this chain by hard-coding an encoded or decoded image.
 | `avr-emulator/labRuntime.ts` | `createLabRuntime(programs, driver)`: every board in one thread (headless parity checks); `LabSnapshot`, `RuntimeProgram`, `RunState`. |
 | `avr-emulator/labWorker.ts` | Firmware worker: real-time loop, dispatches each step to a board once its upstream boards finished it, pairs all boards at the last completed step, feeds render ports. |
 | `avr-emulator/boardWorker.ts` | One board per worker (one per program). |
-| `video-driver/renderWorker.ts` | One per TV screen: draws its chain (program ids from the source) on an OffscreenCanvas. |
+| `video-driver/renderWorker.ts` | One per TV screen: draws its chain (program ids from the source) on an OffscreenCanvas; skips drawing while the panel's `IntersectionObserver` reports it off screen (`visible` message). |
 | `videoSource.ts`, `sourceRaster.ts`, `media.ts` | Source handling: hls.js / native playback, `sources.json` + M3U playlists, still images, FFmpeg WASM conversion. |
 | `App.tsx` | Source sampling, TV screens (one per program, by tvN), scope traces, toolbar, ☰ menu, drag-to-reorder sections. |
 | `panels/` | `VideoPanel` (Original or a TV screen, NO SIGNAL countdown / overlay), `ScopePanel` (dynamic traces), `FirmwarePanel` (+ `FirmwareConfig`: flash image card, EEPROM editor), `FirmwareEmulatorPanel` (+ `FirmwareStatus`), `DocumentationPanel` (+ `Markdown.tsx`, `markdownParse.ts`), `AboutPanel`, `panelChrome`. |

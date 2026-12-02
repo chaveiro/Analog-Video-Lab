@@ -99,7 +99,11 @@ function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displ
     worker.postMessage({ type: 'channel', port: channel.port1 } satisfies RenderMessage, [channel.port1])
     onConnect(screen.id, channel.port2)
     workerRef.current = worker
+    // Off screen (scrolled away, hidden) the render worker skips drawing: no CPU for a picture nobody sees.
+    const observer = new IntersectionObserver(([entry]) => worker.postMessage({ type: 'visible', on: entry?.isIntersecting ?? true } satisfies RenderMessage))
+    observer.observe(canvas)
     return () => {
+      observer.disconnect()
       worker.terminate()
       canvas.remove()
       workerRef.current = null

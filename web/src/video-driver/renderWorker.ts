@@ -27,6 +27,8 @@ export type RenderMessage =
   | { type: 'canvas'; canvas: OffscreenCanvas }
   | { type: 'channel'; port: MessagePort }
   | { type: 'source'; pixels: ArrayBuffer }
+  /** The screen's canvas is on screen; off screen (scrolled away, hidden) frames are not drawn. */
+  | { type: 'visible'; on: boolean }
   | ({ type: 'view' } & RenderView)
 
 /** Firmware worker → render worker (over the channel port): every board's timeline, by program id. */
@@ -41,11 +43,13 @@ let pixels: Uint8ClampedArray | null = null
 let view: RenderView | null = null
 let timelines: Record<string, MuxTimeline> | null = null
 let scheduled = false
+let visible = true
 let lastVertical: boolean | null | undefined
 
 // Messages only store the latest state; a draw that runs late renders the newest frame, never a backlog.
+// Off screen nothing is drawn; coming back on screen draws the latest frame at once.
 const scheduleDraw = () => {
-  if (scheduled) return
+  if (scheduled || !visible) return
   scheduled = true
   setTimeout(() => {
     scheduled = false
@@ -66,6 +70,7 @@ scope.onmessage = (event) => {
       scheduleDraw()
     }
   } else if (message.type === 'source') pixels = new Uint8ClampedArray(message.pixels)
+  else if (message.type === 'visible') visible = message.on
   else view = message
   scheduleDraw()
 }

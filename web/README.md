@@ -269,7 +269,8 @@ flowchart LR
 - **renderWorker.ts (one per TV screen):** draws the end of its chain with the boards' video driver
   (`drawFrame`) on an OffscreenCanvas transferred from the panel. Mux timelines reach it directly from the firmware
   worker over a `MessageChannel`, bypassing the UI thread; draws are coalesced so a late draw renders the newest
-  frame, never a backlog.
+  frame, never a backlog. While its canvas is off screen (an `IntersectionObserver` in the panel sends `visible`)
+  it draws nothing; back on screen it draws the latest frame at once.
 - **FFmpeg worker:** `@ffmpeg/ffmpeg` with the core in `public/ffmpeg/` (loaded through blob URLs); conversions are queued.
 
 ### One frame through the system
@@ -325,6 +326,7 @@ timeline, CPU status, port write count, valid-video flag, audio controls – plu
 | `canvas` | `OffscreenCanvas` (transferred once) |
 | `channel` | `MessagePort` that receives `{ type: 'timelines', timelines }` (by program id) from the firmware worker |
 | `source` | RGBA `ArrayBuffer` |
+| `visible` | `on`: the screen's canvas is on screen (off screen nothing is drawn) |
 | `view` | video driver name, screen (program id), chain (program ids from the source to the screen), display mode (`tv` / `raw`), colour mode (`color` / `bw`) |
 
 | Message (labWorker → boardWorker) | Payload | Effect |
