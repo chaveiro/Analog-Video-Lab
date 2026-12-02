@@ -111,7 +111,11 @@ function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displ
   }, [screen.id, title, driver, onConnect])
 
   useEffect(() => {
-    if (!pixels) return
+    // No source: the render worker drops its frame too (default grey picture, as when the page opens).
+    if (!pixels) {
+      post({ type: 'source', pixels: null })
+      return
+    }
     const copy = pixels.slice()
     post({ type: 'source', pixels: copy.buffer }, [copy.buffer])
   }, [pixels, screen.id])

@@ -204,7 +204,9 @@ Step by step:
 
 1. **Source → raster.** A still image is drawn once into a 720×576 canvas; a video is sampled from the Original
    panel's `<video>` with `requestAnimationFrame`, at most at the PAL frame rate (25 fps) and the UI refresh rate.
-   The RGBA pixels go to the firmware worker, the render workers and the scope.
+   The RGBA pixels go to the firmware worker, the render workers and the scope. When the source changes, this frame
+   is dropped first (`source` message with `pixels: null`, as when the page opens: the default grey picture), so
+   nothing keeps showing the previous source's last frame while the new one loads.
 2. **Raster → clean composite.** The PAL driver turns any `(line, u)` point (line 1–625, `u` = 0..1 of the 64 µs
    line) into a voltage: sync and equalizing / broad pulses, burst, blanking, black and Rec. 601 luminance of the
    raster pixel shown at that point (fields interlaced: lines 23–310 → even rows, 336–622 → odd rows).
@@ -311,7 +313,7 @@ sequenceDiagram
 | `configure` | video driver name, programs (`RuntimeProgram`: id, MCU, clockHz, HEX, EEPROM, board wiring, chain, start phase) | Drops running boards; used when the boards are created. |
 | `start` / `stop` | optional program `id` | Start or pause one program or all; `start` creates the board workers on first use. |
 | `reset` | – | Drop every board, counters and the loop. |
-| `source` | RGBA `ArrayBuffer` (transferred) | New source raster (a copy goes to every board). |
+| `source` | RGBA `ArrayBuffer` (transferred), or `null` = no source | New source raster (a copy goes to every board); `null` drops it (default grey picture). |
 | `fps` | UI refresh rate | Snapshot rate. |
 | `details` | `status` | Whether snapshots carry each board's CPU state (on only while CPU stats are shown). |
 | `ack` | – | The last snapshot has been drawn; another may be sent. |
@@ -327,7 +329,7 @@ timeline, CPU status, port write count, valid-video flag, audio controls – plu
 |---|---|
 | `canvas` | `OffscreenCanvas` (transferred once) |
 | `channel` | `MessagePort` that receives `{ type: 'timelines', timelines }` (by program id) from the firmware worker |
-| `source` | RGBA `ArrayBuffer` |
+| `source` | RGBA `ArrayBuffer`, or `null` = no source (default grey picture) |
 | `visible` | `on`: the screen's canvas is on screen (off screen nothing is drawn) |
 | `view` | video driver name, screen (program id), chain (program ids from the source to the screen), display mode (`tv` / `raw`), colour mode (`color` / `bw`) |
 

@@ -97,6 +97,10 @@ Never bypass this chain by hard-coding an encoded or decoded image.
   firmware (the one remembered in `analog-video-lab:firmware`, else `v41-encoder+decoder`) has loaded. Sound, Auto-load, Auto-start and the Scope panel's open state are `useStoredFlag` settings: local storage
   `analog-video-lab:{sound,auto-load,auto-start,scope}`, on unless stored as `off`.
 - Still images (`.png`, `.jpg`, ...) are sampled once into the raster and repeated every frame.
+- Changing the source (link, preset, file) first drops the sampled frame (App.tsx sampling effect, only when a frame
+  was held): `postSource(null)` / `source` messages with `pixels: null` reach the lab worker, board workers
+  (`setSource(null)`) and render workers, so screens, scope and firmware go back to the start-up default grey picture
+  instead of keeping the previous source's last frame while the new one loads.
 - A link or file is played once, by the Original panel's `<video>`; that element is also sampled for the firmware.
 - The Original panel's `<video>` follows the ☰ **Sound** setting (`soundOn`, local storage `analog-video-lab:sound`, on by default; the player's mute button updates it through `volumechange`). With Sound on, when autoplay with sound is blocked it plays muted until the first click / key press on the page (`autoMutedRef`, ignored by the `volumechange` sync), and every new source tries with sound again.
 - HLS uses hls.js with audio; after a fatal media error (undecodable audio, e.g. AAC in VS Code's Electron) that stream restarts video only (audio streams hidden in the TS segments); native HLS only without MSE. Local file conversion keeps audio as AAC where `canDecodeAac()`.

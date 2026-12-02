@@ -15,7 +15,7 @@ type WorkerScope = {
 /** Firmware worker → board worker. */
 export type BoardRequest =
   | { type: 'start'; config: BoardConfig; driver: string; pixels?: ArrayBuffer }
-  | { type: 'source'; pixels: ArrayBuffer }
+  | { type: 'source'; pixels: ArrayBuffer | null }
   | { type: 'eeprom'; eeprom: number[] }
   | { type: 'firmware'; hex: string }
   /** Feed `inputs` (one per upstream stage), then run to source time `until` (if `run`); `length` = cycles of this step. */
@@ -43,7 +43,7 @@ scope.onmessage = ({ data: message }) => {
     return
   }
   if (!board) return
-  if (message.type === 'source') board.setSource(new Uint8ClampedArray(message.pixels))
+  if (message.type === 'source') board.setSource(message.pixels ? new Uint8ClampedArray(message.pixels) : null)
   else if (message.type === 'eeprom') board.setEeprom(new Uint8Array(message.eeprom))
   else if (message.type === 'firmware') board.loadFirmware(message.hex)
   else if (message.type === 'step') {

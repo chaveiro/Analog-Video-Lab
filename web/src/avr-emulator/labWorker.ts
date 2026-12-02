@@ -25,7 +25,8 @@ export type LabRequest =
   | { type: 'start' | 'stop'; id?: string }
   /** Drop every board; the next start reloads flash and EEPROM. */
   | { type: 'reset' }
-  | { type: 'source'; pixels: ArrayBuffer }
+  /** Source frame (RGBA raster); null = no source (the default grey picture). */
+  | { type: 'source'; pixels: ArrayBuffer | null }
   | { type: 'fps'; fps: number }
   | { type: 'ack' }
   /** A (re)created render worker of a TV screen (the program id it shows). */
@@ -266,10 +267,11 @@ scope.onmessage = ({ data: message }) => {
       requestSnapshot(true)
       break
     case 'source': {
-      sourcePixels = new Uint8ClampedArray(message.pixels)
+      sourcePixels = message.pixels ? new Uint8ClampedArray(message.pixels) : null
       for (const program of programs) {
         const pixels = pixelsCopy()
         if (pixels) post(program.id, { type: 'source', pixels }, [pixels])
+        else post(program.id, { type: 'source', pixels: null })
       }
       // The loop sends no snapshots while every board is paused: send one so the screens show the new source.
       if (!anyRunning()) requestSnapshot(true)

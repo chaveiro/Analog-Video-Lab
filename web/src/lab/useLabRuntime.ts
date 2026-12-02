@@ -229,9 +229,13 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
   /** Gives the firmware worker the port it pushes mux timelines to a screen's render worker on. */
   const connectRenderer = (screen: string, port: MessagePort) => post({ type: 'renderer', screen, port }, [port])
 
-  /** New source frame for the boards (a copy is transferred). */
-  const postSource = (pixels: Uint8ClampedArray) => {
+  /** New source frame for the boards (a copy is transferred); null = no source (the default grey picture). */
+  const postSource = (pixels: Uint8ClampedArray | null) => {
     if (!workerRef.current) return
+    if (!pixels) {
+      post({ type: 'source', pixels: null })
+      return
+    }
     const transfer = pixels.slice()
     post({ type: 'source', pixels: transfer.buffer }, [transfer.buffer])
   }

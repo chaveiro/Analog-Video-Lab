@@ -26,7 +26,7 @@ export type RenderView = {
 export type RenderMessage =
   | { type: 'canvas'; canvas: OffscreenCanvas }
   | { type: 'channel'; port: MessagePort }
-  | { type: 'source'; pixels: ArrayBuffer }
+  | { type: 'source'; pixels: ArrayBuffer | null }
   /** The screen's canvas is on screen; off screen (scrolled away, hidden) frames are not drawn. */
   | { type: 'visible'; on: boolean }
   | ({ type: 'view' } & RenderView)
@@ -69,7 +69,7 @@ scope.onmessage = (event) => {
       timelines = portEvent.data.timelines
       scheduleDraw()
     }
-  } else if (message.type === 'source') pixels = new Uint8ClampedArray(message.pixels)
+  } else if (message.type === 'source') pixels = message.pixels ? new Uint8ClampedArray(message.pixels) : null
   else if (message.type === 'visible') visible = message.on
   else view = message
   scheduleDraw()

@@ -269,6 +269,14 @@ function App() {
     let cancelled = false
     let lastSample = 0
 
+    // A new source starts from no frame, as when the page opens (the default grey picture): until its first frame
+    // arrives, the screens, the scope and the firmware do not keep the previous source's last frame.
+    if (sourcePixelsRef.current) {
+      sourcePixelsRef.current = null
+      setSourcePixels(null)
+      postSourceRef.current(null)
+    }
+
     // No source yet: nothing to sample (the default source comes from the config presets).
     if (!sourceUrl) return
 
