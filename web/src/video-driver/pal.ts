@@ -441,8 +441,13 @@ function screenPosition(line: number, u: number, displayMode: DisplayMode): { x:
 // ---------------------------------------------------------------------------
 
 type PulseClass = 'none' | 'other' | 'h' | 'equalizing' | 'broad'
-/** Result of the sync check of one frame: vertical hold, and horizontal hold per line (1 = locked). */
-type SyncLock = { vertical: boolean; lines: Uint8Array }
+/** Result of the sync check of one frame: vertical hold, and per line the horizontal hold (`LINE_LOST` /
+ *  `LINE_LOCKED` / `LINE_DISPLACED`) and, for displaced lines, the sync's offset from where it was expected (µs). */
+type SyncLock = { vertical: boolean; lines: Uint8Array; offsets: Float32Array }
+const LINE_LOST = 0
+const LINE_LOCKED = 1
+/** A standard line sync, but not on time: the receiver's horizontal AFC follows it (e.g. blocks of early syncs). */
+const LINE_DISPLACED = 2
 
 const H_SYNC_CYCLES = H_SYNC_US * CPU_CYCLES_PER_US
 const HALF_LINE_CYCLES = LINE_CYCLES / 2
@@ -515,21 +520,23 @@ function expectedPulse(line: number, half: number): PulseClass {
 /**
  * Receiver sync check of a layer's frame. The line phase is the median leading-edge offset from 0H
  * (a constant offset only moves the picture). Horizontal hold per line: a pulse edge on time and, on
- * picture lines, a 4.7 µs line sync. Vertical hold: every equalizing and broad pulse of both fields
+ * picture lines, a 4.7 µs line sync; a line sync of that width elsewhere in the phase search window is
+ * followed instead (displaced line). Vertical hold: every equalizing and broad pulse of both fields
  * on time and of the right width.
  */
 function checkSync(timelines: readonly MuxTimeline[]): SyncLock {
   const map = syncMap(timelines)
   const lines = new Uint8Array(LINES + 1)
+  const offsets = new Float32Array(LINES + 1)
   const search = usToCycles(PHASE_SEARCH_US)
-  const offsets: number[] = []
+  const offsetList: number[] = []
   for (let line = 1; line <= LINES; line++) {
     const zeroH = (line - 1) * LINE_CYCLES + H_SYNC_CYCLES
     const pulse = findPulse(map, zeroH - search, zeroH + search, usToCycles(MIN_PHASE_PULSE_US))
-    if (pulse) offsets.push(pulse.edge - zeroH)
+    if (pulse) offsetList.push(pulse.edge - zeroH)
   }
-  if (offsets.length < LINES / 2) return { vertical: false, lines }
-  const phase = offsets.sort((a, b) => a - b)[offsets.length >> 1]
+  if (offsetList.length < LINES / 2) return { vertical: false, lines, offsets }
+  const phase = offsetList.sort((a, b) => a - b)[offsetList.length >> 1]
 
   const tolerance = usToCycles(EDGE_TOLERANCE_US)
   let vertical = true
@@ -541,10 +548,18 @@ function checkSync(timelines: readonly MuxTimeline[]): SyncLock {
       const pulse = findPulse(map, edge - tolerance, edge + tolerance)
       const found = pulse ? pulseClass(pulse.width) : 'none'
       if (expected !== 'h' && found !== expected) vertical = false
-      if (half === 0) lines[line] = (expected === 'h' ? found === 'h' : found !== 'none' && found !== 'other') ? 1 : 0
+      if (half !== 0) continue
+      if (expected === 'h' ? found === 'h' : found !== 'none' && found !== 'other') lines[line] = LINE_LOCKED
+      else if (expected === 'h') {
+        const displaced = findPulse(map, edge - search, edge + search, usToCycles(MIN_PHASE_PULSE_US))
+        if (displaced && pulseClass(displaced.width) === 'h') {
+          lines[line] = LINE_DISPLACED
+          offsets[line] = (displaced.edge - edge) / CPU_CYCLES_PER_US
+        }
+      }
     }
   }
-  return { vertical, lines }
+  return { vertical, lines, offsets }
 }
 
 /** Last sync check per screen: redraws of the same firmware frame (view changes) reuse it. */
@@ -581,14 +596,19 @@ function verticalRoll(key: string, locked: boolean): number {
   return Math.floor(hold.roll)
 }
 
-/** Line shift (line fraction) per line: a random walk on lines without standard H sync, recaptured on good ones. */
-function horizontalDrift(lines: Uint8Array): Float32Array {
+/** Line shift (line fraction) per line: the horizontal AFC pulls the line position towards its sync (0 on time,
+ *  the measured offset on a displaced line) by `H_RECAPTURE` per line; a line without a usable sync random-walks. */
+function horizontalDrift(lock: SyncLock): Float32Array {
+  const { lines, offsets } = lock
   const shift = new Float32Array(LINES + 1)
   let driftUs = 0
   for (let line = 1; line <= LINES; line++) {
-    driftUs = lines[line]
-      ? (Math.abs(driftUs) * H_RECAPTURE < H_LOCKED_US ? 0 : driftUs * H_RECAPTURE)
-      : clamp(driftUs + (Math.random() * 2 - 1) * H_DRIFT_STEP_US, -H_DRIFT_MAX_US, H_DRIFT_MAX_US)
+    if (lines[line] === LINE_LOST) driftUs = clamp(driftUs + (Math.random() * 2 - 1) * H_DRIFT_STEP_US, -H_DRIFT_MAX_US, H_DRIFT_MAX_US)
+    else {
+      const target = lines[line] === LINE_DISPLACED ? offsets[line] : 0
+      const error = (driftUs - target) * H_RECAPTURE
+      driftUs = Math.abs(error) < H_LOCKED_US ? target : target + error
+    }
     shift[line] = driftUs / LINE_US
   }
   return shift
@@ -606,11 +626,12 @@ const RAW_PICTURE_SPAN = (VOLTAGE.peakWhite - VOLTAGE.black) / (VOLTAGE.peakWhit
 /** Shown value (0..255) of a source colour channel after the chain, inverted by an odd number of inverting stages
  *  (`displayLevel` of the picture voltage, folded into constants: it runs three times per picture pixel). */
 function shownChannel(channel: number, inverted: boolean, tv: boolean): number {
-  let y = channel / 255
-  y = y < 0 ? 0 : y > 1 ? 1 : y
-  if (inverted) y = 1 - y
-  return Math.round((tv ? y : RAW_BLACK_LEVEL + y * RAW_PICTURE_SPAN) * 255)
+  let y = channel < 0 ? 0 : channel > 255 ? 255 : channel
+  if (inverted) y = 255 - y
+  // (v + 0.5) | 0 = Math.round(v) for v >= 0.
+  return (tv ? y + 0.5 : RAW_BLACK_255 + y * RAW_PICTURE_SPAN + 0.5) | 0
 }
+const RAW_BLACK_255 = RAW_BLACK_LEVEL * 255
 
 // --- Frame renderer ----------------------------------------------------------
 // Per-pixel work only uses per-column tables (u and everything derived from it), per-row values and
@@ -739,7 +760,8 @@ function drawFrame(
 ): ReceiverLock | null {
   const { width, height } = ctx.canvas
   const image = ctx.createImageData(width, height)
-  const out = new Uint32Array(image.data.buffer, image.data.byteOffset, width * height)
+  // Int32 view: the packed RGBA words are int32 values (`OPAQUE | …`), stored without a uint32 conversion.
+  const out = new Int32Array(image.data.buffer, image.data.byteOffset, width * height)
   const tv = displayMode === 'tv'
   const color = colorMode === 'color'
   const rows = tv ? TV_ROWS : RAW_ROWS
@@ -749,7 +771,7 @@ function drawFrame(
   // TV view behaves like a receiver: non-standard V sync rolls the picture, non-standard H sync shifts lines.
   const lock = tv ? chainSync(key, timelines) : null
   const roll = lock ? verticalRoll(key, lock.vertical) : 0
-  const shift = lock ? horizontalDrift(lock.lines) : null
+  const shift = lock ? horizontalDrift(lock) : null
 
   const fixedColumns = viewColumns(width, uStart, uSpan)
   const writes = timelines.map((timeline) => timeline.at)
@@ -778,53 +800,95 @@ function drawFrame(
     const rasterBase = visible && pixels ? (rasterRow(line) as number) * RASTER_WIDTH : -1
     const alternationSign = line & 1 ? 1 : -1
     const lineCycle = line - 1
+    /** Line with equalizing or broad pulses in either half: elsewhere sync is just the sync-tip zone. */
+    const verticalSyncLine = (EQUALIZING_HALF_LINES[2 * line] | EQUALIZING_HALF_LINES[2 * line + 1]
+      | FIELD_SYNC_HALF_LINES[2 * line] | FIELD_SYNC_HALF_LINES[2 * line + 1]) !== 0
+    const rowStart = y0 * width
     let previousTarget = Infinity
+    /** The codes hold until the earliest next write of any stage: the stage loop runs only where a code changes. */
+    let nextChange = -Infinity
+    let noBlackOrSync = true
+    let inversions = 0
+    let burstInversions = 0
+    /** A DC stage (sync, black, board level) fixes the output to `dcRgba` until the codes change. */
+    let dcFixed = false
+    let dcRgba = 0
 
     for (let x = 0; x < width; x++) {
       const u = us[x]
       // Mux codes at this point: cursors advance along the line (restart after a wrap of a shifted line).
       const target = (lineCycle + u) * LINE_CYCLES
-      let noBlackOrSync = true
-      let inversions = 0
-      let burstInversions = 0
-      for (let stage = 0; stage < stages; stage++) {
-        const at = writes[stage]
-        const stageCodes = writeCodes[stage]
-        let index = cursor[stage]
-        if (target < previousTarget) index = writeIndex(at, target)
-        else while (index + 1 < at.length && at[index + 1] <= target) index++
-        cursor[stage] = index
-        const current = index >= 0 ? index : stageCodes.length - 1
-        const code = stageCodes.length === 0 ? MUX.video : stageCodes[current]
-        codes[stage] = code
-        if (code === MUX.levelDac) {
-          stageLevels[stage] = writeLevels[stage][current]
-          noBlackOrSync = false
-        } else if (code === MUX.black || code === MUX.sync) noBlackOrSync = false
-        else if (code === MUX.invertedVideo) inversions++
-        else if (code === MUX.invertedBurst) {
-          inversions++
-          burstInversions++
+      if (target < previousTarget || target >= nextChange) {
+        noBlackOrSync = true
+        inversions = 0
+        burstInversions = 0
+        nextChange = Infinity
+        for (let stage = 0; stage < stages; stage++) {
+          const at = writes[stage]
+          const stageCodes = writeCodes[stage]
+          let index = cursor[stage]
+          if (target < previousTarget) index = writeIndex(at, target)
+          else while (index + 1 < at.length && at[index + 1] <= target) index++
+          cursor[stage] = index
+          if (index + 1 < at.length && at[index + 1] < nextChange) nextChange = at[index + 1]
+          const current = index >= 0 ? index : stageCodes.length - 1
+          const code = stageCodes.length === 0 ? MUX.video : stageCodes[current]
+          codes[stage] = code
+          if (code === MUX.levelDac) {
+            stageLevels[stage] = writeLevels[stage][current]
+            noBlackOrSync = false
+          } else if (code === MUX.black || code === MUX.sync) noBlackOrSync = false
+          else if (code === MUX.invertedVideo) inversions++
+          else if (code === MUX.invertedBurst) {
+            inversions++
+            burstInversions++
+          }
+        }
+        // 4051 stages (`muxOutput`) with a fixed sync / black / board DC input: the output does not depend on the
+        // composite, only inverting stages after the last fixed input mirror it (black ↔ peak white).
+        dcFixed = !noBlackOrSync
+        if (dcFixed) {
+          let voltage = 0
+          for (let stage = 0; stage < stages; stage++) {
+            const code = codes[stage]
+            if (code === MUX.sync) voltage = VOLTAGE.syncTip
+            else if (code === MUX.black) voltage = VOLTAGE.black
+            else if (code === MUX.levelDac) voltage = stageLevels[stage]
+            else if (code === MUX.invertedVideo || code === MUX.invertedBurst) voltage = VOLTAGE.black + VOLTAGE.peakWhite - voltage
+          }
+          const level = Math.round(displayLevel(voltage, tv) * 255)
+          dcRgba = OPAQUE | (level << 16) | (level << 8) | level
         }
       }
       previousTarget = target
+      if (dcFixed) {
+        out[rowStart + x] = dcRgba
+        continue
+      }
 
       // Clean composite at this point (`inSync` / `cleanSignalAt`).
       const zone = zones[x]
-      const since = sinceSync[x]
-      const half = 2 * line + (since >= HALF_LINE_US ? 1 : 0)
-      const equalizing = EQUALIZING_HALF_LINES[half] === 1
-      const sync = !equalizing && FIELD_SYNC_HALF_LINES[half] !== 1
-        ? zone === SYNC_TIP_ZONE
-        : since >= 0 && since % HALF_LINE_US < (equalizing ? EQUALIZING_PULSE_US : BROAD_PULSE_US)
+      let sync = zone === SYNC_TIP_ZONE
+      if (verticalSyncLine) {
+        const since = sinceSync[x]
+        const half = 2 * line + (since >= HALF_LINE_US ? 1 : 0)
+        const equalizing = EQUALIZING_HALF_LINES[half] === 1
+        if (equalizing || FIELD_SYNC_HALF_LINES[half] === 1) sync = since >= 0 && since % HALF_LINE_US < (equalizing ? EQUALIZING_PULSE_US : BROAD_PULSE_US)
+      }
 
       let rgba: number
       if (color && visible && noBlackOrSync && !sync && zone === ACTIVE_ZONE) {
         // Picture: source colour, inverted by an odd number of inverting stages, hue error from `bi`.
-        const offset = rasterBase >= 0 ? (rasterBase + pixel[x]) * 4 : -1
-        const sr = offset >= 0 ? (pixels as Uint8ClampedArray)[offset] : GREY
-        const sg = offset >= 0 ? (pixels as Uint8ClampedArray)[offset + 1] : GREY
-        const sb = offset >= 0 ? (pixels as Uint8ClampedArray)[offset + 2] : GREY
+        let sr = GREY
+        let sg = GREY
+        let sb = GREY
+        if (rasterBase >= 0) {
+          const offset = (rasterBase + pixel[x]) * 4
+          const source = pixels as Uint8ClampedArray
+          sr = source[offset]
+          sg = source[offset + 1]
+          sb = source[offset + 2]
+        }
         const inverted = inversions % 2 === 1
         const alternation = alternationSign * chroma[x]
         const gain = (burstInversions % 2 === 1 ? -1 : 1) * CHROMA_ERROR_GAIN * alternation
@@ -848,18 +912,13 @@ function drawFrame(
           }
           voltage = VOLTAGE.black + clamp(luminance, 0, 1) * (VOLTAGE.peakWhite - VOLTAGE.black)
         }
-        // 4051 stages (`muxOutput`): fixed sync / black / board DC inputs, the inverting path mirrors black ↔ peak white.
-        for (let stage = 0; stage < stages; stage++) {
-          const code = codes[stage]
-          if (code === MUX.sync) voltage = VOLTAGE.syncTip
-          else if (code === MUX.black) voltage = VOLTAGE.black
-          else if (code === MUX.levelDac) voltage = stageLevels[stage]
-          else if (code === MUX.invertedVideo || code === MUX.invertedBurst) voltage = VOLTAGE.black + VOLTAGE.peakWhite - voltage
-        }
+        // 4051 stages (`muxOutput`) without a fixed input (those spans are `dcFixed`): each inverting stage mirrors
+        // black ↔ peak white.
+        for (let mirror = 0; mirror < inversions; mirror++) voltage = VOLTAGE.black + VOLTAGE.peakWhite - voltage
         const level = Math.round(displayLevel(voltage, tv) * 255)
         rgba = OPAQUE | (level << 16) | (level << 8) | level
       }
-      out[y0 * width + x] = rgba
+      out[rowStart + x] = rgba
     }
     // Remaining screen rows of this line are copies of the first.
     for (let y = y0 + 1; y < y1; y++) out.copyWithin(y * width, y0 * width, (y0 + 1) * width)

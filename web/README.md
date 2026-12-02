@@ -74,7 +74,9 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   and 25.5–29.0 µs; a constant line-phase offset is accepted).
   Non-standard V sync (e.g. the V41 encoded signal, which has no equalizing/broad pulses, or the CV11 encoded
   signal, whose equalizing pulses are removed) makes the picture roll at a
-  random, wandering speed; lines without a standard H sync are shifted left/right by a random walk. **Raw** is
+  random, wandering speed; lines without a standard H sync are shifted left/right by a random walk, while a
+  standard line sync that comes early or late (within 8 µs, e.g. the V41 encoder v2's blocks 2.4 µs early) is
+  followed like a TV's horizontal AFC does: those lines shift by that offset, steadily. **Raw** is
   never moved.
 - The label under each picture gives the source (preset, kind, host, raster) or the output format (PAL 625 / 50i · 720×576).
 
@@ -598,6 +600,12 @@ web/
   - keep the CPU cores and per-pixel work out of the main thread;
   - pass typed arrays, transfer buffers where possible;
   - avoid per-pixel allocations in `drawFrame` and the scope (scratch samples, timelines resolved once per frame);
+  - in `drawFrame` the mux codes of the stages are looked up only where one of them changes (the earliest next
+    write of any stage), and a span with a fixed sync / black / board-level input is written as one constant
+    colour without evaluating the composite; `shownChannel` uses integer rounding; the half-line (equalizing /
+    broad pulse) test runs only on lines that have such pulses; other spans just mirror the voltage once per
+    inverting stage; the pixels go through an `Int32Array` view (the packed words are int32). Same pixels, frames
+    ~45–70 % faster (about 12–18 ms instead of 35–45 ms per 720×576 frame, headless);
   - in TV view a line with a lost H sync is shifted: it reads a window of a full-line column table built once per
     view (`lineColumns` / `shiftedRow`, shift rounded to one column, < 0.1 µs) instead of recomputing its columns
     (two `sin` per column) every frame. With the V41 encoder v2 (blocks of lines with an early sync) nearly every
