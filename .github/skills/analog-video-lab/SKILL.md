@@ -71,7 +71,7 @@ Never bypass this chain by hard-coding an encoded or decoded image.
 | `lab/useLabRuntime.ts` | Hook: load a firmware (images from firmware.json, remembered in `analog-video-lab:firmware`), drive `labWorker.ts`, snapshots, run state, flash / EEPROM per program. |
 | `video-driver/videoDriver.ts` | Driver contract (`VideoStandardDriver`: `cyclesPerSecond`, `signals`, `signalAt(chain)`, `inputVoltageAtCycle`, `comparator`, `digitalInput`, `drawFrame(chain, key)`) and helpers: `MUX` signal ids, mux chain, timelines (`at`, `codes`, `levels`), `chainMuxAt`, line ranges. |
 | `video-driver/pal.ts`, `video-driver/videoStandard.ts` | PAL driver (timing, levels, zones, raster, board inputs, `drawFrame`) and the registry by firmware.json `videoDriver` name. |
-| `audio-driver/audioDriver.ts`, `spectralInversion.ts`, `audioDrivers.ts`, `audioStage.ts`, `audioWorklet.ts` | Audio driver contract (controls, signals, `createProcessor` → `process(left, right, outLeft, outRight, controls)` → outputs may differ), the CV11 / V5 / V6 spectral inversion driver (CV11: switch pulses charge the hold capacitor C23; processed path = left input on both outputs, direct path stereo), registry by `audioDriver` name (`none`); the AudioWorklet (`lab-audio-chain`, one per TV screen) running the source audio through every program on the screen's path at 32× the context rate, controls laid on the audio clock by source cycle mod frame; `lab/useLabAudio.ts` builds the Web Audio graph (player → Original gain; player → chain node → TV gain) and posts each board's controls per snapshot. |
+| `audio-driver/audioDriver.ts`, `spectralInversion.ts`, `audioDrivers.ts`, `audioStage.ts`, `audioWorklet.ts` | Audio driver contract (controls, signals, `createProcessor()` → `step(from, to, duration, ends, bits, count, out)`: control segments at exact times, out = end + mean), the CV11 / V5 / V6 spectral inversion driver (CV11: switch pulses charge the hold capacitor C23; processed path = left input on both outputs, direct path stereo), registry by `audioDriver` name (`none`); the AudioWorklet (`lab-audio-chain`, one per TV screen) running the source audio through every program on the screen's path in 4 exact-timing steps per context sample, controls laid on the audio clock by source cycle mod frame; `lab/useLabAudio.ts` builds the Web Audio graph (player → Original gain; player → chain node → TV gain) and posts each board's controls per snapshot. |
 | `avr-emulator/mcu.ts` | MCU profiles by firmware.json `mcu` (AT90S1200: flash 512 words, EEPROM 64, 3-level stack, ports B (8) / D (7), comparator PB0 / PB1, I/O addresses, quirks). |
 | `avr-emulator/avrBoard.ts`, `ihex.ts` | `createBoard(BoardConfig, driver)`: avr8js core with the profile's timing, wired by the board (mux switches, VCXO, audio controls, comparator / digital inputs from the driver), upstream mux replay, history, snapshots. Intel HEX parsing. |
 | `avr-emulator/labRuntime.ts` | `createLabRuntime(programs, driver)`: every board in one thread (headless parity checks); `LabSnapshot`, `RuntimeProgram`, `RunState`. |
@@ -327,10 +327,13 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
   has an audio driver, the Original and each TV screen whose path has one get an **Audio / Muted** button (next to
   Color / B&W; one panel heard at a time: Original by default, unmuting a panel mutes the others, the choice kept in local storage `analog-video-lab:audible`; ☰ Sound = master, it mutes the player feeding the graph).
   Do not resample between stages (a 48 kHz hop delays ~25 µs, near a half line, and breaks the decoder's
-  cancellation): one worklet runs the whole path at 32× the context
-  rate (at 4× the 5.2 µs steps beat with the line rate into tones at 4.5 kHz ± f), back through a 16 kHz
-  4th-order low-pass. The processed path takes the left channel (both outputs); a direct path keeps stereo; a mono
-  source (or a block fully on the processed path) runs once. About 7% of a core per encoder + decoder path.
+  cancellation): one worklet runs the whole path, 4 steps per context sample with exact switch times (each
+  step gets its control segments from the board timeline; the driver integrates the RC analytically: charging
+  towards a linear target, mean + end value), stages chained at the step rate; then a 16 kHz 4th-order low-pass
+  and the mean of each sample's steps. Rounding switch times to 4× samples gave tones at 4.5 kHz ± f; 32×
+  oversampling fixed it at 7% of a core, exact timing costs 3–4%; 1 step/sample (48 kHz) loses level and aliases.
+  The processed path takes the left channel (both outputs); a direct path keeps stereo. Driver processors are
+  classes (state in fields: closures over `let` numbers were slower).
 - Audio scrambling = spectral (frequency) inversion around the line frequency, 15.625 kHz (`audioDriver`
   `spectralInversion`): the audio is switched between a normal and an inverted (LM358) copy every half line
   (32 µs), i.e. multiplied by ±1 at the line rate, then low-pass filtered; the same switching descrambles.
@@ -343,7 +346,7 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
     R40 / R41 47K) -> R39 3.3K -> hold capacitor C23 5.6 nF (τ 18.5 µs: a pulse charges it, open switches hold
     it) -> R37 22K -> IC4A (R33 4.7K / R34 1K: gain 5.7; VOL closes IC1C, R38 180R across R33: gain ~1.3).
     Decoder: uncoded = SOMI + VOL on (inverted, low gain), coded = VOL off (+13 dB for the short samples).
-    Our encoder keeps VOL on, so encoder + decoder is about unity (1 kHz −1.7 dB, flat 300 Hz-10 kHz).
+    Our encoder keeps VOL on, so encoder + decoder is about unity (1 kHz −2.4 dB, flat 300 Hz-10 kHz).
     The decoder's SOMI / SOMN pulses: 2.1-18.2 / 34.1-50.2 µs; the encoder's: 2.0-11.4 / 34.0-43.4 µs.
   - V5 / V6 (schematic): IC6A inverts SOM_CODIF (SCART audio in); 4053 X (A = SOM_INV PB5) picks normal /
     inverted -> RC low-pass -> IC6B -> SOM_OUT; 4053 Y / Z (B, C = SOM_DIR PD0) send the direct audio or

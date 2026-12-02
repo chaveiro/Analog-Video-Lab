@@ -30,41 +30,87 @@ const parallel = (a: number, b: number) => (a * b) / (a + b)
 const GAIN_VOL_OFF = 1 + 4.7e3 / 1e3
 const GAIN_VOL_ON = 1 + parallel(4.7e3, 180 + 150) / 1e3
 
-function createProcessor(sampleRate: number): AudioProcessor {
-  const charge = 1 - Math.exp(-1 / (sampleRate * SWITCH_RC_S))
-  let filtered = 0
+/** The board's audio path: state in fields (closures over `let` numbers are slower in the hot loop). */
+class SpectralInversionProcessor implements AudioProcessor {
+  /** C23's voltage: the CV11 hold capacitor, or the V5 / V6 low-pass. */
+  private held = 0
   /** CV11: once SOMN, SOMI or VOL was seen, the audio always goes through the hold capacitor. */
-  let sampleAndHold = false
-  return {
-    process(left, right, outLeft, outRight, controls) {
-      let direct = false
-      for (let index = 0; index < left.length; index++) {
-        const bits = controls[index]
-        // The processed path takes the left (mono) input: V5 / V6 SOM_CODIF = AIL+MONO; the CV11's one audio input.
-        const sample = left[index]
-        if (bits & (AUDIO_NORMAL | AUDIO_INVERTED | AUDIO_VOLUME)) sampleAndHold = true
-        if (sampleAndHold) {
-          // CV11: a closed switch charges C23 towards its copy, open switches hold it; IC4A amplifies it.
-          if (bits & AUDIO_NORMAL) filtered += charge * (sample - filtered)
-          if (bits & AUDIO_INVERTED) filtered += charge * (-sample - filtered)
-          outLeft[index] = outRight[index] = filtered * (bits & AUDIO_VOLUME ? GAIN_VOL_ON : GAIN_VOL_OFF)
-          continue
+  private sampleAndHold = false
+  /** Mean of C23 over the last `charge`. */
+  private chargedMean = 0
+  /** The last segment length and time constant, with their decay (most segments are whole steps). */
+  private lastDt = 0
+  private lastTau = 0
+  private decay = 1
+  private meanDecay = 0
+
+  /** C23 charging through R39 for `dt` towards target + slope · t (exact). */
+  private charge(target: number, slope: number, dt: number, tau: number) {
+    if (dt !== this.lastDt || tau !== this.lastTau) {
+      this.lastDt = dt
+      this.lastTau = tau
+      this.decay = Math.exp(-dt / tau)
+      this.meanDecay = (tau * (1 - this.decay)) / dt
+    }
+    const offset = this.held - target + slope * tau
+    this.chargedMean = target + (slope * dt) / 2 - slope * tau + offset * this.meanDecay
+    this.held = target + slope * dt - slope * tau + offset * this.decay
+  }
+
+  step(from: Float64Array, to: Float64Array, duration: number, ends: Float64Array, bits: Uint8Array, count: number, out: Float64Array) {
+    const slopeLeft = (to[0] - from[0]) / duration
+    const slopeRight = (to[1] - from[1]) / duration
+    let start = 0
+    let sumLeft = 0
+    let sumRight = 0
+    for (let segment = 0; segment < count; segment++) {
+      const word = bits[segment]
+      const t0 = start * duration
+      const dt = (ends[segment] - start) * duration
+      start = ends[segment]
+      if (word & (AUDIO_NORMAL | AUDIO_INVERTED | AUDIO_VOLUME)) this.sampleAndHold = true
+      if (dt <= 0) continue
+      // The processed path takes the left (mono) input: V5 / V6 SOM_CODIF = AIL+MONO; the CV11's one audio input.
+      const left = from[0] + slopeLeft * t0
+      if (this.sampleAndHold) {
+        // CV11: a closed switch charges C23 towards its copy (both closed: towards 0, twice as fast), open switches
+        // hold it; IC4A amplifies it.
+        const normal = word & AUDIO_NORMAL
+        const inverted = word & AUDIO_INVERTED
+        let mean = this.held
+        if (normal || inverted) {
+          const sign = (normal ? 1 : 0) - (inverted ? 1 : 0)
+          this.charge(sign * left, sign * slopeLeft, dt, normal && inverted ? SWITCH_RC_S / 2 : SWITCH_RC_S)
+          mean = this.chargedMean
         }
-        // V5 / V6: SOM_INV picks the copy; SOM_DIR sends the processed (mono) audio to both outputs, or the direct
-        // SCART audio (stereo).
-        filtered += charge * ((bits & AUDIO_INVERT ? -sample : sample) - filtered)
-        if (bits & AUDIO_DIRECT) {
-          outLeft[index] = outRight[index] = filtered
-        } else {
-          outLeft[index] = sample
-          outRight[index] = right[index]
-          direct = true
-        }
+        const gain = word & AUDIO_VOLUME ? GAIN_VOL_ON : GAIN_VOL_OFF
+        sumLeft += gain * mean * dt
+        sumRight += gain * mean * dt
+        out[0] = out[1] = gain * this.held
+        continue
       }
-      return direct
-    },
+      // V5 / V6: SOM_INV picks the copy into the low-pass; SOM_DIR sends it (mono) to both outputs, or the direct
+      // SCART audio (stereo).
+      const sign = word & AUDIO_INVERT ? -1 : 1
+      this.charge(sign * left, sign * slopeLeft, dt, SWITCH_RC_S)
+      if (word & AUDIO_DIRECT) {
+        sumLeft += this.chargedMean * dt
+        sumRight += this.chargedMean * dt
+        out[0] = out[1] = this.held
+      } else {
+        const right = from[1] + slopeRight * t0
+        sumLeft += (left + (slopeLeft * dt) / 2) * dt
+        sumRight += (right + (slopeRight * dt) / 2) * dt
+        out[0] = left + slopeLeft * dt
+        out[1] = right + slopeRight * dt
+      }
+    }
+    out[2] = sumLeft / duration
+    out[3] = sumRight / duration
   }
 }
+
+const createProcessor = (): AudioProcessor => new SpectralInversionProcessor()
 
 export const spectralInversionDriver: AudioDriver = {
   name: 'spectralInversion',

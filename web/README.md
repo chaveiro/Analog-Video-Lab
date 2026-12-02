@@ -391,9 +391,11 @@ decoder); the last one loaded is remembered. See the [firmware index](../firmwar
 ### Audio drivers
 
 `src/audio-driver/audioDriver.ts` defines `AudioDriver`: the board signals it reads (`controls`), the signals it
-handles (validation) and `createProcessor(sampleRate)` → `process(left, right, outLeft, outRight, controls)`, one
-control word per audio sample: the boards' processed path is mono and takes the left (mono) input, sent to both
-outputs; a direct path keeps each channel (it returns whether the outputs may differ). `audioDrivers.ts` registers
+handles (validation) and `createProcessor()` → `step(from, to, duration, ends, bits, count, out)`: one step with
+the input running linearly from `from` to `to` and the control changes at their exact times (segment `k` holds
+`bits[k]` up to fraction `ends[k]` of the step); it writes the output at the end of the step and its mean. The
+boards' processed path is mono and takes the left (mono) input, sent to both outputs; a direct path keeps each
+channel. `audioDrivers.ts` registers
 drivers by the firmware.json `audioDriver` name (`none` = no audio).
 `spectralInversion.ts` is the CV11 / V5 / V6 scheme: the audio switched between its normal and inverted copy every
 half line, then low-pass filtered. On the CV11 (from its schematic) a closed switch charges the hold capacitor C23
@@ -411,13 +413,15 @@ controls). The worklet lays the last frame's controls on the audio clock frame b
 the last mux timeline: context sample *n* is source cycle *n* · `cyclesPerSecond` / `sampleRate` (mod one
 frame) in every stage, so an encoder's ±1 switching meets the decoder's at the same line phase. The processed
 path takes the left channel (V5 / V6: SOM_CODIF = AIL+MONO; the CV11 has one audio input) and sends it to both
-outputs; a direct path (V5 / V6 SOM_DIR low) keeps stereo. A mono source, or a block where every stage sends its
-processed path, runs once. It runs at 32× the context rate
-(1.536 MHz at 48 kHz: 0.65 µs steps; at 4× the 5.2 µs steps beat with the line rate into audible tones) with no
-resampling between stages, then back to the context rate through a 16 kHz 4th-order low-pass (the sampling
-images around 31.25 kHz would fold into the audio band). Checked headless with the CV11 pair: a 1 kHz tone comes
-out of the encoder at 14.6 kHz only (the 1 kHz tone is gone) and out of the decoder at 1 kHz, −1.7 dB, flat
-within 1 dB from 300 Hz to 10 kHz (the mirror image 26 dB below it at 1 kHz).
+outputs; a direct path (V5 / V6 SOM_DIR low) keeps stereo. The chain runs 4 steps per context sample (5.2 µs at
+48 kHz): inside a step each control change acts at its exact time (from the board's timeline, not rounded to a
+sample), and the driver integrates its RC network analytically between changes; the stages pass their output on
+at the step rate (linear in between), with no resampling. Then a 16 kHz 4th-order low-pass at the step rate and
+the mean of each sample's steps (the sampling images around 31.25 kHz would fold into the audio band). Checked
+headless with the CV11 pair: a 1 kHz tone comes
+out of the encoder at 14.6 kHz only (the 1 kHz tone is gone) and out of the decoder at 1 kHz, −2.4 dB, flat
+within 1 dB from 300 Hz to 10 kHz (the mirror image 26 dB below it at 1 kHz); about 3–4% of a core per encoder +
+decoder path (32× oversampling cost 7%; rounding the switch times to 4× samples gave tones at 4.5 kHz ± f).
 
 ## Signal model (PAL driver)
 

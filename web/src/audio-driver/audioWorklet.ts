@@ -8,8 +8,10 @@ import { AUDIO_CHAIN_PROCESSOR, type AudioChainMessage, type AudioChainOptions }
  * audio controls (AudioControlTimeline, source cycles). The controls of the last emulated frame are laid on the
  * audio clock frame by frame, as the TV screens repeat the last frame's mux timeline: context sample n is source
  * cycle n · cyclesPerSecond / sampleRate (mod one frame) in every stage, so all stages see the same line phase.
- * The whole chain runs at OVERSAMPLE times the context rate, with no resampling between stages: the half-line
- * switching (32 µs), the short switch pulses and the timing between an encoder's and a decoder's pulses are kept.
+ * The chain runs STEPS steps per context sample, with no resampling between stages; inside a step every switch acts
+ * at its exact time (the drivers integrate their RC networks analytically between the control changes), so the
+ * half-line switching (32 µs), the short switch pulses and the timing between an encoder's and a decoder's pulses
+ * are kept without oversampling.
  */
 
 // AudioWorkletGlobalScope (not in the DOM lib).
@@ -20,16 +22,15 @@ declare class AudioWorkletProcessor {
 }
 declare function registerProcessor(name: string, processor: new (options: { processorOptions: AudioChainOptions }) => AudioWorkletProcessor): void
 
-/** Processor rate = context rate × OVERSAMPLE (1.536 MHz at 48 kHz: 0.65 µs steps, so short switch pulses keep their
- *  length; at 4× the 5.2 µs steps beat with the line rate into audible tones). */
-const OVERSAMPLE = 32
-/** Control table resolution, in source cycles (0.5 µs at 10 MHz). */
-const TABLE_STEP = 5
-/** Low-pass before going back to the context rate (4th-order Butterworth, run at DECIMATION_RATE × the context
- *  rate after a box mean): the sampling images around 31.25 kHz would otherwise fold into the audio band. */
+/** Steps per context sample: the stages pass their output to the next one at this rate (linear in between), and the
+ *  anti-alias low-pass runs at it. */
+const STEPS = 4
+/** Low-pass before going back to the context rate (4th-order Butterworth at STEPS × the context rate): the sampling
+ *  images around 31.25 kHz would otherwise fold into the audio band. */
 const DECIMATION_HZ = 16_000
-const DECIMATION_RATE = 4
 const BUTTERWORTH_Q = [0.5412, 1.3066]
+/** Most control changes in one step (a step lasts a few µs). */
+const MAX_SEGMENTS = 64
 
 type Biquad = { b0: number; b1: number; b2: number; a1: number; a2: number }
 
@@ -45,40 +46,58 @@ function lowPass(rate: number, hz: number, q: number): Biquad {
 type Stage = {
   driver: string
   mode: 'off' | 'through' | 'controls'
-  /** Control word per TABLE_STEP over one frame, starting at frame phase `offset` (source cycles). */
-  table: Uint8Array
+  /** The frame's control changes: frame phase (source cycles from the frame start, ascending) and the new word. */
+  times: Float64Array
+  values: Uint8Array
+  /** Frame phase of the frame start on the audio clock (source cycles mod one frame). */
   offset: number
   /** The processor (its filter state) of the board's audio path. */
   processor: AudioProcessor | null
-  /** Control word per processor sample of the current block. */
-  controls: Uint8Array
+  /** Walk through the frame: current phase, control word in force and the next change. */
+  phase: number
+  bits: number
+  next: number
+  /** The chain's [left, right] at the end of the previous step, into this stage. */
+  input: Float64Array
+  /** The processor's output: end [left, right], mean [left, right]. */
+  output: Float64Array
 }
 
 class AudioChain extends AudioWorkletProcessor {
   private readonly stages: Stage[]
-  private readonly cyclesPerSample: number
+  /** Source cycles per step, and its length in seconds. */
+  private readonly stepCycles: number
+  private readonly stepSeconds = 1 / (sampleRate * STEPS)
   private readonly frameCycles: number
-  /** Per channel (left, right): the last input sample (for the interpolation). */
-  private readonly previous = [0, 0]
-  private readonly decimation = BUTTERWORTH_Q.map((q) => lowPass(sampleRate * DECIMATION_RATE, DECIMATION_HZ, q))
+  /** The source's last [left, right] sample (the input runs linearly between samples). */
+  private readonly previous = new Float64Array(2)
+  /** The source at the end of the current step, then each stage's output: [left, right]. */
+  private readonly chain = new Float64Array(2)
+  /** The control changes of one step, for a processor: fraction of the step where each segment ends, its word. */
+  private readonly ends = new Float64Array(MAX_SEGMENTS)
+  private readonly bits = new Uint8Array(MAX_SEGMENTS)
+  private readonly decimation = BUTTERWORTH_Q.map((q) => lowPass(sampleRate * STEPS, DECIMATION_HZ, q))
   /** Per channel: x1, x2, y1, y2 of each decimation biquad. */
   private readonly decimationState = [0, 1].map(() => new Float64Array(4 * BUTTERWORTH_Q.length))
-  /** Per channel, processor-rate buffers: the signal into a stage and its output. */
-  private signal = [new Float32Array(0), new Float32Array(0)]
-  private processed = [new Float32Array(0), new Float32Array(0)]
-  private reduced = new Float64Array(0)
+  /** Per channel: the chain's mean over each step of the block. */
+  private means = [new Float64Array(0), new Float64Array(0)]
 
   constructor({ processorOptions }: { processorOptions: AudioChainOptions }) {
     super()
     this.frameCycles = processorOptions.frameCycles
-    this.cyclesPerSample = processorOptions.cyclesPerSecond / (sampleRate * OVERSAMPLE)
+    this.stepCycles = processorOptions.cyclesPerSecond / (sampleRate * STEPS)
     this.stages = processorOptions.stages.map((stage) => ({
       driver: stage.driver,
       mode: 'off',
-      table: new Uint8Array(Math.ceil(this.frameCycles / TABLE_STEP)),
+      times: new Float64Array(0),
+      values: new Uint8Array(0),
       offset: 0,
       processor: null,
-      controls: new Uint8Array(0),
+      phase: 0,
+      bits: 0,
+      next: 0,
+      input: new Float64Array(2),
+      output: new Float64Array(4),
     }))
     this.port.onmessage = ({ data }: MessageEvent<AudioChainMessage>) => this.receive(data)
   }
@@ -96,17 +115,10 @@ class AudioChain extends AudioWorkletProcessor {
       stage.mode = 'through'
       return
     }
-    const { table } = stage
     const { frameCycles } = this
     const frameStart = time - frameCycles
-    const slot = (cycle: number) => Math.min(table.length, Math.max(0, Math.round((cycle - frameStart) / TABLE_STEP)))
-    // Before the first change the frame holds the last value (the timeline repeats frame by frame).
-    table.fill(values[count - 1], 0, slot(at[0]))
-    for (let index = 0; index < count; index++) {
-      const from = slot(at[index])
-      const to = index + 1 < count ? slot(at[index + 1]) : table.length
-      if (to > from) table.fill(values[index], from, to)
-    }
+    stage.times = Float64Array.from(at, (cycle) => Math.min(frameCycles, Math.max(0, cycle - frameStart)))
+    stage.values = values
     stage.offset = ((frameStart % frameCycles) + frameCycles) % frameCycles
     stage.mode = 'controls'
   }
@@ -122,115 +134,129 @@ class AudioChain extends AudioWorkletProcessor {
       for (const [channel, output] of channels.entries()) output.set(input[channel] ?? input[0])
       return true
     }
-    this.stageControls(input[0].length * OVERSAMPLE)
-    // Left and right; a mono source (or a block where every stage sends its processed, mono path) runs once.
     const left = input[0]
     const right = input[1] ?? left
+    const length = left.length * STEPS
+    if (this.means[0].length !== length) this.means = [new Float64Array(length), new Float64Array(length)]
+    const [meanLeft, meanRight] = this.means
+    const { stages, chain, previous, ends, bits, stepSeconds } = this
+
+    // Each stage's place in its control timeline at the start of the block (a new timeline may have arrived).
+    const firstCycle = currentFrame * STEPS * this.stepCycles
+    const active: { stage: Stage; processor: AudioProcessor }[] = []
+    for (const stage of stages) {
+      const driver = AUDIO_DRIVERS[stage.driver]
+      if (stage.mode !== 'controls' || !driver) continue
+      this.seek(stage, firstCycle)
+      active.push({ stage, processor: (stage.processor ??= driver.createProcessor()) })
+    }
+
+    for (let index = 0; index < left.length; index++) {
+      const fromLeft = previous[0]
+      const fromRight = previous[1]
+      const stepLeft = (left[index] - fromLeft) / STEPS
+      const stepRight = (right[index] - fromRight) / STEPS
+      for (let step = 0; step < STEPS; step++) {
+        // The source runs linearly between its samples.
+        chain[0] = fromLeft + stepLeft * (step + 1)
+        chain[1] = fromRight + stepRight * (step + 1)
+        let averageLeft = chain[0] - stepLeft / 2
+        let averageRight = chain[1] - stepRight / 2
+        for (const { stage, processor } of active) {
+          const count = this.segments(stage)
+          const { input, output } = stage
+          processor.step(input, chain, stepSeconds, ends, bits, count, output)
+          input[0] = chain[0]
+          input[1] = chain[1]
+          chain[0] = output[0]
+          chain[1] = output[1]
+          averageLeft = output[2]
+          averageRight = output[3]
+        }
+        meanLeft[index * STEPS + step] = averageLeft
+        meanRight[index * STEPS + step] = averageRight
+      }
+      previous[0] = left[index]
+      previous[1] = right[index]
+    }
+
     const [outLeft, outRight] = channels
-    const stereo = this.processStereo(left, right, !sameSamples(left, right), outLeft, outRight ?? outLeft)
-    if (!stereo && outRight) outRight.set(outLeft)
+    this.downsample(0, meanLeft, outLeft)
+    if (outRight) this.downsample(1, meanRight, outRight)
     for (const output of channels.slice(2)) output.set(outLeft)
     return true
   }
 
-  /** Each stage's controls over this block, on the same sub-sample clock. */
-  private stageControls(length: number) {
-    const { frameCycles, cyclesPerSample } = this
-    const firstCycle = currentFrame * OVERSAMPLE * cyclesPerSample
-    for (const stage of this.stages) {
-      if (stage.mode !== 'controls') continue
-      if (stage.controls.length !== length) stage.controls = new Uint8Array(length)
-      const { controls, table } = stage
-      let phase = (((firstCycle - stage.offset) % frameCycles) + frameCycles) % frameCycles
-      for (let at = 0; at < length; at++) {
-        controls[at] = table[Math.floor(phase / TABLE_STEP)] ?? 0
-        phase += cyclesPerSample
-        if (phase >= frameCycles) phase -= frameCycles
+  /** Put a stage at its frame phase for source cycle `cycle`: the control word in force and the next change. */
+  private seek(stage: Stage, cycle: number) {
+    const { frameCycles } = this
+    const { times, values } = stage
+    const phase = (((cycle - stage.offset) % frameCycles) + frameCycles) % frameCycles
+    // First change after the phase (binary search); before the first change the frame holds its last word.
+    let low = 0
+    let high = times.length
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (times[middle] <= phase) low = middle + 1
+      else high = middle
+    }
+    stage.phase = phase
+    stage.next = low
+    stage.bits = values[low > 0 ? low - 1 : values.length - 1]
+  }
+
+  /** The control segments of the stage's next step into `ends` / `bits`, at their exact times; returns their count. */
+  private segments(stage: Stage): number {
+    const { frameCycles, stepCycles, ends, bits } = this
+    const { times, values } = stage
+    let base = stage.phase
+    let from = base
+    let end = base + stepCycles
+    let count = 0
+    for (;;) {
+      const limit = Math.min(end, frameCycles)
+      while (stage.next < times.length && times[stage.next] < limit) {
+        const at = times[stage.next]
+        if (at > from && count < MAX_SEGMENTS - 1) {
+          ends[count] = (at - base) / stepCycles
+          bits[count++] = stage.bits
+          from = at
+        }
+        stage.bits = values[stage.next++]
       }
+      if (end < frameCycles) break
+      // The timeline repeats frame by frame: on to the start of the frame.
+      end -= frameCycles
+      from -= frameCycles
+      base -= frameCycles
+      stage.next = 0
     }
+    ends[count] = 1
+    bits[count++] = stage.bits
+    stage.phase = end
+    return count
   }
 
-  /**
-   * Both channels through the stages at the processor rate and back. `stereo` false: the channels are equal, one
-   * runs (and the right channel's filter states follow the left). Returns whether the outputs differ.
-   */
-  private processStereo(left: Float32Array, right: Float32Array, stereo: boolean, outLeft: Float32Array, outRight: Float32Array): boolean {
-    const length = left.length * OVERSAMPLE
-    if (this.signal[0].length !== length) {
-      this.signal = [new Float32Array(length), new Float32Array(length)]
-      this.processed = [new Float32Array(length), new Float32Array(length)]
-    }
-    let [signalLeft, signalRight] = this.signal
-    let [processedLeft, processedRight] = this.processed
-
-    this.upsample(0, left, signalLeft)
-    if (stereo) this.upsample(1, right, signalRight)
-    else this.previous[1] = this.previous[0]
-
-    for (const stage of this.stages) {
-      const driver = AUDIO_DRIVERS[stage.driver]
-      if (stage.mode !== 'controls' || !driver) continue
-      stage.processor ??= driver.createProcessor(sampleRate * OVERSAMPLE)
-      // A stage that sends its processed (mono) path all through makes the channels equal again.
-      stereo = stage.processor.process(signalLeft, stereo ? signalRight : signalLeft, processedLeft, stereo ? processedRight : processedLeft, stage.controls) && stereo
-      ;[signalLeft, processedLeft] = [processedLeft, signalLeft]
-      ;[signalRight, processedRight] = [processedRight, signalRight]
-    }
-    this.signal = [signalLeft, signalRight]
-    this.processed = [processedLeft, processedRight]
-
-    this.downsample(0, signalLeft, outLeft)
-    if (stereo) this.downsample(1, signalRight, outRight)
-    else this.decimationState[1].set(this.decimationState[0])
-    return stereo
-  }
-
-  /** Linear interpolation up to the processor rate. */
-  private upsample(channel: number, input: Float32Array, signal: Float32Array) {
-    let last = this.previous[channel]
-    for (let index = 0; index < input.length; index++) {
-      const sample = input[index]
-      for (let step = 0; step < OVERSAMPLE; step++) signal[index * OVERSAMPLE + step] = last + ((sample - last) * (step + 1)) / OVERSAMPLE
-      last = sample
-    }
-    this.previous[channel] = last
-  }
-
-  /** Back to the context rate: a box mean down to DECIMATION_RATE ×, the anti-alias low-pass, a box mean again. */
-  private downsample(channel: number, signal: Float32Array, output: Float32Array) {
-    const box = OVERSAMPLE / DECIMATION_RATE
-    const reducedLength = output.length * DECIMATION_RATE
-    if (this.reduced.length !== reducedLength) this.reduced = new Float64Array(reducedLength)
-    const { reduced } = this
-    for (let index = 0; index < reducedLength; index++) {
-      let sum = 0
-      for (let step = 0; step < box; step++) sum += signal[index * box + step]
-      reduced[index] = sum / box
-    }
+  /** Back to the context rate: the anti-alias low-pass at the step rate, then the mean of each sample's steps. */
+  private downsample(channel: number, means: Float64Array, output: Float32Array) {
     const state = this.decimationState[channel]
     for (const [stage, { b0, b1, b2, a1, a2 }] of this.decimation.entries()) {
       const at = stage * 4
       let x1 = state[at], x2 = state[at + 1], y1 = state[at + 2], y2 = state[at + 3]
-      for (let index = 0; index < reducedLength; index++) {
-        const x = reduced[index]
+      for (let index = 0; index < means.length; index++) {
+        const x = means[index]
         const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
         x2 = x1; x1 = x; y2 = y1; y1 = y
-        reduced[index] = y
+        means[index] = y
       }
       state[at] = x1; state[at + 1] = x2; state[at + 2] = y1; state[at + 3] = y2
     }
     for (let index = 0; index < output.length; index++) {
       let sum = 0
-      for (let step = 0; step < DECIMATION_RATE; step++) sum += reduced[index * DECIMATION_RATE + step]
-      output[index] = sum / DECIMATION_RATE
+      for (let step = 0; step < STEPS; step++) sum += means[index * STEPS + step]
+      output[index] = sum / STEPS
     }
   }
-}
-
-function sameSamples(a: Float32Array, b: Float32Array): boolean {
-  if (a === b) return true
-  for (let index = 0; index < a.length; index++) if (a[index] !== b[index]) return false
-  return true
 }
 
 registerProcessor(AUDIO_CHAIN_PROCESSOR, AudioChain)
