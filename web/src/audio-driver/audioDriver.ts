@@ -16,13 +16,18 @@ export interface AudioDriver {
   readonly controls: readonly string[]
   /** Board signals this driver handles (validation and the UI). */
   readonly signals: Readonly<Record<string, SignalSupport>>
-  /** A processor with its own filter state, for one audio channel. */
+  /** A processor with its own filter state, for the board's audio path. */
   createProcessor(sampleRate: number): AudioProcessor
 }
 
 export interface AudioProcessor {
-  /** Process `input` into `output` (same length); `controls[i]` = control bits (driver `controls` order) at sample i. */
-  process(input: Float32Array, output: Float32Array, controls: Uint8Array): void
+  /**
+   * Process one block (all arrays the same length); `controls[i]` = control bits (driver `controls` order) at sample
+   * i. The boards' processed path is mono and takes the left (mono) input, sent to both outputs; a direct path passes
+   * each channel. For a mono block `right === left` and `outRight === outLeft`. Returns true when the outputs may
+   * differ (some samples passed direct), false when both are the processed signal all through.
+   */
+  process(left: Float32Array, right: Float32Array, outLeft: Float32Array, outRight: Float32Array, controls: Uint8Array): boolean
 }
 
 /** Control bits of a board over time (source cycles), as recorded by the board runtime. */

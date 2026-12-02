@@ -31,9 +31,9 @@ From the parts list (*Lista de material*):
 | Pin | Port | Net / part | Signal (`board.json`) |
 |---|---|---|---|
 | 12, 13 | PB0, PB1 | AIN0 from the sync slicer (Q8 2N3906, R6 10K) / AIN1 from the R23 / R24 tap of the level divider | `syncComparatorPlus`, `syncComparatorMinus` |
-| 14 | PB2 | SOMI (inverted audio path) | `audioInverted` |
-| 15 | PB3 | SOMN (normal audio path) | `audioNormal` |
-| 16 | PB4 | VOL (audio volume) | `audioVolume` |
+| 14 | PB2 | SOMI: closes IC1B, charging the hold capacitor C23 with the audio inverted by IC4B | `audioInverted` |
+| 15 | PB3 | SOMN: closes IC1A, charging C23 with the audio | `audioNormal` |
+| 16 | PB4 | VOL: closes IC1C (R38 across R33), IC4A gain about 1.3 instead of 5.7 | `audioVolume` |
 | 18 | PB6 | R5, Q10, Q11 (SCART switching) | `scartSwitch` |
 | 11 | PD6 | IC1D, Q9, Q14 (clamp) | `clamp` |
 | 6, 7, 8 | PD2, PD3, PD4 | 4051 A, B, C | `muxA`, `muxB`, `muxC` |
@@ -48,10 +48,34 @@ C3; the white level is a clamp level, not a 4051 input.
 | | Input | Output |
 |---|---|---|
 | Video | SCART (CVBS in) | SCART (4051 output) |
-| Audio | SCART (audio in) | SCART (4066 / LM358 audio path output) |
+| Audio | SCART audio in, through the 4053 (IC5) Z section; one channel (mono) | IC4A through R30 / C18 and R31 / C19 to both SCART audio outputs (mono) |
 
 The firmware scrambles / descrambles the audio by spectral inversion: SOMI (inverted) and SOMN (normal) are
 closed alternately every half line, see the [CV11 firmware audio notes](../../firmware/cv11-encoder+decoder/README.md#audio-spectral-inversion).
+
+## Audio path
+
+Read from [`schematic.png`](schematic.png) (bottom left). The path is mono: one input, the same output on both
+SCART audio outputs.
+
+| Stage | Parts | What it does |
+|---|---|---|
+| Input | IC5 4053, Z section | the SCART audio in |
+| Inverter | IC4B LM358, R41 / R40 47K (gain −1), bias R36 100K / R42 47K / C24 1 µF | the inverted copy |
+| Switches | IC1A 4066 (control SOMN, PB3): the audio; IC1B (control SOMI, PB2): the inverted copy | pick the copy |
+| Hold | R39 3.3K, C23 5.6 nF | a closed switch charges C23 (τ = 18.5 µs); open switches hold it |
+| Amplifier | IC4A LM358 through R37 22K; R33 4.7K / R34 1K + C17 10 µF | gain 1 + R33 / R34 = 5.7 |
+| Volume | IC1C 4066 (control VOL, PB4), R38 180R | puts R38 across R33: gain about 1.3 |
+| Output | R30 100R / C18 22 µF, R31 100R / C19 22 µF | to the SCART audio outputs |
+
+R32 and R43 (1.2K) load the op-amp outputs to ground. As drawn, C21 (22 nF) goes from IC4A's + input to ground:
+with R37 that would be a 330 Hz low-pass, far below the audio band, so it is probably wired or valued differently
+on the board; the lab does not model it.
+
+So the CV11 samples the audio: each switch pulse charges C23 part of the way towards the normal or inverted copy,
+and C23 holds the value until the next pulse. The decoder firmware leaves SOMI and VOL on when the signal is not
+coded (the audio passes inverted, at the low gain) and turns VOL off in coded mode, where the short pulses
+charge C23 less: the 5.7 gain makes up for it. The lab's `spectralInversion` audio driver models this circuit.
 
 ## 4051 inputs
 

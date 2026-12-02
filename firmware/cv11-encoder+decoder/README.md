@@ -134,8 +134,15 @@ This is what the manifest's audio driver `spectralInversion` models.
 
 The audio is sampled at 31.25 kHz with its sign flipped on every sample: that multiplies it by ±1 at the line
 rate, which mirrors its spectrum around the line frequency, 15.625 kHz (frequency inversion: a tone at *f*
-comes out at about 15.625 kHz − *f*). The LM358 on the board filters the result. The same switching scrambles
-and descrambles, since inverting twice restores the original. The V5 and V6 boards have the same normal /
+comes out at about 15.625 kHz − *f*). The same switching scrambles and descrambles, since inverting twice
+restores the original.
+
+The audio circuit, from the [CV11 schematic](../../hardware/cv11/schematic.png) (see the
+[board notes](../../hardware/cv11/README.md#audio-path)): SOMN closes IC1A (the audio), SOMI closes IC1B (the
+audio inverted by IC4B); both charge the hold capacitor C23 (5.6 nF) through R39 (3.3K), τ = 18.5 µs, and hold
+it while open. IC4A amplifies it: gain 5.7 with VOL off, about 1.3 with VOL on (IC1C puts R38 180R across R33).
+So in uncoded mode (SOMI and VOL on) the audio passes inverted at the low gain, and coded mode (VOL off) makes up
+for the short samples with about 13 dB more gain. The V5 and V6 boards have the same normal /
 inverted audio switch on a 4053 ([V5 audio path](../../hardware/v5/README.md#audio-path)); with their Cabovisão
 firmware (not available) they handled the audio the same way, toggling SOM_INV (PB5) every half line.
 
@@ -164,7 +171,8 @@ main loop, sync-edge sampling and `r21` phase lock.
   A clamp pulse (PD6, +6.9 to +9.3 µs) fires on line starts outside broad pulses, with the same timing either
   way.
 - **Audio.** It closes SOMI before every line start and SOMN before every mid-line, in step with the decoder.
-  The two ±1 sequences therefore cancel. VOL and SCART stay off.
+  The two ±1 sequences therefore cancel. VOL stays on (the low IC4A gain, about 1.3): the decoder's gain of 5.7
+  in coded mode then brings the audio back to about its original level. SCART stays off.
 
 ## Build
 
@@ -196,9 +204,9 @@ grey-ramp source), from several power-up phases:
 Fed a plain PAL signal, the decoder stays in uncoded mode and passes it through.
 
 Audio, headless through the lab's audio path (`audio-driver/audioWorklet.ts` with the controls both boards
-recorded): a 1 kHz tone (0.5) leaves the encoder only as its mirror image at 14.6 kHz (0.19; the 1 kHz tone is
-gone) and the decoder as 1 kHz again (0.12, about −13 dB; the mirror image 17 dB below it). The level loss comes
-from the model's 12 kHz output filter and sample-and-hold, not from the firmware.
+recorded): a 1 kHz tone (0.5) leaves the encoder only as its mirror image at 14.6 kHz (the 1 kHz tone is gone)
+and the decoder as 1 kHz again at 0.41 (−1.7 dB), flat within 1 dB from 300 Hz to 10 kHz; the mirror image
+stays 26 dB below it at 1 kHz (13 dB at 10 kHz, where the encoder's samples settle least).
 
 In the browser lab: load *CV11 Encoder + Decoder* in the Firmware panel and start the emulators. The *Encoded*
 screen shows the inverted picture and rolls (no equalizing pulses); *Decoded* shows the source. On the scope, zoom

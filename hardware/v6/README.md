@@ -23,6 +23,26 @@ inverted audio on the 4053, frequency inversion) are the same as on the V5: see 
 [V5 pin table](../v5/README.md#mcu-pins-ic3), [connections](../v5/README.md#connections),
 [4051 inputs](../v5/README.md#4051-inputs), [audio path](../v5/README.md#audio-path) and [`board.json`](board.json).
 
+## Audio path
+
+Read from [`schematic-v6.png`](schematic-v6.png) (IC6 LM358, IC7 4053, bottom left).
+
+| Stage | Parts | What it does |
+|---|---|---|
+| Input | AIL+MONO (X1 pin 6) through C21 47 µF = SOM_CODIF | the processed path takes the left / mono channel only |
+| Inverter | IC6A, R41 / R40 47K (gain −1), bias R3600 100K / R42 2.7K / C24 1 µF | the inverted copy |
+| Switch | 4053 X: X0 = SOM_CODIF, X1 = IC6A output, A = SOM_INV (PB5) | one copy is always connected (no hold) |
+| Filter | R39 3.3K, C23 5.6 nF to ground; R37 / R3500 10K, C20 10 nF from the + input to ground, C22 10 nF from the R37 / R3500 node to the − input | low-pass |
+| Amplifier | IC6B, R33 24K / R34 1K | gain 25 at low frequencies |
+| Output | R30 / C18 → SOM_OUT_L, R31 / C19 → SOM_OUT_R (the same signal) | mono |
+| Output select | 4053 Y / Z: Y0 = AIL, Z0 = AIR (direct, stereo), Y1 / Z1 = SOM_OUT; B, C = SOM_DIR (PD0), R45 10K pull-up | to AOL / AOR (X1 pins 3 / 1) |
+
+R3200 and R43 (1.2K) load the op-amp outputs to ground. C22 goes to IC6B's − input rather than to its output:
+from the drawn values the response from the 4053 to SOM_OUT is 25 (28 dB) at 100 Hz, 16.5 at 1 kHz, 5.5 at
+3 kHz, 1.65 at 10 kHz and 1.16 at 15.6 kHz (it tends to −R33 / R37 = −2.4 at high frequencies). A gain of 25
+would clip line-level audio, so the board was probably fed a lower level or built with other values; the lab models
+only the R39 / C23 low-pass at unity gain.
+
 ## Files
 
 | File | Content |

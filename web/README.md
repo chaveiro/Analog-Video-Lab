@@ -391,11 +391,15 @@ decoder); the last one loaded is remembered. See the [firmware index](../firmwar
 ### Audio drivers
 
 `src/audio-driver/audioDriver.ts` defines `AudioDriver`: the board signals it reads (`controls`), the signals it
-handles (validation) and `createProcessor(sampleRate)` → `process(input, output, controls)`, one control word per
-audio sample. `audioDrivers.ts` registers drivers by the firmware.json `audioDriver` name (`none` = no audio).
+handles (validation) and `createProcessor(sampleRate)` → `process(left, right, outLeft, outRight, controls)`, one
+control word per audio sample: the boards' processed path is mono and takes the left (mono) input, sent to both
+outputs; a direct path keeps each channel (it returns whether the outputs may differ). `audioDrivers.ts` registers
+drivers by the firmware.json `audioDriver` name (`none` = no audio).
 `spectralInversion.ts` is the CV11 / V5 / V6 scheme: the audio switched between its normal and inverted copy every
-half line, then low-pass filtered (on the CV11 the switch pulses sample the audio and the filter capacitor holds it
-between them). Each board snapshot carries its audio driver's controls over the frame (`BoardSnapshot.audio`, one
+half line, then low-pass filtered. On the CV11 (from its schematic) a closed switch charges the hold capacitor C23
+through R39 (τ = 18.5 µs), open switches hold it, and VOL sets the output amplifier's gain (5.7 off, about 1.3
+on); the V5 / V6 switched path has the same RC. Each board snapshot carries its audio driver's controls over the
+frame (`BoardSnapshot.audio`, one
 bit per control on the source time axis).
 
 Playback (`lab/useLabAudio.ts`): once the loaded firmware has an audio driver, the Original panel's `<video>` is
@@ -405,11 +409,15 @@ that runs the source audio through each program on the screen's path, then a gai
 stage its board's controls (`off` while the board does not run: silence; `through` for a board without audio
 controls). The worklet lays the last frame's controls on the audio clock frame by frame, as the TV screens repeat
 the last mux timeline: context sample *n* is source cycle *n* · `cyclesPerSecond` / `sampleRate` (mod one
-frame) in every stage, so an encoder's ±1 switching meets the decoder's at the same line phase. The whole chain
-runs at 4× the context rate (192 kHz at 48 kHz: 6 samples per half line, the switch pulses resolved) with no
-resampling between stages, then a box average back to the context rate. Checked headless with the CV11 pair: a
-1 kHz tone comes out of the encoder at 14.6 kHz only (the 1 kHz tone is gone) and out of the decoder at 1 kHz
-(about −13 dB, the mirror image 17 dB below it).
+frame) in every stage, so an encoder's ±1 switching meets the decoder's at the same line phase. The processed
+path takes the left channel (V5 / V6: SOM_CODIF = AIL+MONO; the CV11 has one audio input) and sends it to both
+outputs; a direct path (V5 / V6 SOM_DIR low) keeps stereo. A mono source, or a block where every stage sends its
+processed path, runs once. It runs at 32× the context rate
+(1.536 MHz at 48 kHz: 0.65 µs steps; at 4× the 5.2 µs steps beat with the line rate into audible tones) with no
+resampling between stages, then back to the context rate through a 16 kHz 4th-order low-pass (the sampling
+images around 31.25 kHz would fold into the audio band). Checked headless with the CV11 pair: a 1 kHz tone comes
+out of the encoder at 14.6 kHz only (the 1 kHz tone is gone) and out of the decoder at 1 kHz, −1.7 dB, flat
+within 1 dB from 300 Hz to 10 kHz (the mirror image 26 dB below it at 1 kHz).
 
 ## Signal model (PAL driver)
 

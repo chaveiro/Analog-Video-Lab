@@ -6,10 +6,15 @@ import type { AudioDriver, AudioProcessor } from './audioDriver'
  * low-pass filtered. The same switching descrambles.
  *
  * Controls (board.json signals; a board wires some of them):
- * - V5 / V6: `audioInvert` (SOM_INV, 4053 X: 1 = inverted copy), `audioDirect` (SOM_DIR, 4053 Y / Z: 0 = the
- *   direct SCART audio, 1 = the switched and filtered path; R45 pulls it down on the V5, up on the V6).
- * - CV11: `audioNormal` (SOMN) / `audioInverted` (SOMI) close the normal / inverted path for a short pulse
- *   (sample and hold on the filter), `audioVolume` (VOL) passes the audio unprocessed.
+ * - V5 / V6 (hardware/v6/schematic-v6.png): `audioInvert` (SOM_INV, 4053 X: 0 = SOM_CODIF, the left / mono input;
+ *   1 = its copy inverted by IC6A), then R39 3.3K / C23 5.6 nF and IC6B to SOM_OUT; `audioDirect` (SOM_DIR, 4053 Y /
+ *   Z: 0 = the direct SCART audio, stereo; 1 = SOM_OUT on both outputs; R45 pulls it down on the V5, up on the V6).
+ *   The IC6B stage (C20 / C22 network, gain 25) is not modelled: only the R39 / C23 low-pass, at unity gain.
+ * - CV11 (hardware/cv11/schematic.png): IC1A (SOMN) passes the audio, IC1B (SOMI) its copy inverted by IC4B
+ *   (R40 / R41 47K, gain -1), both into R39 3.3K and the hold capacitor C23 5.6 nF: a closed switch charges C23
+ *   (τ = R39 · C23 = 18.5 µs), open switches hold it (IC4A input, R37 22K). IC4A (non-inverting, R33 4.7K / R34
+ *   1K) amplifies it; VOL closes IC1C, which puts R38 180R across R33 and lowers the gain: with VOL off (coded mode)
+ *   the gain is 5.7 instead of about 1.3, making up for the short sampling pulses.
  * Polarities not read from a schematic are emulator choices.
  */
 
@@ -18,34 +23,45 @@ const AUDIO_DIRECT = 1 << 1
 const AUDIO_NORMAL = 1 << 2
 const AUDIO_INVERTED = 1 << 3
 const AUDIO_VOLUME = 1 << 4
-/** RC low-pass after the switch (V5 / V6 R / C before IC6B), emulator value. */
-const LOW_PASS_HZ = 12_000
+/** R39 3.3K · C23 5.6 nF: the CV11 hold capacitor's charge time; the V5 / V6 have the same parts after the switch. */
+const SWITCH_RC_S = 3.3e3 * 5.6e-9
+/** CV11 IC4A gain: 1 + R33 / R34, and with VOL on 1 + (R33 ∥ (R38 + 4066 on-resistance, ~150 Ω)) / R34. */
+const parallel = (a: number, b: number) => (a * b) / (a + b)
+const GAIN_VOL_OFF = 1 + 4.7e3 / 1e3
+const GAIN_VOL_ON = 1 + parallel(4.7e3, 180 + 150) / 1e3
 
 function createProcessor(sampleRate: number): AudioProcessor {
-  const alpha = 1 - Math.exp((-2 * Math.PI * LOW_PASS_HZ) / sampleRate)
+  const charge = 1 - Math.exp(-1 / (sampleRate * SWITCH_RC_S))
   let filtered = 0
-  let held = 0
-  /** CV11: the board samples through SOMN / SOMI pulses; once one was seen, open switches hold the last sample. */
+  /** CV11: once SOMN, SOMI or VOL was seen, the audio always goes through the hold capacitor. */
   let sampleAndHold = false
   return {
-    process(input, output, controls) {
-      for (let index = 0; index < input.length; index++) {
+    process(left, right, outLeft, outRight, controls) {
+      let direct = false
+      for (let index = 0; index < left.length; index++) {
         const bits = controls[index]
-        const sample = input[index]
-        if (bits & AUDIO_VOLUME) {
-          output[index] = sample
+        // The processed path takes the left (mono) input: V5 / V6 SOM_CODIF = AIL+MONO; the CV11's one audio input.
+        const sample = left[index]
+        if (bits & (AUDIO_NORMAL | AUDIO_INVERTED | AUDIO_VOLUME)) sampleAndHold = true
+        if (sampleAndHold) {
+          // CV11: a closed switch charges C23 towards its copy, open switches hold it; IC4A amplifies it.
+          if (bits & AUDIO_NORMAL) filtered += charge * (sample - filtered)
+          if (bits & AUDIO_INVERTED) filtered += charge * (-sample - filtered)
+          outLeft[index] = outRight[index] = filtered * (bits & AUDIO_VOLUME ? GAIN_VOL_ON : GAIN_VOL_OFF)
           continue
         }
-        // CV11: a closed path samples the normal or inverted copy, the filter capacitor holds it in between.
-        if (bits & AUDIO_NORMAL) held = sample
-        else if (bits & AUDIO_INVERTED) held = -sample
-        else if (!sampleAndHold && !(bits & (AUDIO_DIRECT | AUDIO_INVERT))) held = sample
-        if (bits & (AUDIO_NORMAL | AUDIO_INVERTED)) sampleAndHold = true
-        // V5 / V6: SOM_INV picks the copy, SOM_DIR the direct or the switched path.
-        const switched = sampleAndHold ? held : bits & AUDIO_INVERT ? -sample : sample
-        filtered += alpha * (switched - filtered)
-        output[index] = bits & AUDIO_DIRECT || sampleAndHold ? filtered : sample
+        // V5 / V6: SOM_INV picks the copy; SOM_DIR sends the processed (mono) audio to both outputs, or the direct
+        // SCART audio (stereo).
+        filtered += charge * ((bits & AUDIO_INVERT ? -sample : sample) - filtered)
+        if (bits & AUDIO_DIRECT) {
+          outLeft[index] = outRight[index] = filtered
+        } else {
+          outLeft[index] = sample
+          outRight[index] = right[index]
+          direct = true
+        }
       }
+      return direct
     },
   }
 }
@@ -56,10 +72,10 @@ export const spectralInversionDriver: AudioDriver = {
   controls: ['audioInvert', 'audioDirect', 'audioNormal', 'audioInverted', 'audioVolume'],
   signals: {
     audioInvert: { role: 'audio control', note: 'SOM_INV: 1 = inverted audio copy' },
-    audioDirect: { role: 'audio control', note: 'SOM_DIR: 0 = direct audio, 1 = switched and filtered path' },
-    audioNormal: { role: 'audio control', note: 'SOMN: closes the normal audio path' },
-    audioInverted: { role: 'audio control', note: 'SOMI: closes the inverted audio path' },
-    audioVolume: { role: 'audio control', note: 'VOL: audio passed unprocessed' },
+    audioDirect: { role: 'audio control', note: 'SOM_DIR: 0 = direct audio (stereo), 1 = the processed path (mono, from the left input) on both outputs' },
+    audioNormal: { role: 'audio control', note: 'SOMN: normal audio path' },
+    audioInverted: { role: 'audio control', note: 'SOMI: inverted audio path' },
+    audioVolume: { role: 'audio control', note: 'VOL: lowers the output amplifier gain (5.7 to about 1.3)' },
   },
   createProcessor,
 }

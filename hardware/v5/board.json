@@ -17,7 +17,7 @@
     { "pin": 14, "port": "PB2", "signal": "dataWindow", "dir": "out", "description": "LEIT_DADOS: data read window" },
     { "pin": 15, "port": "PB3", "signal": "vcxoPull", "dir": "out", "description": "VCO: pulls the crystal up / down" },
     { "pin": 16, "port": "PB4", "signal": "clamp", "dir": "out", "description": "CLAMP_CONTROL: clamp pulse in the back porch" },
-    { "pin": 17, "port": "PB5", "signal": "audioInvert", "dir": "out", "description": "SOM_INV: audio inversion select, 4053 audio switch; also R320 into the 4051 X3 DAC" },
+    { "pin": 17, "port": "PB5", "signal": "audioInvert", "dir": "out", "description": "SOM_INV: 4053 X select A (0 = SOM_CODIF, the normal audio; 1 = its copy inverted by IC6A); also R320 into the 4051 X3 DAC" },
     { "pin": 18, "port": "PB6", "signal": "scartSwitch", "dir": "out", "description": "SCART_ACTIV: SCART switching" },
     { "pin": 19, "port": "PB7", "signal": "vcxoLocked", "dir": "out", "description": "net PB7 to header SV1 (the V41 firmware's VCXO-locked output); also R310 into the 4051 X3 DAC" },
     { "pin": 7, "port": "PD3", "signal": "muxC", "dir": "out", "description": "SEL3, 4051 select C" },
@@ -25,7 +25,7 @@
     { "pin": 9, "port": "PD5", "signal": "muxA", "dir": "out", "description": "SEL1, 4051 select A" },
     { "pin": 6, "port": "PD2", "signal": "syncLine", "dir": "in", "description": "SYNC_LN: sync comparator (LM393) output, INT0" },
     { "pin": 3, "port": "PD1", "signal": "whiteLevel", "dir": "in", "description": "BRANCO: white level comparator (LM393) output" },
-    { "pin": 2, "port": "PD0", "signal": "audioDirect", "dir": "out", "description": "SOM_DIR: direct audio select, 4053 audio switch" },
+    { "pin": 2, "port": "PD0", "signal": "audioDirect", "dir": "out", "description": "SOM_DIR: 4053 Y / Z select B / C (0 = direct AIL / AIR, 1 = SOM_OUT, the processed audio); R45 (marked Retirar) pulls it down" },
     { "pin": 5, "port": "XTAL1", "signal": "crystalIn", "dir": "clock", "description": "crystal (VCXO)" },
     { "pin": 4, "port": "XTAL2", "signal": "crystalOut", "dir": "clock", "description": "crystal" }
   ],

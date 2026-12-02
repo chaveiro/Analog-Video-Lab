@@ -8,7 +8,7 @@
 ;
 ; Board: CV11, AT90S1200 at 10 MHz. Input: a standard PAL signal (the source). PB0 / PB1: sync comparator
 ; (ACSR bit 5 high above the sync slice level, low in sync). PORTD: 4051 select on PD2-PD4 (0x00 video,
-; 0x04 inverted video, 0x14 sync), PD6 clamp. PB2 SOMI / PB3 SOMN: audio switches (PB4 VOL and PB6 SCART off).
+; 0x04 inverted video, 0x14 sync), PD6 clamp. PB2 SOMI / PB3 SOMN: audio switches, PB4 VOL on (PB6 SCART off).
 ;
 ; The coded signal: what CV11f needs, plus everything it ignores scrambled as well. Half lines h count from 0 at
 ; line 1 (h = 2 * (line - 1), + 1 for the second half); field 1 is h 0-624, field 2 h 625-1249.
@@ -74,6 +74,7 @@
 ; PORTB
 .equ SOMI = 2
 .equ SOMN = 3
+.equ VOL  = 4                   ; on: IC4A gain about 1.3 (the decoder's VOL off, 5.7, makes up for the sampling)
 
 .equ HALF_LINES = 1250          ; one frame
 
@@ -151,14 +152,14 @@ half_line:
         rcall   delay
         nop                             ; 136
         out     PORTD, codeC            ; 137   clamp off: +9.3 µs
-        nop
+        ldi     r30, 1 << VOL
         nop
         nop
         nop
         nop
         nop
         out     PORTD, codeD            ; 144   D: +9.9 µs (the middle of the decoder's black gap)
-        out     PORTB, zero             ; 145   audio switch open: the sample is held
+        out     PORTB, r30              ; 145   audio switch open: the sample is held (VOL stays on)
 
 ; --- Phase lock and half-line parity, on line starts ------------------------------------------------------------------
         sbrc    r19, 0
@@ -259,9 +260,9 @@ equalizing:                             ; no equalizing pulse: black all through
         ldi     codeD, BLACK
 
 audio:
-        ldi     r29, 1 << SOMN          ; mid-line: normal audio path
+        ldi     r29, (1 << SOMN) | (1 << VOL) ; mid-line: normal audio path
         sbrc    r19, 0
-        ldi     r29, 1 << SOMI          ; line start: inverted audio path
+        ldi     r29, (1 << SOMI) | (1 << VOL) ; line start: inverted audio path
 
 ; =====================================================================================================================
 ; Wait for the next overflow, sample the comparator for the field sync search, reload Timer0
@@ -297,7 +298,8 @@ reset:
         out     DDRB, r31
         clr     zero
         out     PORTD, zero
-        out     PORTB, zero
+        ldi     r31, 1 << VOL
+        out     PORTB, r31
         out     GIMSK, zero
         out     ACSR, zero
         clr     r19

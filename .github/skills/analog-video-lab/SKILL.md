@@ -71,7 +71,7 @@ Never bypass this chain by hard-coding an encoded or decoded image.
 | `lab/useLabRuntime.ts` | Hook: load a firmware (images from firmware.json, remembered in `analog-video-lab:firmware`), drive `labWorker.ts`, snapshots, run state, flash / EEPROM per program. |
 | `video-driver/videoDriver.ts` | Driver contract (`VideoStandardDriver`: `cyclesPerSecond`, `signals`, `signalAt(chain)`, `inputVoltageAtCycle`, `comparator`, `digitalInput`, `drawFrame(chain, key)`) and helpers: `MUX` signal ids, mux chain, timelines (`at`, `codes`, `levels`), `chainMuxAt`, line ranges. |
 | `video-driver/pal.ts`, `video-driver/videoStandard.ts` | PAL driver (timing, levels, zones, raster, board inputs, `drawFrame`) and the registry by firmware.json `videoDriver` name. |
-| `audio-driver/audioDriver.ts`, `spectralInversion.ts`, `audioDrivers.ts`, `audioStage.ts`, `audioWorklet.ts` | Audio driver contract (controls, signals, `createProcessor` → `process(input, output, controls)`), the CV11 / V5 / V6 spectral inversion driver (CV11: switch pulses sample and the filter holds), registry by `audioDriver` name (`none`); the AudioWorklet (`lab-audio-chain`, one per TV screen) running the source audio through every program on the screen's path at 4× the context rate, controls laid on the audio clock by source cycle mod frame; `lab/useLabAudio.ts` builds the Web Audio graph (player → Original gain; player → chain node → TV gain) and posts each board's controls per snapshot. |
+| `audio-driver/audioDriver.ts`, `spectralInversion.ts`, `audioDrivers.ts`, `audioStage.ts`, `audioWorklet.ts` | Audio driver contract (controls, signals, `createProcessor` → `process(left, right, outLeft, outRight, controls)` → outputs may differ), the CV11 / V5 / V6 spectral inversion driver (CV11: switch pulses charge the hold capacitor C23; processed path = left input on both outputs, direct path stereo), registry by `audioDriver` name (`none`); the AudioWorklet (`lab-audio-chain`, one per TV screen) running the source audio through every program on the screen's path at 32× the context rate, controls laid on the audio clock by source cycle mod frame; `lab/useLabAudio.ts` builds the Web Audio graph (player → Original gain; player → chain node → TV gain) and posts each board's controls per snapshot. |
 | `avr-emulator/mcu.ts` | MCU profiles by firmware.json `mcu` (AT90S1200: flash 512 words, EEPROM 64, 3-level stack, ports B (8) / D (7), comparator PB0 / PB1, I/O addresses, quirks). |
 | `avr-emulator/avrBoard.ts`, `ihex.ts` | `createBoard(BoardConfig, driver)`: avr8js core with the profile's timing, wired by the board (mux switches, VCXO, audio controls, comparator / digital inputs from the driver), upstream mux replay, history, snapshots. Intel HEX parsing. |
 | `avr-emulator/labRuntime.ts` | `createLabRuntime(programs, driver)`: every board in one thread (headless parity checks); `LabSnapshot`, `RuntimeProgram`, `RunState`. |
@@ -327,7 +327,10 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
   has an audio driver, the Original and each TV screen whose path has one get an **Audio / Muted** button (next to
   Color / B&W; one panel heard at a time: Original by default, unmuting a panel mutes the others, the choice kept in local storage `analog-video-lab:audible`; ☰ Sound = master, it mutes the player feeding the graph).
   Do not resample between stages (a 48 kHz hop delays ~25 µs, near a half line, and breaks the decoder's
-  cancellation): one worklet runs the whole path.
+  cancellation): one worklet runs the whole path at 32× the context
+  rate (at 4× the 5.2 µs steps beat with the line rate into tones at 4.5 kHz ± f), back through a 16 kHz
+  4th-order low-pass. The processed path takes the left channel (both outputs); a direct path keeps stereo; a mono
+  source (or a block fully on the processed path) runs once. About 7% of a core per encoder + decoder path.
 - Audio scrambling = spectral (frequency) inversion around the line frequency, 15.625 kHz (`audioDriver`
   `spectralInversion`): the audio is switched between a normal and an inverted (LM358) copy every half line
   (32 µs), i.e. multiplied by ±1 at the line rate, then low-pass filtered; the same switching descrambles.
@@ -336,11 +339,22 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
     `0xC3` nominal) closes SOMI (PB2) or SOMN (PB3) on alternate half lines (`r19` bit 0, flipped by the main
     loop) for a short pulse ended at a fixed TCNT0 (`0xCD`–`0xD1`): 31.25 kHz sampling with alternating sign.
     PD6 drives the clamp switches (IC1D, Q9 to black; Q14 inverted video to white), not a data window.
+    Audio circuit (hardware/cv11/schematic.png): SOMN -> IC1A (audio), SOMI -> IC1B (audio inverted by IC4B,
+    R40 / R41 47K) -> R39 3.3K -> hold capacitor C23 5.6 nF (τ 18.5 µs: a pulse charges it, open switches hold
+    it) -> R37 22K -> IC4A (R33 4.7K / R34 1K: gain 5.7; VOL closes IC1C, R38 180R across R33: gain ~1.3).
+    Decoder: uncoded = SOMI + VOL on (inverted, low gain), coded = VOL off (+13 dB for the short samples).
+    Our encoder keeps VOL on, so encoder + decoder is about unity (1 kHz −1.7 dB, flat 300 Hz-10 kHz).
+    The decoder's SOMI / SOMN pulses: 2.1-18.2 / 34.1-50.2 µs; the encoder's: 2.0-11.4 / 34.0-43.4 µs.
   - V5 / V6 (schematic): IC6A inverts SOM_CODIF (SCART audio in); 4053 X (A = SOM_INV PB5) picks normal /
     inverted -> RC low-pass -> IC6B -> SOM_OUT; 4053 Y / Z (B, C = SOM_DIR PD0) send the direct audio or
     SOM_OUT to the SCART outputs. R45 pulls SOM_DIR down on the V5 (marked *Retirar*) and up on the V6. With their
     Cabovisão firmware the V5 / V6 scrambled the audio like the CV11 (user's information); that firmware is not
     available, so V5 / V6 audio is untested; `spectralInversion` already handles `audioInvert` / `audioDirect`.
+    V6 schematic (hardware/v6/README.md "Audio path"): SOM_CODIF = AIL+MONO (X1 pin 6) via C21; 4053 X0 = it, X1 =
+    IC6A inverted; R39 3.3K / C23 5.6 nF; R37 / R3500 10K, C20 10 nF (+ to GND), C22 10 nF to IC6B's − input;
+    IC6B R33 24K / R34 1K (gain 25 at LF, ~1.65 at 10 kHz); Y0 / Z0 = AIL / AIR direct, Y1 / Z1 = SOM_OUT (mono).
+    The lab models only R39 / C23 at unity gain (gain 25 would clip line level: doubtful values), and does not
+    model pull resistors (an undriven SOM_DIR reads 0 = direct, wrong for the V6's R45 pull-up).
   - V41 encoder / decoder / overlay on a V5 / V6: `DDRB = FC` with PB5 never set (audio never inverted),
     `DDRD = 38` (PD0 input), so R45 decides: original audio on the V5, filtered normal audio on the V6;
     scrambled audio is not descrambled. Their `audioDriver` is `none`.

@@ -10,7 +10,7 @@
 ;
 ; Board: CV11, AT90S1200 at 10 MHz (fixed crystal). PB0 / PB1: sync comparator (ACSR bit 5 ACO high above the
 ; sync slice level, low in sync). PD2-PD4: 4051 select, PD6: clamp switches. PB2 SOMI (inverted audio), PB3 SOMN
-; (normal audio), PB4 VOL (audio unprocessed), PB6 SCART switching.
+; (normal audio), PB4 VOL (lower audio gain), PB6 SCART switching.
 ;
 ; PORTD values written as a whole (bits 2-4 select the 4051 input, PD6 = clamp):
 ;   0x00  X0  video          the input as received
@@ -40,7 +40,7 @@
 ;   r8, r9                                   +9.7, +10.1 µs  (states 8..15 only)
 ;
 ; Uncoded (r19 bit 4 = 0, after reset): every code is 0x00, the input passes through (a clamp pulse on the back
-; porch), VOL is on (audio unprocessed). The interrupt measures the sync edge on every line start (r21 = 0xC0 +
+; porch), VOL and SOMI are on (the audio passes inverted, at the low gain). The interrupt measures the sync edge on every line start (r21 = 0xC0 +
 ; number of low samples among r10..r14, so the lock puts the edge between the 2nd and 3rd sample) and moves the
 ; half-line parity when there is no sync at line start. It also looks for the vertical sync: r16 (the comparator
 ; sampled at about +20 µs) is low only inside broad pulses; r20 counts consecutive half lines with r16 low, and
@@ -107,7 +107,7 @@
 ; PORTB bits
 .equ SOMI = 2               ; inverted audio path
 .equ SOMN = 3               ; normal audio path
-.equ VOL  = 4               ; audio unprocessed
+.equ VOL  = 4               ; lower audio gain (IC1C puts R38 across R33)
 .equ SCART = 6              ; SCART switching
 
 ; Registers
