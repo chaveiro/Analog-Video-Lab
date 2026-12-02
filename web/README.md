@@ -64,7 +64,7 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   `analog-video-lab:audible`), so after a reload with **Auto-start emulators** the same panel (e.g. *Decoded*) is
   heard again (browsers keep audio paused until the first click on the page). ☰ **Sound** stays the master switch (switching a panel's audio on
   turns it on). Firmware without audio (V41,
-  overlay) shows no button.
+  overlay) shows no button and the Original is always heard (also after an audio firmware muted it).
 - Per panel: **TV / Raw** (visible picture, or all 625 lines including sync, burst and VBI, interlaced) and
   **Color / B&W**; **↗** expands a panel to the full row (4:3, fitted to the window); **⛶** (or a
   double-click on an output screen) shows it full screen, Esc leaves.

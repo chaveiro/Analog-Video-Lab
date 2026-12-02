@@ -119,14 +119,16 @@ export function useLabAudio({ video, lab, snapshot, driver, audible }: {
     }
   }, [video, lab, firmwareAudio, driver])
 
-  // Panel gains (a short ramp avoids clicks).
+  // Panel gains (a short ramp avoids clicks). A firmware without audio has no audio buttons: the Original (a player
+  // already routed into the graph by an earlier firmware) is then always heard, as an unrouted player would be.
   useEffect(() => {
     const context = contextRef.current
     if (!context) return
     for (const [panel, gain] of gainsRef.current) {
-      gain.gain.setTargetAtTime((audible[panel] ?? defaultAudible(panel)) ? 1 : 0, context.currentTime, RAMP_S)
+      const heard = firmwareAudio ? (audible[panel] ?? defaultAudible(panel)) : panel === SOURCE
+      gain.gain.setTargetAtTime(heard ? 1 : 0, context.currentTime, RAMP_S)
     }
-  }, [audible, graph])
+  }, [audible, graph, firmwareAudio])
 
   // Every stage gets its board's audio controls of the last emulated frame.
   useEffect(() => {
