@@ -9,18 +9,26 @@
  * driver's raster geometry, and hands it over as RGBA pixels.
  * The scopes, frame canvases and the firmware comparator talk exclusively to
  * a driver, so PAL can be replaced by e.g. NTSC by implementing this
- * interface and selecting it in `videoStandard.ts`.
+ * interface and registering it in `videoStandard.ts`; a firmware.json picks
+ * it by name (`videoDriver`).
+ *
+ * The driver never sees MCU ports: the board layer (avr-emulator) turns port
+ * writes into mux signal ids (`MUX`) through the board wiring, and asks the
+ * driver for the board input signals it models (`comparator`, `digitalInput`).
  */
 
-export type PortEvent = { cycle: number; port: 'B' | 'D'; value: number }
+import type { SignalSupport } from '../lab/signals'
+
+/** Mux signal id (a `MUX` value): which 4051 input the board's select lines pick. */
 export type MuxCode = number
-export type SignalLayer = 'original' | 'encoded' | 'decoded'
-/** Firmware port writes feeding a layer: `encoded` uses the encoder, `decoded` both (encoder, then decoder). */
+/** One 4051 switch: source time, selected signal and, for a board DC level (`levelDac`), its volts. */
+export type MuxEvent = { cycle: number; code: MuxCode; level: number }
 /**
- * Firmware 4051 mux timelines feeding a layer: `encoded` uses the encoder, `decoded` both (encoder, then decoder).
- * Typed arrays, built once per snapshot in the firmware worker and passed on without per-event objects.
+ * Firmware 4051 mux timelines along a signal path, source first: `[]` is the source itself, `[a]` the output
+ * of board a fed by the source, `[a, b]` the output of board b fed by board a. Typed arrays, built once per
+ * snapshot in the firmware worker and passed on without per-event objects.
  */
-export type PortStreams = { encoder?: MuxTimeline; decoder?: MuxTimeline }
+export type SignalChain = readonly MuxTimeline[]
 export type DisplayMode = 'raw' | 'tv'
 export type ColorMode = 'bw' | 'color'
 /** 2D context a frame is drawn on: a page canvas or an OffscreenCanvas in a render worker. */
@@ -48,16 +56,28 @@ export type SignalSample = {
   levelName?: string
 }
 
-/** 4051 mux select codes on PORTD PD3-PD5. Board level, independent of the video standard. */
-export const MUX_MASK = 0x38
+/**
+ * 4051 input signals, by their board.json `mux.inputs[].signal` name, as the ids stored in mux timelines.
+ * Board level, independent of the video standard and of the MCU port the select lines are on.
+ * `open` is an unconnected channel (no board input): modelled as passing the input through.
+ */
 export const MUX = {
-  video: 0x00,
-  black: 0x08,
-  invertedBurst: 0x10,
-  invertedVideo: 0x20,
-  sync: 0x28,
+  video: 0,
+  black: 1,
+  invertedBurst: 2,
+  invertedVideo: 3,
+  sync: 4,
+  /** A DC level set by the board (e.g. V5 / V6 X3, a 2-bit resistor DAC); its volts travel with the timeline. */
+  levelDac: 5,
+  open: 6,
 } as const
-export const MUX_CODES: readonly MuxCode[] = Object.values(MUX)
+export type MuxSignalName = Exclude<keyof typeof MUX, 'open'>
+/** Mux signals a board may wire (board.json names). */
+export const MUX_SIGNALS: readonly MuxSignalName[] = ['video', 'black', 'invertedBurst', 'invertedVideo', 'sync', 'levelDac']
+export const isMuxSignal = (name: string): name is MuxSignalName => (MUX_SIGNALS as readonly string[]).includes(name)
+/** A switch to a connected input: what makes a board output valid video. */
+export const isConnectedMux = (code: MuxCode) => code !== MUX.open
+
 
 // ---------------------------------------------------------------------------
 // Shared helpers: independent of the video standard, used by every driver.
@@ -128,49 +148,61 @@ export type SampleFactory = (zone: LineZone, level: SignalLevel, voltage: number
 /**
  * 4051 mux stages for a driver's levels.
  * - `muxOutput`: 4051 output for `muxCode` when its video inputs carry `input` (the clean composite on
- *   the encoder, the encoded composite on the decoder):
- *   `sync` / `black` are fixed DC inputs, independent of the input; `vi` / `bi` take the inverting path,
- *   the input mirrored so black ↔ peak white; `vn` (and unused codes) pass the input unchanged.
- * - `applyMuxChain`: `muxOutput` for each code in order (encoder first, then decoder).
+ *   the first board, the previous board's output downstream):
+ *   `sync` / `black` are fixed DC inputs, independent of the input; `levelDac` is the board DC level `level`;
+ *   `invertedVideo` / `invertedBurst` take the inverting path, the input mirrored so black ↔ peak white;
+ *   `video` (and open channels) pass the input unchanged.
+ * - `applyMuxChain`: `muxOutput` for each stage in order (source side first).
  * With `out`, a changed sample is written into it (`out` may be `input`).
  */
 export function createMuxChain(levels: MuxLevels, sample: SampleFactory, lineZone: (u: number) => LineZone) {
-  function muxOutput(input: SignalSample, muxCode: MuxCode, u: number, out?: SignalSample): SignalSample {
+  /** Level name of a board DC level. */
+  const dcLevel = (voltage: number): SignalLevel => voltage <= (levels.syncTip + levels.black) / 2 ? 'sync'
+    : voltage <= levels.black ? 'black' : voltage >= levels.peakWhite ? 'peak-white' : 'active-video'
+
+  function muxOutput(input: SignalSample, muxCode: MuxCode, level: number, u: number, out?: SignalSample): SignalSample {
     if (muxCode === MUX.sync) return sample('sync-tip', 'sync', levels.syncTip, out)
     if (muxCode === MUX.black) return sample(lineZone(u), 'black', levels.black, out)
+    if (muxCode === MUX.levelDac) return sample(lineZone(u), dcLevel(level), level, out)
     if (!isInvertingPath(muxCode)) return input
     return sample(input.zone, INVERTED_LEVEL[input.level], levels.black + levels.peakWhite - input.voltage, out)
   }
 
-  function applyMuxChain(input: SignalSample, codes: readonly MuxCode[], u: number, out?: SignalSample): SignalSample {
+  function applyMuxChain(input: SignalSample, codes: ArrayLike<MuxCode>, stageLevels: ArrayLike<number>, u: number, out?: SignalSample): SignalSample {
     let signal = input
-    for (let index = 0; index < codes.length; index++) signal = muxOutput(signal, codes[index], u, out)
+    for (let index = 0; index < codes.length; index++) signal = muxOutput(signal, codes[index], stageLevels[index], u, out)
     return signal
   }
 
   return { muxOutput, applyMuxChain }
 }
 
-// --- Firmware mux-switch history (PORTD writes) ------------------------------
+// --- Firmware mux-switch history ---------------------------------------------
 
-/** PORTD writes of one events array, sorted by position in the frame (CPU cycles from line 1). */
-export type MuxTimeline = { at: Float64Array; codes: Uint8Array }
-export const EMPTY_TIMELINE: MuxTimeline = { at: new Float64Array(0), codes: new Uint8Array(0) }
+/**
+ * Mux switches of one board in a frame, sorted by position in the frame (driver cycles from line 1):
+ * selected signal id and, for `levelDac`, its volts (0 otherwise).
+ */
+export type MuxTimeline = { at: Float64Array; codes: Uint8Array; levels: Float32Array }
+export const EMPTY_TIMELINE: MuxTimeline = { at: new Float64Array(0), codes: new Uint8Array(0), levels: new Float32Array(0) }
 
-export function muxTimeline(events: readonly PortEvent[], { frameCycles }: CycleGeometry): MuxTimeline {
+export function muxTimeline(events: readonly MuxEvent[], { frameCycles }: CycleGeometry): MuxTimeline {
   const writes = events
-    .filter((event) => event.port === 'D')
-    .map((event) => ({ at: ((event.cycle % frameCycles) + frameCycles) % frameCycles, cycle: event.cycle, code: event.value & MUX_MASK }))
+    .map((event) => ({ at: ((event.cycle % frameCycles) + frameCycles) % frameCycles, cycle: event.cycle, code: event.code, level: event.level }))
     .sort((a, b) => a.at - b.at || a.cycle - b.cycle)
-  return { at: Float64Array.from(writes, (write) => write.at), codes: Uint8Array.from(writes, (write) => write.code) }
+  return {
+    at: Float64Array.from(writes, (write) => write.at),
+    codes: Uint8Array.from(writes, (write) => write.code),
+    levels: Float32Array.from(writes, (write) => write.level),
+  }
 }
 
-/** 4051 select code held by PORTD at (line, u): the last write at or before that point of the frame. */
-export function timelineCodeAt({ at, codes }: MuxTimeline, line: number, u: number, { lineCycles }: CycleGeometry): MuxCode {
-  if (codes.length === 0) return MUX.video
+/** Index of the switch in force at (line, u): the last one at or before that point of the frame; -1 = no switch. */
+export function timelineIndexAt({ at }: MuxTimeline, line: number, u: number, { lineCycles }: CycleGeometry): number {
+  if (at.length === 0) return -1
   const target = (line - 1 + u) * lineCycles
   let low = 0
-  let high = codes.length - 1
+  let high = at.length - 1
   let found = -1
   while (low <= high) {
     const middle = (low + high) >> 1
@@ -181,17 +213,24 @@ export function timelineCodeAt({ at, codes }: MuxTimeline, line: number, u: numb
       high = middle - 1
     }
   }
-  // Before the first write of the frame PORTD still holds the previous frame's last code.
-  return codes[found >= 0 ? found : codes.length - 1]
+  // Before the first switch of the frame the mux still holds the previous frame's last input.
+  return found >= 0 ? found : at.length - 1
 }
 
-/** 4051 codes along the chain of a layer at (line, u): encoder first, then decoder. */
-export function layerMuxCodes(layer: SignalLayer, line: number, u: number, ports: PortStreams, geometry: CycleGeometry): MuxCode[] {
-  if (layer === 'original') return []
-  const encoderCode = timelineCodeAt(ports.encoder ?? EMPTY_TIMELINE, line, u, geometry)
-  if (layer === 'encoded') return [encoderCode]
-  return [encoderCode, timelineCodeAt(ports.decoder ?? EMPTY_TIMELINE, line, u, geometry)]
+/** Mux codes and levels of every stage of a chain at (line, u), source side first. */
+export function chainMuxAt(chain: SignalChain, line: number, u: number, geometry: CycleGeometry): { codes: MuxCode[]; levels: number[] } {
+  const codes: MuxCode[] = []
+  const levels: number[] = []
+  for (const timeline of chain) {
+    const index = timelineIndexAt(timeline, line, u, geometry)
+    codes.push(index < 0 ? MUX.video : timeline.codes[index])
+    levels.push(index < 0 ? 0 : timeline.levels[index])
+  }
+  return { codes, levels }
 }
+
+/** A board input signal the driver derives from the composite at the board's video input (true = high). */
+export type InputSlicer = (voltage: number) => boolean
 
 export interface VideoStandardDriver {
   readonly name: string
@@ -201,7 +240,11 @@ export interface VideoStandardDriver {
   readonly lines: number
   readonly frameRate: number
   readonly lineDurationUs: number
-  /** Firmware CPU cycles per line / per frame. */
+  /**
+   * The shared source time axis, in "cycles": ticks per second, and per line / per frame. A board whose
+   * MCU clock differs runs `cyclesPerSecond / clockHz` source cycles per CPU cycle.
+   */
+  readonly cyclesPerSecond: number
   readonly lineCycles: number
   readonly frameCycles: number
 
@@ -209,8 +252,11 @@ export interface VideoStandardDriver {
   readonly rasterHeight: number
   /** Pixel aspect ratio (width : height) of a raster pixel. */
   readonly pixelAspect: readonly [number, number]
-  /** Comparator threshold of the sync slicer, volts (ACO = 1 above it). */
+  /** Comparator threshold of the sync slicer, volts (high above it). */
   readonly syncSliceVoltage: number
+
+  /** Board signals this driver handles (board.json pin and mux signal names). */
+  readonly signals: Readonly<Record<string, SignalSupport>>
 
   /** Horizontal line timing, in line order. */
   readonly lineZones: readonly LineZoneSpan[]
@@ -222,37 +268,37 @@ export interface VideoStandardDriver {
   // Voltage – the only voltage output of a driver. Scope traces and every
   // voltage readout use it, so a readout always equals the plotted trace.
   // `pixels`: RGBA source raster (rasterWidth × rasterHeight), null = mid grey.
-  layerSignalAt(
-    layer: SignalLayer,
-    line: number,
-    u: number,
-    pixels: Uint8ClampedArray | null,
-    ports?: PortStreams,
-  ): SignalSample
+  /** Signal at (line, u) at the end of `chain` (`[]` = the source). */
+  signalAt(chain: SignalChain, line: number, u: number, pixels: Uint8ClampedArray | null): SignalSample
 
   // Source raster
   /** Normalized (0..1) source-raster point shown at (line, u), or null outside the picture. */
   rasterPosition(line: number, u: number): { x: number; y: number } | null
 
   /**
-   * Composite voltage at X1 pin 20 (the board's video input: pin 20 of the input SCART connector X1) at a CPU
-   * cycle (exact line position), as output by the
-   * 4051 for `muxCode`. Encoder input: `MUX.video`; decoder input: encoder mux code.
+   * Composite voltage at a board's video input (e.g. X1 pin 20: pin 20 of the input SCART connector X1) at a
+   * source cycle: the source through the first `stages` mux stages (`codes` / `levels`, source side first).
    * Read by the firmware comparator on every `in ACSR`, so it must not allocate.
    */
-  sourceVoltageAtCycle(pixels: Uint8ClampedArray | null, cycle: number, muxCode?: MuxCode): number
+  inputVoltageAtCycle(pixels: Uint8ClampedArray | null, cycle: number, codes: ArrayLike<MuxCode>, levels: ArrayLike<number>, stages: number): number
+
+  /** Analog comparator on the board signals `plus` / `minus` (e.g. the sync slicer); null if not modelled. */
+  comparator(plus: string, minus: string): InputSlicer | null
+  /** Digital board input `signal` (e.g. an LM393 comparator output on a port pin); null if not modelled. */
+  digitalInput(signal: string): InputSlicer | null
 
   /**
-   * Renders the encoded or decoded firmware output as a video frame. Returns the TV receiver's lock state
-   * (TV view), or null where no receiver is modelled (raw view).
+   * Renders the end of a firmware chain as a video frame. `key` names the screen (receiver state such as the
+   * vertical roll is kept per key). Returns the TV receiver's lock state (TV view), or null where no receiver
+   * is modelled (raw view).
    */
   drawFrame(
     ctx: FrameContext,
-    layer: Exclude<SignalLayer, 'original'>,
-    ports: PortStreams,
+    chain: SignalChain,
     pixels: Uint8ClampedArray | null,
     displayMode: DisplayMode,
     colorMode: ColorMode,
+    key: string,
   ): ReceiverLock | null
 }
 

@@ -253,7 +253,8 @@ main h3 {
 
 .panels {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* --columns: the Original picture plus one TV screen per firmware program, at most three per row. */
+  grid-template-columns: repeat(var(--columns, 3), minmax(0, 1fr));
   gap: 12px;
   padding: 16px 28px;
 
@@ -396,16 +397,6 @@ main h3 {
     width: 8px;
     height: 8px;
     border-radius: 50%;
-
-    &.cyan {
-      background: var(--cyan);
-    }
-    &.orange {
-      background: var(--orange);
-    }
-    &.white {
-      background: #dce7e4;
-    }
   }
   &:has(input:checked) {
     color: #dce7e4;
@@ -510,13 +501,14 @@ main h3 {
   display: flex;
   flex-direction: column;
 
+  /* Group title: bigger and brighter than the items under it (11px, #87999d). */
   > span {
-    padding: 10px 14px 6px;
+    padding: 12px 14px 7px;
     border-bottom: 1px solid var(--line);
-    color: #5f7378;
-    font: 600 9px 'IBM Plex Mono', monospace;
-    letter-spacing: 0.08em;
-    text-align: left;
+    color: #dce7e4;
+    font: 600 11px 'IBM Plex Mono', monospace;
+    letter-spacing: 0.06em;
+    text-align: center;
     text-transform: uppercase;
   }
 }
@@ -557,9 +549,9 @@ main h3 {
   outline-offset: 1px;
 }
 
-/* EEPROM editor: compact hex dump, the row address then eight byte cells. Encoder and decoder are split by a
-   border, like the Flash Load columns. */
-.firmware-emulator-panel .eeprom {
+/* EEPROM editor: compact hex dump, the row address then eight byte cells. Programs are split by a
+   border, like the Flash images columns. */
+.firmware-panel .eeprom {
   min-width: 0;
   overflow: hidden;
   padding: 16px;
@@ -570,27 +562,27 @@ main h3 {
   }
 }
 
-.firmware-emulator-panel .eeprom .bytes {
+.firmware-panel .eeprom .bytes {
   display: grid;
   gap: 3px;
   justify-content: center;
 }
 
-.firmware-emulator-panel .eeprom .eeprom-row {
+.firmware-panel .eeprom .eeprom-row {
   display: grid;
   grid-template-columns: 20px repeat(8, 30px);
   align-items: center;
   gap: 3px;
 }
 
-.firmware-emulator-panel .eeprom .eeprom-row-address {
+.firmware-panel .eeprom .eeprom-row-address {
   padding-right: 3px;
   text-align: right;
   color: #71858b;
   font: 9px 'IBM Plex Mono', monospace;
 }
 
-.firmware-emulator-panel .eeprom-title {
+.firmware-panel .eeprom-title {
   display: flex;
   justify-content: space-between;
   margin: 0 0 6px;
@@ -603,7 +595,7 @@ main h3 {
 }
 
 /* Editable Intel HEX of the EEPROM, collapsed by default; applied to the bytes with "Apply HEX". */
-.firmware-emulator-panel .eeprom-hex {
+.firmware-panel .eeprom-hex {
   margin-top: 10px;
   text-align: left;
 
@@ -641,7 +633,7 @@ main h3 {
   }
 }
 
-.firmware-emulator-panel .eeprom-hex-head {
+.firmware-panel .eeprom-hex-head {
   display: flex;
   justify-content: flex-end;
   align-items: center;
@@ -655,13 +647,13 @@ main h3 {
   }
 }
 
-.firmware-emulator-panel .eeprom-hex-error {
+.firmware-panel .eeprom-hex-error {
   margin: 4px 0 0;
   color: var(--orange);
   font: 10px 'IBM Plex Mono', monospace;
 }
 
-.firmware-emulator-panel .eeprom .eeprom-byte {
+.firmware-panel .eeprom .eeprom-byte {
   width: 30px;
   height: 22px;
   padding: 0;
@@ -907,7 +899,7 @@ main h3 {
 
 .firmware-selection {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(var(--columns, 2), minmax(0, 1fr));
 }
 
 .firmware-choice {
@@ -969,17 +961,18 @@ main h3 {
   display: none;
 }
 
-/* Encoder and decoder EEPROM side by side (stacked on narrow screens). */
+/* Program EEPROMs side by side (stacked on narrow screens). */
 .firmware-eeprom-tab {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(var(--columns, 2), minmax(0, 1fr));
 }
 
 @media (max-width: 900px) {
-  .firmware-eeprom-tab {
+  .firmware-eeprom-tab,
+  .firmware-selection {
     grid-template-columns: 1fr;
   }
-  .firmware-emulator-panel .eeprom {
+  .firmware-panel .eeprom {
     border-right: 0;
     border-bottom: 1px solid var(--line);
 
@@ -1600,7 +1593,7 @@ main h3 {
   font-size: 9px;
 }
 
-.firmware-emulator-panel > header .details-toggle {
+.page-panel > header .details-toggle {
   width: 30px;
   height: 30px;
   padding: 0;
@@ -1612,9 +1605,14 @@ main h3 {
   line-height: 1;
 }
 
-.firmware-emulator-panel > header .details-toggle[aria-expanded='true'] {
+.page-panel > header .details-toggle[aria-expanded='true'] {
   border-color: var(--cyan);
   color: var(--cyan);
+}
+
+/* Without run controls before it, the toggle sits next to the close button. */
+.firmware-panel > header .details-toggle {
+  margin-left: auto;
 }
 
 .page-panel > header .panel-close {
@@ -1631,10 +1629,10 @@ main h3 {
   border-bottom: 0;
 }
 
-/* CPU stats: encoder and decoder side by side. */
+/* CPU stats: one column per program, at most two per row. */
 .firmware-status-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(var(--columns, 2), minmax(0, 1fr));
 }
 
 .core-status {
@@ -1698,12 +1696,6 @@ main h3 {
   color: #b8ddd3;
   font: 9px 'IBM Plex Mono', monospace;
   text-align: right;
-}
-
-/* EEPROM key bytes K0..K3 loaded in the core. */
-.cpu-metrics code.key-bytes {
-  color: var(--cyan);
-  letter-spacing: 0.04em;
 }
 
 .sreg,
@@ -1992,4 +1984,269 @@ main h3 {
   color: var(--cyan);
   font: 600 12px 'IBM Plex Mono', monospace;
   cursor: pointer;
+}
+
+/* CPU stats: MCU / clock / board line, the selected mux input, port bits the firmware expects elsewhere. */
+.core-chip {
+  margin: -4px 0 8px;
+  color: #7f9297;
+  font: 9px 'IBM Plex Mono', monospace;
+  text-align: left;
+}
+
+.mux-status {
+  margin-top: 7px;
+  color: #b8ddd3;
+  font: 9px 'IBM Plex Mono', monospace;
+  text-align: left;
+
+  strong {
+    margin-right: 6px;
+    color: #7f9297;
+    font-size: 8px;
+  }
+}
+
+.port-bits span.mismatch {
+  border-color: #8a5a3b;
+}
+
+/* Firmware panel: the loaded firmware is marked in the menu. */
+.panel-menu .tab-loaded {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cyan);
+}
+
+.firmware-choice-source {
+  margin: 0 0 10px;
+  overflow: hidden;
+  color: #7f9297;
+  font: 9px 'IBM Plex Mono', monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  b {
+    color: #b8ddd3;
+    font-weight: 500;
+  }
+}
+
+.default-firmware:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.fw-details {
+  padding: 14px 16px;
+  text-align: left;
+}
+
+/* Name and folder on the left, the Load box on the right, the description below both across the full width. */
+.fw-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'name load'
+    'path load'
+    'desc desc';
+  align-items: start;
+  gap: 2px 16px;
+
+  > div:first-child {
+    display: contents;
+  }
+  h3 {
+    grid-area: name;
+    margin: 0;
+    font-size: 13px;
+  }
+  code {
+    grid-area: path;
+    color: #7f9297;
+    font: 9px 'IBM Plex Mono', monospace;
+  }
+  p {
+    grid-area: desc;
+    margin: 8px 0 0;
+    color: #a3b1b4;
+    font-size: 11px;
+    line-height: 1.45;
+  }
+}
+
+.fw-load {
+  grid-area: load;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.fw-badge {
+  font: 10px 'IBM Plex Mono', monospace;
+
+  &.ok { color: var(--cyan); }
+  &.warning { color: var(--orange); }
+  &.error { color: #ff6b6b; }
+}
+
+.fw-issues {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font: 10px 'IBM Plex Mono', monospace;
+
+  li { padding: 2px 0; }
+  .info { color: #7f9297; }
+  .warning { color: var(--orange); }
+  .error { color: #ff6b6b; }
+}
+
+.fw-programs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.fw-program {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #0d1318;
+
+  > header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    margin-bottom: 8px;
+    font-size: 12px;
+
+    code {
+      color: #7f9297;
+      font: 9px 'IBM Plex Mono', monospace;
+    }
+  }
+}
+
+.fw-route {
+  margin-left: auto;
+  color: var(--cyan);
+  font: 10px 'IBM Plex Mono', monospace;
+}
+
+.fw-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0 0 10px;
+
+  > div {
+    min-width: 0;
+    padding: 4px 6px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+  }
+  dt {
+    color: #7f9297;
+    font-size: 8px;
+  }
+  dd {
+    margin: 0;
+    overflow: hidden;
+    color: #b8ddd3;
+    font: 10px 'IBM Plex Mono', monospace;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.fw-board {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 11px;
+
+  span {
+    color: #7f9297;
+  }
+  select {
+    min-height: 28px;
+    padding: 0 6px;
+    border: 1px solid #36444b;
+    border-radius: 4px;
+    background: #151d24;
+    color: var(--cyan);
+    font: 11px 'IBM Plex Mono', monospace;
+  }
+}
+
+.fw-table-scroll {
+  overflow-x: auto;
+}
+
+.fw-table {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font: 10px 'IBM Plex Mono', monospace;
+
+  caption {
+    padding-bottom: 4px;
+    color: #7f9297;
+    font-size: 9px;
+    text-align: left;
+  }
+  th {
+    padding: 3px 6px;
+    border-bottom: 1px solid var(--line);
+    color: #7f9297;
+    font-weight: 500;
+    text-align: left;
+  }
+  td {
+    padding: 3px 6px;
+    border-bottom: 1px solid #1a242b;
+    color: #b8ddd3;
+  }
+  tr.info td { color: #6f8186; }
+  tr.warning td.fw-check { color: var(--orange); }
+  tr.error td.fw-check { color: #ff6b6b; }
+  tr.ok td.fw-check { color: var(--cyan); }
+
+  /* Board pin description: a column of its own, cut to one line (full text on hover). */
+  td.fw-description {
+    max-width: 28ch;
+    overflow: hidden;
+    color: #8fa3a8;
+    font-family: inherit;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.fw-signals {
+  margin-top: 8px;
+
+  summary {
+    color: #b7c5c5;
+    font-size: 11px;
+    cursor: pointer;
+  }
+}
+
+@media (max-width: 600px) {
+  .fw-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fw-programs {
+    grid-template-columns: 1fr;
+  }
 }

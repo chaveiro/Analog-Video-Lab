@@ -8,32 +8,37 @@ A browser laboratory for analog PAL video (CVBS), and emulator for the preserved
 
 ## Analog Video Lab
 
-The lab is a web application (`web/`) that generates an emulated analog video signal from any digital source and runs the **real encoder and decoder firmware** (Intel HEX) on two emulated AT90S1200 cores
-in real time, showing what each one does to the analog video signal:
+The lab is a web application (`web/`) that generates an emulated analog video signal from any digital source and runs **real firmware** (Intel HEX) on emulated AVR boards
+in real time, showing what each one does to the analog video signal. What runs is read from the repository: each
+`firmware/<folder>/firmware.json` lists up to five programs (one emulator each), the board each runs on
+(`hardware/<board>/board.json`), its video input and the TV screen it drives:
 
-- **Original / Encoded / Decoded** pictures. The encoded and decoded pictures are rebuilt only from the
-  firmware's 4051 mux switching (`PORTD`), never from the source picture. Each panel can show the TV picture or
-  the raw signal (all 625 lines), in colour or B&W, and can be expanded.
+- **Original** picture and **one TV screen per program** (e.g. *Encoded* / *Decoded* for the V41 encoder + decoder),
+  titled from `outputName`. The TV pictures are rebuilt only from the firmware's mux switching, never from the
+  source picture. Each panel can show the TV picture or the raw signal (all 625 lines), in colour or B&W, and can be expanded.
 - **Sources:** video links, live HLS (`.m3u8`) streams, M3U playlists, test cards still images, local video files (converted in the browser with FFmpeg WASM),
   http(s). Presets come from
   `web/public/config/sources.json`; the first entry is the default picture.
 - **Test cards:** 4:3 and 16:9 recreations of classic patterns (EBU bars, Philips PM5544 / PM5644 widescreen,
   FuBK, grey scale + multiburst + PLUGE, crosshatch), with gratings at their real frequencies. Regenerate them
   with `npm run test-cards`.
-- **Scope:** one continuous trace of the whole frame (625 lines × 64 µs ≈ 40 ms) for the original, encoded
-  and decoded signals, with line zones shaded. Zoom from the full frame down to a single line (mouse wheel or
+- **Scope:** one continuous trace of the whole frame (625 lines × 64 µs ≈ 40 ms) for the original signal and
+  every TV screen, with line zones shaded. Zoom from the full frame down to a single line (mouse wheel or
   pinch, double-click or double-tap a line, or the two-knob range bar); the readout gives time, line, position in the line, zone and
   voltages.
-- **Firmware Emulator:** run (▶) / pause (⏸) each core, reset both, runtime metrics (firmware frame rate, dropped frames and
-  cycles, mux switches), UI refresh rate, CPU state (PC, registers, SREG, PORTB / PORTD with pin meanings,
-  Timer0, hardware stack, EEPROM key), firmware HEX selection and EEPROM editors (bytes or Intel HEX) that can
-  be applied to the running AVRs.
+- **Firmware:** pick any firmware folder, see its programs, change the board each runs on, check every firmware
+  pin against the board (and every board signal against the emulator and drivers), load it; replace flash images
+  and edit EEPROMs (bytes or Intel HEX) applied to the running AVRs.
+- **Firmware Emulator:** run (▶) / pause (⏸) each program, reset all, runtime metrics (firmware frame rate, dropped frames and
+  cycles, mux switches), UI refresh rate, CPU state per program (MCU, clock, board, PC, registers, SREG, ports
+  named by the board, mux input, Timer0, hardware stack).
 - **TV receiver model:** the TV view checks the sync pulses against PAL; a non-standard field sync makes the
   picture roll (and, after 10 s, shows NO SIGNAL), a non-standard line sync shifts lines sideways.
 - **Documentation and About** (☰ menu): the hardware, protocol and encoder/decoder notes of this repository,
   readable in the app; About shows the credits (also opened by clicking the top-left logo).
-- The video standard is a replaceable driver (`web/src/video-driver/pal.ts`), so another standard such as NTSC can be
-  added without touching the panels or the firmware runtime.
+- The video standard and the audio scrambling are replaceable drivers (`web/src/video-driver/pal.ts`,
+  `web/src/audio-driver/`), named by each firmware, so another standard such as NTSC can be added without touching
+  the panels or the firmware runtime.
 
 Open the online version at <https://chaveiro.github.io/Analog-Video-Lab/>, or run it locally:
 

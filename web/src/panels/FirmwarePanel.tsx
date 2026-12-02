@@ -1,0 +1,181 @@
+import { useMemo, useState, type CSSProperties } from 'react'
+import { sameBytes } from '../avr-emulator/avrBoard'
+import { BOARDS, DEFAULT_FIRMWARE, FIRMWARE, type FirmwareEntry } from '../lab/manifests'
+import { formatClock, resolveLab, type BoardOverrides, type LabProgram, type Severity } from '../lab/labConfig'
+import type { LabRuntimeApi } from '../lab/useLabRuntime'
+import { EepromEditor, FlashImage } from './FirmwareConfig'
+import type { PanelChrome } from './panelChrome'
+
+/** Left-menu item: a firmware folder's details, or the flash / EEPROM of the loaded firmware. */
+type View = { kind: 'firmware'; folder: string } | { kind: 'flash' } | { kind: 'eeprom' }
+
+const SEVERITY_MARK: Record<Severity, string> = { ok: '✓', info: '·', warning: '⚠', error: '✗' }
+
+/** Checks of one program on its board: pins (firmware vs board vs MCU) and who handles each board signal. */
+function ProgramCard({ program, onBoardChange }: { program: LabProgram; onBoardChange: (board: string) => void }) {
+  const { manifest } = program
+  const handled = program.signals.filter((signal) => signal.handler !== null).length
+  return <section className="fw-program">
+    <header>
+      <strong>{program.name}</strong><code>{program.id}</code>
+      <span className="fw-route" title="Video input → TV screen (its title)">{manifest.input} → {program.output} · {program.title}</span>
+    </header>
+    <dl className="fw-facts">
+      <div><dt>MCU</dt><dd>{manifest.mcu}{!program.mcu && ' (no emulator profile)'}</dd></div>
+      <div><dt>Clock</dt><dd>{formatClock(manifest.clockHz)}</dd></div>
+      <div><dt>Video driver</dt><dd>{manifest.videoDriver}</dd></div>
+      <div><dt>Audio driver</dt><dd>{manifest.audioDriver}</dd></div>
+      <div><dt>Flash</dt><dd>{manifest.hex}</dd></div>
+      <div><dt>EEPROM</dt><dd>{manifest.eeprom ?? 'erased'}</dd></div>
+    </dl>
+    <label className="fw-board">
+      <span>Board</span>
+      <select value={program.boardId} onChange={(event) => onBoardChange(event.target.value)}>
+        {[...BOARDS].map(([id, board]) => <option key={id} value={id}>{board.name}{id === manifest.board ? ' (firmware default)' : ''}</option>)}
+        {!BOARDS.has(program.boardId) && <option value={program.boardId}>{program.boardId} (missing)</option>}
+      </select>
+      {!program.defaultBoard && <button className="eeprom-action" onClick={() => onBoardChange(manifest.board)}>Firmware default</button>}
+    </label>
+    {program.issues.length > 0 && <ul className="fw-issues">
+      {program.issues.map((issue) => <li key={issue.message} className={issue.severity}>{SEVERITY_MARK[issue.severity]} {issue.message}</li>)}
+    </ul>}
+    {program.pins.length > 0 && <div className="fw-table-scroll"><table className="fw-table">
+      <caption>Pins: firmware.json vs {program.board?.name ?? program.boardId} board.json vs {manifest.mcu}</caption>
+      <thead><tr><th>Port</th><th>Firmware</th><th>Board</th><th>Dir</th><th>Check</th><th>Description (board.json)</th></tr></thead>
+      <tbody>{program.pins.map((pin) => <tr key={pin.port} className={pin.severity}>
+        <td><code>{pin.port}</code></td><td>{pin.firmware ?? '—'}</td><td>{pin.board ?? '—'}</td><td>{pin.dir ?? ''}</td><td className="fw-check">{SEVERITY_MARK[pin.severity]} {pin.note}</td>
+        <td className="fw-description" title={pin.description}>{pin.description ?? ''}</td>
+      </tr>)}</tbody>
+    </table></div>}
+    {program.signals.length > 0 && <details className="fw-signals">
+      <summary>Board signals · {handled} / {program.signals.length} handled by the emulator or the drivers</summary>
+      <div className="fw-table-scroll"><table className="fw-table">
+        <thead><tr><th>Signal</th><th>Where</th><th>Handled by</th><th>Note</th></tr></thead>
+        <tbody>{program.signals.map((signal) => <tr key={`${signal.where} ${signal.signal}`} className={signal.severity}>
+          <td>{signal.signal}</td><td><code>{signal.where}</code></td>
+          <td>{signal.handler ? `${signal.handler}${signal.support ? ` · ${signal.support.role}` : ''}` : '—'}</td>
+          <td className="fw-check">{SEVERITY_MARK[signal.severity]} {signal.note}</td>
+        </tr>)}</tbody>
+      </table></div>
+    </details>}
+  </section>
+}
+
+/** A firmware folder: description, the checks of each program on the chosen boards, and Load. */
+function FirmwareDetails({ entry, overrides, onOverridesChange, loadedHere, loading, onLoad }: {
+  entry: FirmwareEntry
+  overrides: BoardOverrides
+  onOverridesChange: (overrides: BoardOverrides) => void
+  /** This folder is the loaded firmware, on the same boards. */
+  loadedHere: boolean
+  loading: boolean
+  onLoad: () => void
+}) {
+  const lab = useMemo(() => resolveLab(entry, overrides), [entry, overrides])
+  const programs = [...lab.programs].sort((a, b) => a.index - b.index)
+  const summary: { severity: Severity; text: string } = lab.errors
+    ? { severity: 'error', text: `${lab.errors} error${lab.errors > 1 ? 's' : ''} · cannot run` }
+    : lab.warnings ? { severity: 'warning', text: `${lab.warnings} warning${lab.warnings > 1 ? 's' : ''} · runs with the board's wiring` }
+      : { severity: 'ok', text: 'Every pin and signal matches' }
+  const changeBoard = (program: LabProgram, board: string) => {
+    const next = { ...overrides }
+    if (board === program.manifest.board) delete next[program.id]
+    else next[program.id] = board
+    onOverridesChange(next)
+  }
+
+  return <div className="fw-details">
+    <div className="fw-head">
+      <div>
+        <h3>{entry.manifest.name}</h3>
+        <code>{entry.path}/</code>
+        <p>{entry.manifest.description}</p>
+      </div>
+      <div className="fw-load">
+        <span className={`fw-badge ${summary.severity}`}>{SEVERITY_MARK[summary.severity]} {summary.text}</span>
+        <button className="eeprom-apply" disabled={lab.errors > 0 || loading} onClick={onLoad}
+          title={lab.errors ? 'Fix the errors first' : 'Load this firmware on the chosen boards (flash and EEPROM from firmware.json)'}>
+          {loading ? 'Loading…' : loadedHere ? 'Reload firmware' : 'Load firmware'}
+        </button>
+      </div>
+    </div>
+    {lab.issues.length > 0 && <ul className="fw-issues">
+      {lab.issues.map((issue) => <li key={issue.message} className={issue.severity}>{SEVERITY_MARK[issue.severity]} {issue.message}</li>)}
+    </ul>}
+    <div className="fw-programs">
+      {programs.map((program) => <ProgramCard key={program.id} program={program} onBoardChange={(board) => changeBoard(program, board)} />)}
+    </div>
+  </div>
+}
+
+/**
+ * Firmware: the firmware folders of the repository (found at build time), each with its programs, the board
+ * each runs on (changeable) and the pin / signal checks, and Load; then the flash images and EEPROMs of the
+ * loaded firmware.
+ */
+export function FirmwarePanel({ runtime, sectionProps, headerProps, onClose }: PanelChrome & { runtime: LabRuntimeApi }) {
+  const { loaded, loading, runningEeprom, running } = runtime
+  const [open, setOpen] = useState(false)
+  const [view, setView] = useState<View>(() => ({ kind: 'firmware', folder: loaded?.lab.entry.folder ?? DEFAULT_FIRMWARE }))
+  /** Board choices per firmware folder, while the user explores (the loaded firmware's are the start). */
+  const [choices, setChoices] = useState<Record<string, BoardOverrides>>({})
+  const boardsFor = (folder: string) => choices[folder] ?? (loaded?.lab.entry.folder === folder ? loaded.overrides : {})
+  const programs = loaded?.lab.programs ?? []
+  const pending = programs.some((program) => runningEeprom?.[program.id] && loaded && !sameBytes(loaded.eeprom[program.id], runningEeprom[program.id]))
+  const entry = view.kind === 'firmware' ? FIRMWARE.find((each) => each.folder === view.folder) : undefined
+  const sameBoards = (a: BoardOverrides, b: BoardOverrides) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort())
+
+  const load = (folder: string) => {
+    const wasRunning = programs.some((program) => running[program.id])
+    void runtime.loadFirmware(folder, boardsFor(folder), wasRunning)
+  }
+
+  const boards = [...new Set(programs.map((program) => program.board?.name ?? program.boardId))].join(', ')
+  return <section aria-label="Firmware" {...sectionProps}>
+    <header {...headerProps}>
+      <div><h2>Firmware</h2><p>{loaded
+        ? `${loaded.lab.entry.manifest.name} · ${programs.length} emulator${programs.length > 1 ? 's' : ''} on ${boards}${loaded.lab.warnings ? ` · ${loaded.lab.warnings} warning${loaded.lab.warnings > 1 ? 's' : ''}` : ''}`
+        : loading ? 'Loading…' : 'No firmware loaded'}</p></div>
+      <button className="details-toggle" aria-expanded={open} aria-controls="firmware-body" aria-label={open ? 'Hide firmware' : 'Show firmware'} title={open ? 'Hide firmware' : 'Show firmware'} onClick={() => setOpen((value) => !value)}>{open ? '▲' : '▼'}</button>
+      <button className="panel-close" aria-label="Close firmware" title="Close (reopen from ☰)" onClick={onClose}>×</button>
+    </header>
+    {open && <div className="panel-body" id="firmware-body">
+      <nav className="panel-menu" aria-label="Firmware" aria-orientation="vertical">
+        <div className="tab-group">
+          <span>Available firmware</span>
+          {FIRMWARE.map((each) => {
+            const active = view.kind === 'firmware' && view.folder === each.folder
+            const isLoaded = loaded?.lab.entry.folder === each.folder
+            return <button key={each.folder} className={active ? 'active' : ''} aria-current={active} title={each.path} onClick={() => setView({ kind: 'firmware', folder: each.folder })}>
+              {each.manifest.name}{isLoaded && <i className="tab-loaded" title="Loaded" />}
+            </button>
+          })}
+        </div>
+        {loaded && <div className="tab-group">
+          <span>Tools</span>
+          <button className={view.kind === 'flash' ? 'active' : ''} aria-current={view.kind === 'flash'} onClick={() => setView({ kind: 'flash' })}>Flash images</button>
+          <button className={view.kind === 'eeprom' ? 'active' : ''} aria-current={view.kind === 'eeprom'} onClick={() => setView({ kind: 'eeprom' })}>
+            EEPROM Load / Edit{pending && <i className="tab-pending" title="Edited, not yet applied to the running AVR" />}
+          </button>
+        </div>}
+      </nav>
+      <div className="panel-content">
+        {entry && <FirmwareDetails key={entry.folder} entry={entry} overrides={boardsFor(entry.folder)}
+          onOverridesChange={(overrides) => setChoices((current) => ({ ...current, [entry.folder]: overrides }))}
+          loadedHere={loaded?.lab.entry.folder === entry.folder && sameBoards(loaded.overrides, boardsFor(entry.folder))}
+          loading={loading} onLoad={() => load(entry.folder)} />}
+        {view.kind === 'firmware' && !entry && <div className="core-empty">No firmware folder {view.folder}.</div>}
+        {view.kind === 'flash' && loaded && <div className="firmware-selection" style={{ '--columns': Math.min(3, programs.length) } as CSSProperties}>
+          {programs.map((program) => <FlashImage key={program.id} program={program} folder={loaded.lab.entry.folder} source={loaded.hexSource[program.id] ?? ''}
+            onReload={() => void runtime.reloadProgramHex(program.id)}
+            onUpload={async (file) => runtime.setProgramHex(program.id, await file.text(), file.name)} />)}
+        </div>}
+        {view.kind === 'eeprom' && loaded && <div className="firmware-eeprom-tab" style={{ '--columns': Math.min(2, programs.length) } as CSSProperties}>
+          {programs.map((program) => <EepromEditor key={program.id} name={`${program.name} EEPROM`} fileName={`${program.id}-eeprom`}
+            value={loaded.eeprom[program.id]} onChange={(bytes) => runtime.setProgramEeprom(program.id, bytes)}
+            running={runningEeprom?.[program.id] ?? null} onApply={() => runtime.applyEeprom(program.id)} />)}
+        </div>}
+      </div>
+    </div>}
+  </section>
+}

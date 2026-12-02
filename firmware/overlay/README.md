@@ -86,6 +86,5 @@ the box stays still; if it jitters, move `T_WIN` by one.
 
 ## Try it in the lab
 
-Firmware Emulator → configuration: upload `overlay.hex` as the **encoder** HEX (Flash Load) and
-`overlay-eeprom.hex` into the **encoder** EEPROM (EEPROM Load / Edit), then start the emulators. The decoder passes
-the overlay through.
+Firmware panel (☰ → Firmware): pick **Text Overlay** and **Load firmware**. The lab loads `overlay.hex` and
+`overlay-eeprom.hex` from this folder (as named in `firmware.json`) and shows the result on the *Overlay* screen.

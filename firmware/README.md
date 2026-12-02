@@ -37,5 +37,5 @@ python3 firmware/overlay/tools/build.py
 ```
 
 `avra` must be on the PATH (`apt install avra`), or set `AVRA=/path/to/avra`. The encoder + decoder build
-regenerates `encoder.asm` from `encoder.tpl` first. The browser lab still loads its own copies from
-`web/public/firmware/`: copy `encoder.hex` / `decoder.hex` there after a change.
+regenerates `encoder.asm` from `encoder.tpl` first. The browser lab loads the `hex` / `eeprom` files named in each
+`firmware.json` (bundled at build time), so a rebuilt image needs no copy; rebuild the lab to pick it up.

@@ -1,24 +1,32 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type DragEvent, type HTMLAttributes, type ReactNode, type SetStateAction } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type DragEvent, type HTMLAttributes, type ReactNode, type SetStateAction } from 'react'
 import './App.css'
-import { erasedEeprom, type AvrRun, type CoreRunState, type FirmwareCore } from './avr-emulator/avrRuntime'
 import { cancelConversion, convertToStandardMp4 } from './media'
 import { attachVideoSource, isHlsUrl, isImageUrl, loadSourcePresets, localPathFileName, parseMediaUrl, type SourcePreset } from './videoSource'
 import { SourcePresetSelect } from './SourcePresetSelect'
 import { loadImagePixels } from './sourceRaster'
-import { videoDriver } from './video-driver/videoStandard'
+import { DEFAULT_VIDEO_DRIVER, videoDriverFor } from './video-driver/videoStandard'
+import { chainTimelines, SOURCE } from './lab/labConfig'
+import { DEFAULT_FIRMWARE, firmwareEntry } from './lab/manifests'
+import { storedFirmware, useLabRuntime } from './lab/useLabRuntime'
 import { FirmwareEmulatorPanel } from './panels/FirmwareEmulatorPanel'
+import { FirmwarePanel } from './panels/FirmwarePanel'
 import type { UiFps } from './panels/FirmwareStatus'
-import { ScopePanel, type ScopeCursor } from './panels/ScopePanel'
+import { ScopePanel, type ScopeCursor, type ScopeTrace } from './panels/ScopePanel'
 import { AboutPanel, DancingLogo } from './panels/AboutPanel'
-import { VideoPanel, type ConnectRenderer, type PanelView } from './panels/VideoPanel'
+import { VideoPanel, type PanelView } from './panels/VideoPanel'
 import type { PanelChrome } from './panels/panelChrome'
 
 /** The documentation (Markdown and pictures) loads only when opened. */
 const DocumentationPanel = lazy(() => import('./panels/DocumentationPanel').then((module) => ({ default: module.DocumentationPanel })))
 
 /** Page sections the user can reorder by dragging their header. */
-type SectionId = 'videos' | 'emulator' | 'scope'
+type SectionId = 'videos' | 'firmware' | 'emulator' | 'scope'
 const SECTION_DRAG_TYPE = 'application/x-pal-lab-section'
+/** Scope trace colours of the TV screens, in screen order (the source trace is white). */
+const TRACE_COLORS = ['#50e3c2', '#ff8c42', '#c792ea', '#ffd166', '#7aa2f7']
+const DEFAULT_VIEW: PanelView = { displayMode: 'tv', colorMode: 'color' }
+/** tv1..tv5 -> 1..5, for screen order. */
+const tvNumber = (output: string) => Number(output.slice(2)) || 0
 
 /** Mute / unmute the source player (a DOM element, outside React state). */
 function setMuted(video: HTMLVideoElement, muted: boolean) {
@@ -44,49 +52,38 @@ function moveSection(order: SectionId[], dragged: SectionId, target: SectionId, 
 }
 
 function App() {
-  const [encoderHex, setEncoderHex] = useState('')
-  const [decoderHex, setDecoderHex] = useState('')
-  const [encoderEeprom, setEncoderEeprom] = useState(erasedEeprom)
-  const [decoderEeprom, setDecoderEeprom] = useState(erasedEeprom)
-  /** EEPROM contents held by the running AVRs (null while the firmware is not running). */
-  const [runningEeprom, setRunningEeprom] = useState<Record<FirmwareCore, Uint8Array> | null>(null)
   const [sourceUrl, setSourceUrl] = useState('')
   const [sourceLabel, setSourceLabel] = useState('')
   /** Preset links for the link box (public/config/sources.json). */
   const [sourcePresets, setSourcePresets] = useState<SourcePreset[]>([])
   /** The original panel's player: plays the source and is sampled for the firmware. */
   const [sourceVideo, setSourceVideo] = useState<HTMLVideoElement | null>(null)
-  const [avrRun, setAvrRun] = useState<AvrRun | null>(null)
-  const [status, setStatus] = useState('Loading default Intel HEX firmware…')
+  const [status, setStatus] = useState('Loading firmware…')
   const [conversionProgress, setConversionProgress] = useState(0)
   const [converting, setConverting] = useState(false)
   /** Synchronous guards: a second click arrives before React re-renders. */
   const convertingRef = useRef(false)
   const cancelledRef = useRef(false)
   const [emulatorOpen, setEmulatorOpen] = useState(true)
-  const [firmwareRunning, setFirmwareRunning] = useState<CoreRunState>({ encoder: false, decoder: false })
+  const [firmwareOpen, setFirmwareOpen] = useState(true)
   /** Frame point under the scope cursor while hovering (cross on the original picture). */
   const [scopeCursor, setScopeCursor] = useState<ScopeCursor | null>(null)
   /** Latest source frame shown by the scope, readouts and output canvases (live while a video plays). */
   const [sourcePixels, setSourcePixels] = useState<Uint8ClampedArray | null>(null)
-  const [droppedFrames, setDroppedFrames] = useState(0)
-  const [droppedCycles, setDroppedCycles] = useState(0)
-  const [panelViews, setPanelViews] = useState<Record<'encoded' | 'decoded', PanelView>>({
-    encoded: { displayMode: 'tv', colorMode: 'color' },
-    decoded: { displayMode: 'tv', colorMode: 'color' },
-  })
+  /** View of each TV screen, by program id. */
+  const [panelViews, setPanelViews] = useState<Record<string, PanelView>>({})
   const [menuOpen, setMenuOpen] = useState(false)
   /** The link box is shown only after "Load Url" is clicked. */
   const [linkOpen, setLinkOpen] = useState(false)
   const [scopeOpen, setScopeOpen] = useState(true)
   /** Full-height panel over the page, opened from the ☰ menu (one at a time). */
   const [overlay, setOverlay] = useState<'about' | 'documentation' | null>(null)
-  const [sectionOrder, setSectionOrder] = useState<SectionId[]>(['videos', 'emulator', 'scope'])
+  const [sectionOrder, setSectionOrder] = useState<SectionId[]>(['videos', 'firmware', 'emulator', 'scope'])
   const [dropTarget, setDropTarget] = useState<{ id: SectionId; after: boolean } | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
-  const [expandedPanel, setExpandedPanel] = useState<'original' | 'encoded' | 'decoded' | null>(null)
+  /** Expanded video panel: SOURCE or a TV screen's program id. */
+  const [expandedPanel, setExpandedPanel] = useState<string | null>(null)
   const [uiFps, setUiFps] = useState<UiFps>(25)
-  const workerRef = useRef<Worker | null>(null)
   const sourcePixelsRef = useRef<Uint8ClampedArray | null>(null)
   /** The source player was muted by the autoplay fallback (not by the user). */
   const autoMutedRef = useRef(false)
@@ -95,55 +92,49 @@ function App() {
   const soundRef = useRef(soundOn)
   /** ☰ Auto-load source: show the first preset when the page opens. */
   const [autoLoad, setAutoLoad] = useStoredFlag('analog-video-lab:auto-load')
-  /** ☰ Auto-start emulators: start both firmware cores once their HEX files are loaded. */
+  /** ☰ Auto-start emulators: start the loaded firmware's emulators when the page opens. */
   const [autoStart, setAutoStart] = useStoredFlag('analog-video-lab:auto-start')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const linkInputRef = useRef<HTMLInputElement>(null)
   const uiFpsRef = useRef(uiFps)
-  const connectRenderer = useCallback<ConnectRenderer>((panel, port) => {
-    workerRef.current?.postMessage({ type: 'renderer', panel, port }, [port])
-  }, [])
+
+  /** The loaded firmware and its emulators (one AVR board per program). */
+  const lab = useLabRuntime({ setStatus, uiFps, sourcePixelsRef })
+  const { loaded, snapshot, running } = lab
+  const driverName = loaded?.lab.videoDriver ?? DEFAULT_VIDEO_DRIVER
+  const driver = videoDriverFor(driverName)
+  const anyRunning = Object.values(running).some(Boolean)
+  /** TV screens: one per program, in screen order (tv1, tv2, ...). */
+  const screens = useMemo(() => [...(loaded?.lab.programs ?? [])].sort((a, b) => tvNumber(a.output) - tvNumber(b.output)), [loaded?.lab])
+  const postSourceRef = useRef(lab.postSource)
+  const connectRendererRef = useRef(lab.connectRenderer)
+  useEffect(() => {
+    postSourceRef.current = lab.postSource
+    connectRendererRef.current = lab.connectRenderer
+  })
+  const connectRenderer = useCallback((screen: string, port: MessagePort) => connectRendererRef.current(screen, port), [])
 
   useEffect(() => { uiFpsRef.current = uiFps }, [uiFps])
 
+  // The firmware chosen last in this browser (or the default one) loads when the page opens; ☰ Auto-start
+  // emulators starts it.
+  const loadFirmwareRef = useRef(lab.loadFirmware)
+  const autoStartRef = useRef(autoStart)
   useEffect(() => {
-    Promise.all([
-      fetch('firmware/encoder.hex').then((r) => r.text()),
-      fetch('firmware/decoder.hex').then((r) => r.text()),
-    ]).then(async ([e, d]) => {
-      setEncoderHex(e)
-      setDecoderHex(d)
-      setStatus('Default standard firmware ready')
-    }).catch(() => setStatus('Default firmware unavailable'))
+    loadFirmwareRef.current = lab.loadFirmware
+    autoStartRef.current = autoStart
+  })
+  const initialLoadRef = useRef(false)
+  useEffect(() => {
+    if (initialLoadRef.current) return
+    initialLoadRef.current = true
+    const stored = storedFirmware()
+    const load = loadFirmwareRef.current
+    void (async () => {
+      if (stored && firmwareEntry(stored.folder) && await load(stored.folder, stored.boards, autoStartRef.current)) return
+      if (DEFAULT_FIRMWARE) await load(DEFAULT_FIRMWARE, {}, autoStartRef.current)
+    })()
   }, [])
-
-  /** Load a firmware HEX; a running core is reprogrammed and reset (its EEPROM is kept). */
-  const setFirmwareHex = (kind: FirmwareCore, text: string, label: string) => {
-    if (kind === 'encoder') setEncoderHex(text); else setDecoderHex(text)
-    if (workerRef.current) {
-      workerRef.current.postMessage({ type: 'firmware', core: kind, hex: text })
-      setStatus(`${label} loaded · running ${kind} reprogrammed and reset`)
-    } else {
-      setStatus(`${label} selected`)
-    }
-  }
-
-  const selectDefaultFirmware = async (kind: FirmwareCore) => {
-    const text = await fetch(`firmware/${kind}.hex`).then((response) => response.text())
-    setFirmwareHex(kind, text, `Default ${kind} firmware`)
-  }
-
-  const readUpload = async (file: File, kind: FirmwareCore) => {
-    setFirmwareHex(kind, await file.text(), `${kind} firmware ${file.name}`)
-  }
-
-  /** Write the edited EEPROM of `core` into the running AVR. */
-  const applyEeprom = (core: FirmwareCore) => {
-    const bytes = core === 'encoder' ? encoderEeprom : decoderEeprom
-    workerRef.current?.postMessage({ type: 'eeprom', core, eeprom: [...bytes] })
-    setRunningEeprom((current) => current && { ...current, [core]: bytes })
-    setStatus(`${core} EEPROM applied to the running AVR`)
-  }
 
   const setSource = async (file: File) => {
     if (convertingRef.current) return
@@ -151,15 +142,14 @@ function App() {
     cancelledRef.current = false
     setConverting(true)
     if (sourceUrl.startsWith('blob:')) URL.revokeObjectURL(sourceUrl)
-    setAvrRun(null)
-    const format = `${videoDriver.rasterWidth}×${videoDriver.rasterHeight}`
-    setStatus(`Converting ${file.name} to ${videoDriver.name} ${format}/${videoDriver.frameRate}p…`)
+    const format = `${driver.rasterWidth}×${driver.rasterHeight}`
+    setStatus(`Converting ${file.name} to ${driver.name} ${format}/${driver.frameRate}p…`)
     setConversionProgress(0)
     try {
-      const mp4 = await convertToStandardMp4(file, videoDriver, setConversionProgress)
+      const mp4 = await convertToStandardMp4(file, driver, setConversionProgress)
       setSourceUrl(URL.createObjectURL(mp4))
-      setSourceLabel(`MP4 · ${format} · ${videoDriver.frameRate} fps`)
-      setStatus(`Media converted to ${videoDriver.name} ${format} MP4`)
+      setSourceLabel(`MP4 · ${format} · ${driver.frameRate} fps`)
+      setStatus(`Media converted to ${driver.name} ${format} MP4`)
     } catch (error) {
       setSourceUrl('')
       setSourceLabel('')
@@ -189,13 +179,12 @@ function App() {
       return false
     }
     if (sourceUrl.startsWith('blob:')) URL.revokeObjectURL(sourceUrl)
-    setAvrRun(null)
     setSourceUrl(url.href)
     const preset = presets.find((entry) => entry.url === url.href)
     const image = isImageUrl(url.href)
     const kind = image ? 'Still image' : isHlsUrl(url.href) ? 'HLS stream' : 'Video link'
     // Two lines (preset, then kind / host / raster); the label is plain text, shown with `white-space: pre-line`.
-    setSourceLabel(`${preset ? `${preset.group} · ${preset.label} · ` : ''} ${videoDriver.rasterWidth}×${videoDriver.rasterHeight} \n ${kind}: ${url.hostname}`)
+    setSourceLabel(`${preset ? `${preset.group} · ${preset.label} · ` : ''} ${driver.rasterWidth}×${driver.rasterHeight} \n ${kind}: ${url.hostname}`)
     setStatus(`${image ? 'Showing' : 'Playing'} ${preset?.label ?? url.hostname}`)
     return true
   }
@@ -230,90 +219,6 @@ function App() {
     return () => { cancelled = true }
   }, [])
 
-  const ensureWorker = (): Worker | null => {
-    if (workerRef.current) return workerRef.current
-    if (!encoderHex || !decoderHex) {
-      setStatus('Firmware HEX not loaded')
-      setEmulatorOpen(true)
-      return null
-    }
-
-    const worker = new Worker(new URL('./avr-emulator/signalWorker.ts', import.meta.url), { type: 'module' })
-    workerRef.current = worker
-    worker.onerror = (event) => {
-      setFirmwareRunning({ encoder: false, decoder: false })
-      setAvrRun(null)
-      setRunningEeprom(null)
-      setStatus(`Firmware worker error: ${event.message || 'unknown worker failure'}`)
-      setEmulatorOpen(true)
-    }
-    worker.onmessage = (event: MessageEvent) => {
-      const message = event.data as { type: 'snapshot'; snapshot: AvrRun; droppedFrames: number; running: CoreRunState }
-      if (message.type !== 'snapshot') return
-      setAvrRun(message.snapshot)
-      setDroppedFrames(message.droppedFrames)
-      setDroppedCycles(message.snapshot.droppedCycles)
-      setFirmwareRunning(message.running)
-      // Ask for the next snapshot only after this one has been rendered (two frames: commit, then canvas draws),
-      // so snapshots never queue up faster than the UI can draw them.
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        if (workerRef.current === worker) worker.postMessage({ type: 'ack' })
-      }))
-    }
-    worker.postMessage({
-      type: 'configure',
-      encoderHex,
-      decoderHex,
-      encoderEeprom: [...encoderEeprom],
-      decoderEeprom: [...decoderEeprom],
-    })
-    setRunningEeprom({ encoder: encoderEeprom, decoder: decoderEeprom })
-    worker.postMessage({ type: 'fps', fps: uiFps })
-    if (sourcePixelsRef.current) {
-      const transfer = sourcePixelsRef.current.slice()
-      worker.postMessage({ type: 'source', pixels: transfer.buffer }, [transfer.buffer])
-    }
-    return worker
-  }
-
-  /** Start or pause one core, or both when `core` is omitted. A paused core keeps its state. */
-  const toggleFirmware = (core?: FirmwareCore) => {
-    const running = core ? firmwareRunning[core] : firmwareRunning.encoder || firmwareRunning.decoder
-    const worker = running ? workerRef.current : ensureWorker()
-    if (!worker) return
-    worker.postMessage({ type: running ? 'stop' : 'start', core })
-    setFirmwareRunning((current) => core ? { ...current, [core]: !running } : { encoder: !running, decoder: !running })
-    if (!running) setEmulatorOpen(true)
-    const name = core ? `${core[0].toUpperCase()}${core.slice(1)}` : 'Emulators (encoder + decoder)'
-    setStatus(running ? `${name} paused · state kept` : `${name} running`)
-  }
-
-  // ☰ Auto-start emulators: once per page load, when both default HEX files have arrived.
-  const autoStartedRef = useRef(false)
-  const autoStartRef = useRef(() => undefined as void)
-  useEffect(() => { autoStartRef.current = () => { if (autoStart && !workerRef.current) toggleFirmware() } })
-  useEffect(() => {
-    if (autoStartedRef.current || !encoderHex || !decoderHex) return
-    autoStartedRef.current = true
-    autoStartRef.current()
-  }, [encoderHex, decoderHex])
-
-  /** Stop both cores and discard their state; the next start reloads firmware and EEPROM. */
-  const resetFirmware = () => {
-    workerRef.current?.postMessage({ type: 'reset' })
-    workerRef.current?.terminate()
-    workerRef.current = null
-    setFirmwareRunning({ encoder: false, decoder: false })
-    setAvrRun(null)
-    setRunningEeprom(null)
-    setStatus('Emulators reset · firmware and EEPROM reload on the next start')
-  }
-
-  // Snapshot rate only: the firmware keeps running in real time in the worker.
-  useEffect(() => {
-    workerRef.current?.postMessage({ type: 'fps', fps: uiFps })
-  }, [uiFps])
-
   useEffect(() => {
     let cancelled = false
     let lastSample = 0
@@ -323,15 +228,13 @@ function App() {
 
     // Still frame: an image link (e.g. a test card).
     if (isImageUrl(sourceUrl)) {
-      loadImagePixels(sourceUrl, videoDriver).then((pixels) => {
+      loadImagePixels(sourceUrl, driver).then((pixels) => {
         if (cancelled) return
         if (!pixels) setStatus('Cannot read the image pixels: load error, or the link does not allow cross-origin (CORS) access')
         setSourcePixels(pixels)
         if (pixels) {
-          const retained = pixels.slice()
-          const transfer = pixels.slice()
-          sourcePixelsRef.current = retained
-          workerRef.current?.postMessage({ type: 'source', pixels: transfer.buffer }, [transfer.buffer])
+          sourcePixelsRef.current = pixels.slice()
+          postSourceRef.current(pixels)
         }
       })
       return () => { cancelled = true }
@@ -341,23 +244,22 @@ function App() {
     if (!video) return () => { cancelled = true }
     const detach = attachVideoSource(video, sourceUrl, (message) => setStatus(message))
     const sampleCanvas = document.createElement('canvas')
-    sampleCanvas.width = videoDriver.rasterWidth
-    sampleCanvas.height = videoDriver.rasterHeight
+    sampleCanvas.width = driver.rasterWidth
+    sampleCanvas.height = driver.rasterHeight
     const context = sampleCanvas.getContext('2d', { willReadFrequently: true })
 
     let lastFrameTime = -1
     const sample = (now: number) => {
       if (cancelled) return
       // Sample new video frames at the frame rate, capped by the UI refresh rate.
-      const interval = 1000 / Math.min(videoDriver.frameRate, uiFpsRef.current)
+      const interval = 1000 / Math.min(driver.frameRate, uiFpsRef.current)
       if (now - lastSample >= interval && context && video.readyState >= 2 && video.currentTime !== lastFrameTime) {
         try {
-          context.drawImage(video, 0, 0, videoDriver.rasterWidth, videoDriver.rasterHeight)
-          const pixels = context.getImageData(0, 0, videoDriver.rasterWidth, videoDriver.rasterHeight).data
+          context.drawImage(video, 0, 0, driver.rasterWidth, driver.rasterHeight)
+          const pixels = context.getImageData(0, 0, driver.rasterWidth, driver.rasterHeight).data
           sourcePixelsRef.current = pixels
           setSourcePixels(pixels)
-          const transfer = pixels.slice()
-          workerRef.current?.postMessage({ type: 'source', pixels: transfer.buffer }, [transfer.buffer])
+          postSourceRef.current(pixels)
         } catch {
           setStatus('Cannot read video pixels: the link does not allow cross-origin (CORS) access')
           return
@@ -385,9 +287,7 @@ function App() {
       video.pause()
       detach()
     }
-  }, [sourceUrl, sourceVideo])
-
-  useEffect(() => () => workerRef.current?.terminate(), [])
+  }, [sourceUrl, sourceVideo, driver])
 
   // The first click or key press after the autoplay fallback muted the source turns the sound on; the
   // player's own mute button switches the Sound setting.
@@ -434,10 +334,19 @@ function App() {
   }, [menuOpen])
 
   const menuAction = (action: () => void) => () => { action(); setMenuOpen(false) }
-  const panelViewProps = (panel: 'encoded' | 'decoded') => ({
-    view: panelViews[panel],
-    onViewChange: (view: PanelView) => setPanelViews((views) => ({ ...views, [panel]: view })),
-  })
+  const toggleExpanded = (id: string) => () => setExpandedPanel((current) => current === id ? null : id)
+
+  /** Scope traces: the source, then the signal of every TV screen (the mux chain from the source to it). */
+  const traces = useMemo((): ScopeTrace[] => [
+    { id: SOURCE, label: 'Original', color: '#dce7e4', chain: [], valid: true },
+    ...screens.map((program, index) => ({
+      id: program.id,
+      label: program.title,
+      color: TRACE_COLORS[index % TRACE_COLORS.length],
+      chain: chainTimelines(snapshot, program),
+      valid: snapshot?.boards[program.id]?.valid ?? false,
+    })),
+  ], [screens, snapshot])
 
   /** Header props that make a section draggable. */
   const dragHandle = (id: SectionId): HTMLAttributes<HTMLElement> => ({
@@ -488,25 +397,27 @@ function App() {
   })
 
   const sections: Record<SectionId, ReactNode> = {
-    videos: <section key="videos" {...dropZone('videos', 'panels')}>
-      <VideoPanel title="Original" variant="original" onSourceVideo={setSourceVideo} sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} avrRun={avrRun} expanded={expandedPanel === 'original'} onToggleExpanded={() => setExpandedPanel((current) => current === 'original' ? null : 'original')} rasterCursor={scopeOpen && scopeCursor ? videoDriver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} headerProps={dragHandle('videos')} />
-      <VideoPanel title="Encoded" variant="encoded" sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} avrRun={avrRun} {...panelViewProps('encoded')} onConnectRenderer={connectRenderer} expanded={expandedPanel === 'encoded'} onToggleExpanded={() => setExpandedPanel((current) => current === 'encoded' ? null : 'encoded')} headerProps={dragHandle('videos')} />
-      <VideoPanel title="Decoded" variant="decoded" sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} avrRun={avrRun} {...panelViewProps('decoded')} onConnectRenderer={connectRenderer} expanded={expandedPanel === 'decoded'} onToggleExpanded={() => setExpandedPanel((current) => current === 'decoded' ? null : 'decoded')} headerProps={dragHandle('videos')} />
+    videos: <section key="videos" {...dropZone('videos', 'panels')} style={{ '--columns': Math.min(3, 1 + screens.length) } as CSSProperties}>
+      <VideoPanel title="Original" driver={driver} driverName={driverName} onSourceVideo={setSourceVideo} sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} expanded={expandedPanel === SOURCE} onToggleExpanded={toggleExpanded(SOURCE)} rasterCursor={scopeOpen && scopeCursor ? driver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} headerProps={dragHandle('videos')} />
+      {screens.map((program) => {
+        const upstream = program.chain.map((id) => loaded?.lab.programs.find((each) => each.id === id)?.name ?? id)
+        return <VideoPanel key={`${loaded?.lab.entry.folder}:${program.id}`} title={program.title} driver={driver} driverName={driverName}
+          screen={{ id: program.id, chain: [...program.chain, program.id] }} valid={snapshot?.boards[program.id]?.valid ?? false}
+          idleHint={`Run ${program.name}${upstream.length ? ` (fed by ${upstream.join(' → ')})` : ''} to show its ${program.output} output`}
+          sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels}
+          view={panelViews[program.id] ?? DEFAULT_VIEW} onViewChange={(view) => setPanelViews((views) => ({ ...views, [program.id]: view }))}
+          onConnectRenderer={connectRenderer} expanded={expandedPanel === program.id} onToggleExpanded={toggleExpanded(program.id)} headerProps={dragHandle('videos')} />
+      })}
     </section>,
 
+    firmware: firmwareOpen && <FirmwarePanel key="firmware" {...chrome('firmware', 'page-panel firmware-panel', () => setFirmwareOpen(false))} runtime={lab} />,
+
     emulator: emulatorOpen && <FirmwareEmulatorPanel key="emulator" {...chrome('emulator', 'page-panel firmware-emulator-panel', () => setEmulatorOpen(false))}
-      avrRun={avrRun} running={firmwareRunning} onToggle={toggleFirmware} onReset={resetFirmware}
-      uiFps={uiFps} onUiFpsChange={setUiFps} droppedFrames={droppedFrames} droppedCycles={droppedCycles}
-      hex={{ encoder: encoderHex, decoder: decoderHex }}
-      onSelectDefault={selectDefaultFirmware}
-      onUpload={readUpload}
-      eeprom={{ encoder: encoderEeprom, decoder: decoderEeprom }}
-      onEepromChange={(core, bytes) => (core === 'encoder' ? setEncoderEeprom : setDecoderEeprom)(bytes)}
-      runningEeprom={runningEeprom}
-      onApplyEeprom={applyEeprom} />,
+      lab={loaded?.lab ?? null} driver={driver} snapshot={snapshot} running={running} onToggle={lab.toggle} onReset={lab.reset}
+      uiFps={uiFps} onUiFpsChange={setUiFps} droppedFrames={lab.droppedFrames} />,
 
     scope: scopeOpen && <ScopePanel key="scope" {...chrome('scope', 'page-panel scope-panel', () => { setScopeOpen(false); setScopeCursor(null) })}
-      pixels={sourcePixels} avrRun={avrRun} onCursor={setScopeCursor} />,
+      driver={driver} traces={traces} pixels={sourcePixels} onCursor={setScopeCursor} />,
   }
 
   return <main>
@@ -516,11 +427,12 @@ function App() {
       <div className="app-menu" ref={menuRef}>
         <button className="config-menu" aria-label="Menu" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>☰</button>
         {menuOpen && <div className="menu-popup" role="menu">
+          <button role="menuitemcheckbox" aria-checked={firmwareOpen} onClick={menuAction(() => setFirmwareOpen((open) => !open))}>Firmware</button>
           <button role="menuitemcheckbox" aria-checked={emulatorOpen} onClick={menuAction(() => setEmulatorOpen((open) => !open))}>Firmware emulator</button>
           <button role="menuitemcheckbox" aria-checked={scopeOpen} onClick={menuAction(() => setScopeOpen((open) => !open))}>Scope</button>
           <button role="menuitemcheckbox" aria-checked={soundOn} title="Play the source with sound (remembered in this browser)" onClick={menuAction(() => setSoundOn((on) => !on))}>Sound</button>
           <button role="menuitemcheckbox" aria-checked={autoLoad} title="Show the first preset link when the page opens (remembered in this browser)" onClick={menuAction(() => setAutoLoad((on) => !on))}>Auto-load source</button>
-          <button role="menuitemcheckbox" aria-checked={autoStart} title="Start the encoder and decoder emulators when the page opens (remembered in this browser)" onClick={menuAction(() => setAutoStart((on) => !on))}>Auto-start emulators</button>
+          <button role="menuitemcheckbox" aria-checked={autoStart} title="Start the loaded firmware's emulators when the page opens (remembered in this browser)" onClick={menuAction(() => setAutoStart((on) => !on))}>Auto-start emulators</button>
           <button role="menuitemcheckbox" aria-checked={overlay === 'documentation'} onClick={menuAction(() => setOverlay((open) => open === 'documentation' ? null : 'documentation'))}>Documentation</button>
           <button role="menuitemcheckbox" aria-checked={overlay === 'about'} onClick={menuAction(() => setOverlay((open) => open === 'about' ? null : 'about'))}>About</button>
         </div>}
@@ -553,9 +465,9 @@ function App() {
       <input ref={fileInputRef} type="file" hidden disabled={converting} accept="video/*,.avi,.mp4,.mkv,.mov" onChange={(e) => { if (e.target.files?.[0]) setSource(e.target.files[0]); e.target.value = '' }} />
       {converting && <div className="transport"><span>Converting {Math.round(conversionProgress * 100)}%</span>
         <button className="cancel" onClick={() => { cancelledRef.current = true; cancelConversion() }}>Cancel</button></div>}
-      {firmwareRunning.encoder || firmwareRunning.decoder || avrRun
-        ? <button className="run" onClick={resetFirmware} title="Reset both firmware cores (firmware and EEPROM reload on the next start); pause each core from the Firmware Emulator panel">↺ Reset Emulators</button>
-        : <button className="run" onClick={() => toggleFirmware()} title="Start both firmware cores (encoder and decoder)">▶ Start Emulators</button>}
+      {anyRunning || snapshot
+        ? <button className="run" onClick={lab.reset} title="Reset every emulator (firmware and EEPROM reload on the next start); pause each one from the Firmware Emulator panel">↺ Reset Emulators</button>
+        : <button className="run" disabled={!loaded} onClick={() => lab.start()} title="Start every emulator of the loaded firmware">▶ Start Emulators</button>}
     </div>
 
     {sectionOrder.map((id) => sections[id])}

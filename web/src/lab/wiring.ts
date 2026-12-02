@@ -1,0 +1,73 @@
+import { MUX, isMuxSignal, type MuxCode } from '../video-driver/videoDriver'
+import { parsePortPin } from '../avr-emulator/mcu'
+import type { BoardManifest } from './manifests'
+
+/**
+ * A board's wiring as the emulator uses it, compiled from board.json: which MCU port bit carries which board
+ * signal, the mux select lines and the signal on every mux channel. Ports are fixed by the hardware, so a board
+ * always runs with its own wiring; firmware.json `pins` only declare what the firmware expects (see validate).
+ * Plain data: it is posted to the board workers.
+ */
+
+export type PortBit = { port: string; bit: number }
+export type MuxChannelWiring = {
+  /** Mux signal id (`MUX`), `MUX.open` for an unconnected channel or a signal no driver models. */
+  code: MuxCode
+  /** Board DC level (`levelDac`): `bits` select one of `volts`. */
+  dac: { bits: PortBit[]; volts: number[] } | null
+}
+export type BoardWiring = {
+  board: string
+  /** Wired MCU port pins: 'PB3' -> board signal. */
+  pins: Record<string, string>
+  /** Input pins ('PD2' -> signal), driven by the video driver where it models the signal. */
+  inputs: Record<string, string>
+  /** 4051 select lines (A, B, C, ...) and the signal on each of its channels (X0..X7). */
+  mux: { select: PortBit[]; channels: MuxChannelWiring[] } | null
+  /** VCXO pull output, if the board has one. */
+  vcxoPull: PortBit | null
+  /** Audio driver controls, in the driver's `controls` order (null = not on this board). */
+  audioControls: (PortBit | null)[]
+}
+
+const NO_DAC = null
+
+export function boardWiring(board: BoardManifest, audioControls: readonly string[] = []): BoardWiring {
+  const portOf = new Map<string, PortBit>()
+  const pins: Record<string, string> = {}
+  const inputs: Record<string, string> = {}
+  for (const pin of board.pins) {
+    const port = parsePortPin(pin.port)
+    if (!port) continue
+    pins[pin.port] = pin.signal
+    portOf.set(pin.signal, port)
+    if (pin.dir === 'in') inputs[pin.port] = pin.signal
+  }
+
+  let mux: BoardWiring['mux'] = null
+  if (board.mux) {
+    const select = board.mux.select.map((signal) => portOf.get(signal)).filter((port): port is PortBit => port !== undefined)
+    const channels: MuxChannelWiring[] = Array.from({ length: 1 << select.length }, () => ({ code: MUX.open, dac: NO_DAC }))
+    if (select.length === board.mux.select.length) {
+      for (const input of board.mux.inputs) {
+        const channel = Number(input.channel.slice(1))
+        if (!(channel < channels.length) || !isMuxSignal(input.signal)) continue
+        const bits = input.dac?.bits.map((signal) => portOf.get(signal)).filter((port): port is PortBit => port !== undefined) ?? []
+        channels[channel] = {
+          code: MUX[input.signal],
+          dac: input.dac && bits.length === input.dac.bits.length ? { bits, volts: input.dac.volts } : NO_DAC,
+        }
+      }
+    }
+    mux = { select, channels }
+  }
+
+  return {
+    board: board.id,
+    pins,
+    inputs,
+    mux,
+    vcxoPull: portOf.get('vcxoPull') ?? null,
+    audioControls: audioControls.map((signal) => portOf.get(signal) ?? null),
+  }
+}

@@ -14,7 +14,7 @@ signal itself is described in [the protocol notes](PROTOCOL.md).
 | [`encoder.asm`](encoder.asm) | Encoder, **generated** – do not edit by hand |
 | [`encoder.tpl`](encoder.tpl) | Encoder source; the unrolled data-bit code is inserted at `@@DATA@@` |
 | [`key.inc`](key.inc) | EEPROM image with the shared key; ships as `FF FF FF FF` = standard mode |
-| [`encoder.hex`](encoder.hex), [`decoder.hex`](decoder.hex) | Assembled flash images (`tools/build.py`), the same files the browser lab loads from `web/public/firmware/` |
+| [`encoder.hex`](encoder.hex), [`decoder.hex`](decoder.hex) | Assembled flash images (`tools/build.py`), the files the browser lab loads (named in `firmware.json`) |
 | [`encoder-eeprom.hex`](encoder-eeprom.hex), [`decoder-eeprom.hex`](decoder-eeprom.hex) | EEPROM images (`tools/build.py`, the key from `key.inc`) |
 | [`firmware.json`](firmware.json) | Manifest: board, MCU, clock, drivers, ports for both programs – see [Manifest](#manifest) |
 | [`tools/`](tools) | Build script, key tool, encoder generator, figure generator – see [Build](#build) and [Tools](#tools) |
@@ -247,7 +247,7 @@ none for the clock – use the 10 MHz crystal XT1. The firmware enables the watc
 **C1** so the VCXO sits near its centre (the decoder only acquires if the sync edge falls inside its
 capture window). Check the pins (see [Port pins](#port-pins)) against your copy of the schematic.
 
-The browser lab runs the same two programs (`web/public/firmware/*.hex`) on emulated cores.
+The browser lab runs the same two programs (the `encoder.hex` / `decoder.hex` named in `firmware.json`) on emulated cores.
 
 ## Bring-up and calibration
 

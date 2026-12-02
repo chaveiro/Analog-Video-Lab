@@ -47,9 +47,9 @@ export function parseIntelHex(text: string): IntelHex {
   return { bytes, segments: [...new Set(segments)] }
 }
 
-export function parseEepromHex(text: string): Uint8Array {
+export function parseEepromHex(text: string, size = 64): Uint8Array {
   const parsed = parseIntelHex(text)
-  return parsed.bytes.slice(0, 64)
+  return parsed.bytes.slice(0, size)
 }
 
 export function createEepromHex(bytes: Uint8Array): string {

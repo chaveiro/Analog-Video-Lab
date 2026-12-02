@@ -1,0 +1,293 @@
+import type { BoardReply, BoardRequest } from './boardWorker'
+import type { BoardSnapshot, MuxWrites } from './avrBoard'
+import type { LabSnapshot, RunState, RuntimeProgram } from './labRuntime'
+import type { RenderTimelinesMessage } from '../video-driver/renderWorker'
+import type { MuxTimeline } from '../video-driver/videoDriver'
+import { DEFAULT_VIDEO_DRIVER, videoDriverFor } from '../video-driver/videoStandard'
+
+/**
+ * Firmware worker: the real-time loop and the signal path between the boards of the loaded firmware. Every
+ * program runs in its own board worker (boardWorker.ts). Each step advances the shared source time; a board
+ * gets the step once every board upstream of it has finished it, with their mux switches as its video input,
+ * so the boards of a chain run in parallel, each a step behind the one feeding it. Snapshots take every board
+ * at the last step all of them finished, and go to the UI and straight to the render workers.
+ */
+
+type WorkerScope = {
+  onmessage: ((event: MessageEvent<LabRequest>) => void) | null
+  postMessage: (message: LabReply, transfer?: Transferable[]) => void
+}
+
+/** UI → firmware worker. */
+export type LabRequest =
+  | { type: 'configure'; driver: string; programs: RuntimeProgram[] }
+  /** Start or pause one program (`id`) or all; a paused board keeps its state. */
+  | { type: 'start' | 'stop'; id?: string }
+  /** Drop every board; the next start reloads flash and EEPROM. */
+  | { type: 'reset' }
+  | { type: 'source'; pixels: ArrayBuffer }
+  | { type: 'fps'; fps: number }
+  | { type: 'ack' }
+  /** A (re)created render worker of a TV screen (the program id it shows). */
+  | { type: 'renderer'; screen: string; port: MessagePort }
+  | { type: 'eeprom'; id: string; eeprom: number[] }
+  | { type: 'firmware'; id: string; hex: string }
+
+/** Firmware worker → UI. */
+export type LabReply = { type: 'snapshot'; snapshot: LabSnapshot; droppedFrames: number; running: RunState }
+
+const LOOP_INTERVAL_MS = 16
+const MAX_LOOP_ELAPSED_MS = 100
+const LATE_LOOP_MS = 34
+/** Steps in flight beyond the chain depth; beyond that the loop waits (back-pressure). */
+const STEP_SLACK = 2
+
+type StepState = { until: number; length: number; writes: Map<string, MuxWrites>; posted: Set<string>; done: Set<string> }
+
+const scope = globalThis as unknown as WorkerScope
+let driverName = DEFAULT_VIDEO_DRIVER
+let driver = videoDriverFor(driverName)
+let programs: RuntimeProgram[] = []
+let workers: Map<string, Worker> | null = null
+/** Changes on every (re)start, so replies of terminated workers are ignored. */
+let generation = 0
+let timer: number | undefined
+let sourcePixels: Uint8ClampedArray | null = null
+let uiFps = 25
+let droppedFrames = 0
+let droppedCycles = 0
+let running: RunState = {}
+/** Shared source time axis (the cable), in driver cycles. */
+let sourceTime = 0
+const steps = new Map<number, StepState>()
+let nextStep = 0
+/** Last step every board has finished, and its source time. */
+let lastCompleted = -1
+let completedUntil = 0
+/** Board parts of the snapshot being collected (null when none is requested). */
+let snapshotParts: Map<string, BoardSnapshot> | null = null
+/** A forced snapshot was asked for while one was being collected. */
+let snapshotAgain = false
+/** Backpressure: a snapshot is in flight until the UI acknowledges it was drawn. */
+let awaitingAck = false
+let firmwareWindowStart = performance.now()
+let firmwareWindowCycles = 0
+/** Render workers of the TV screens, fed directly (not through the UI thread). */
+const renderers = new Map<string, MessagePort>()
+
+const post = (id: string, message: BoardRequest, transfer: Transferable[] = []) => workers?.get(id)?.postMessage(message, transfer)
+const pixelsCopy = () => (sourcePixels ? sourcePixels.slice().buffer : undefined)
+const anyRunning = () => programs.some((program) => running[program.id])
+const maxInFlight = () => STEP_SLACK + Math.max(0, ...programs.map((program) => program.chain.length))
+
+/** Ask every board for its state at the last completed step; the snapshot is posted when all parts arrived. */
+const requestSnapshot = (force = false) => {
+  if (!workers) return
+  if (snapshotParts) {
+    snapshotAgain ||= force
+    return
+  }
+  if (awaitingAck && !force) return
+  snapshotParts = new Map()
+  // A paused board is shown as its latched mux input.
+  for (const program of programs) post(program.id, { type: 'snapshot', until: completedUntil, frozen: !running[program.id] })
+}
+
+const postSnapshot = (parts: Map<string, BoardSnapshot>) => {
+  const now = performance.now()
+  const firmwareFps = firmwareWindowCycles / driver.frameCycles / Math.max(0.001, (now - firmwareWindowStart) / 1000)
+  firmwareWindowStart = now
+  firmwareWindowCycles = 0
+  const boards = Object.fromEntries(parts)
+  const snapshot: LabSnapshot = { boards, firmwareFps, droppedCycles }
+
+  // Render workers get copies (structured clone); the UI then takes the buffers without a copy.
+  const timelines: Record<string, MuxTimeline> = Object.fromEntries([...parts].map(([id, part]) => [id, part.timeline]))
+  for (const port of renderers.values()) port.postMessage({ type: 'timelines', timelines } satisfies RenderTimelinesMessage)
+  const transfer = [...parts.values()].flatMap(({ timeline, audio }) => [
+    timeline.at.buffer, timeline.codes.buffer, timeline.levels.buffer, ...(audio ? [audio.at.buffer, audio.values.buffer] : []),
+  ])
+  scope.postMessage({ type: 'snapshot', snapshot, droppedFrames, running }, transfer)
+  awaitingAck = true
+}
+
+/** Post step `step` to every board whose upstream boards have all finished it. */
+const dispatch = (step: number) => {
+  const state = steps.get(step)
+  if (!state) return
+  for (const program of programs) {
+    if (state.posted.has(program.id) || !program.chain.every((id) => state.done.has(id))) continue
+    // Each board gets its own copy: the same upstream switches may feed several boards.
+    const inputs = program.chain.map((id) => {
+      const writes = state.writes.get(id) as MuxWrites
+      return { cycles: writes.cycles.slice(), codes: writes.codes.slice(), levels: writes.levels.slice() }
+    })
+    const transfer = inputs.flatMap((writes) => [writes.cycles.buffer, writes.codes.buffer, writes.levels.buffer])
+    post(program.id, { type: 'step', step, until: state.until, length: state.length, run: Boolean(running[program.id]), inputs }, transfer)
+    state.posted.add(program.id)
+  }
+}
+
+const onBoardMessage = (id: string, reply: BoardReply) => {
+  if (reply.type === 'stepped') {
+    const state = steps.get(reply.step)
+    if (!state) return
+    state.writes.set(id, reply.writes)
+    state.done.add(id)
+    dispatch(reply.step)
+    // Boards finish steps in order, so the last board finishing this one completes every step before it.
+    if (state.done.size === programs.length) {
+      lastCompleted = reply.step
+      completedUntil = state.until
+      steps.delete(reply.step)
+    }
+  } else if (reply.type === 'snapshot' && snapshotParts) {
+    snapshotParts.set(id, reply.snapshot)
+    if (snapshotParts.size < programs.length) return
+    const parts = snapshotParts
+    snapshotParts = null
+    postSnapshot(parts)
+    if (snapshotAgain) {
+      snapshotAgain = false
+      requestSnapshot(true)
+    }
+  }
+}
+
+const startRuntime = () => {
+  const current = ++generation
+  workers = new Map(programs.map((program) => {
+    const worker = new Worker(new URL('./boardWorker.ts', import.meta.url), { type: 'module' })
+    worker.onmessage = ({ data }: MessageEvent<BoardReply>) => { if (current === generation) onBoardMessage(program.id, data) }
+    const pixels = pixelsCopy()
+    worker.postMessage({ type: 'start', config: program, driver: driverName, pixels } satisfies BoardRequest, pixels ? [pixels] : [])
+    return [program.id, worker]
+  }))
+  sourceTime = 0
+  steps.clear()
+  nextStep = 0
+  lastCompleted = -1
+  completedUntil = 0
+  snapshotParts = null
+  snapshotAgain = false
+}
+
+/** Advance the source time by `length` cycles: boards fed by the source start at once, the others in turn. */
+const step = (length: number) => {
+  firmwareWindowCycles += length
+  sourceTime += length
+  const index = nextStep++
+  steps.set(index, { until: sourceTime, length, writes: new Map(), posted: new Set(), done: new Set() })
+  dispatch(index)
+}
+
+const ensureLoop = () => {
+  if (timer !== undefined) return
+  let previous = performance.now()
+  let cpuAccumulator = 0
+  let lastUiSnapshot = 0
+
+  timer = self.setInterval(() => {
+    if (!workers) return
+    const now = performance.now()
+    const elapsed = Math.min(MAX_LOOP_ELAPSED_MS, now - previous)
+    previous = now
+    if (!anyRunning()) {
+      cpuAccumulator = 0
+      return
+    }
+
+    cpuAccumulator += elapsed * (driver.cyclesPerSecond / 1000)
+    // Behind real time by more than a frame: skip the excess instead of carrying it over,
+    // otherwise every later tick runs a full frame and the loop never catches up.
+    if (cpuAccumulator > driver.frameCycles) {
+      droppedCycles += Math.floor(cpuAccumulator - driver.frameCycles)
+      cpuAccumulator = driver.frameCycles
+    }
+    const cpuCycles = Math.floor(cpuAccumulator)
+    // Boards still have steps queued: wait for them instead of running further ahead.
+    if (cpuCycles > 0 && nextStep - lastCompleted - 1 < maxInFlight()) {
+      step(cpuCycles)
+      cpuAccumulator -= cpuCycles
+    }
+
+    const uiInterval = uiFps === 0 ? 1000 : 1000 / uiFps
+    if (now - lastUiSnapshot >= uiInterval) {
+      requestSnapshot()
+      lastUiSnapshot = now
+    }
+
+    if (elapsed > LATE_LOOP_MS) droppedFrames++
+  }, LOOP_INTERVAL_MS)
+}
+
+const reset = () => {
+  if (timer !== undefined) clearInterval(timer)
+  timer = undefined
+  for (const worker of workers?.values() ?? []) worker.terminate()
+  workers = null
+  generation++
+  running = {}
+  awaitingAck = false
+  snapshotParts = null
+  snapshotAgain = false
+  droppedFrames = 0
+  droppedCycles = 0
+}
+
+scope.onmessage = ({ data: message }) => {
+  switch (message.type) {
+    case 'configure':
+      reset()
+      driverName = message.driver
+      driver = videoDriverFor(driverName)
+      programs = message.programs
+      break
+    // eeprom: write into the running board (seen on its next EEPROM read) and keep it for later starts.
+    case 'eeprom':
+      programs = programs.map((program) => program.id === message.id ? { ...program, eeprom: message.eeprom } : program)
+      post(message.id, { type: 'eeprom', eeprom: message.eeprom })
+      requestSnapshot(true)
+      break
+    // firmware: reprogram flash of the running board and reset it (its EEPROM is kept).
+    case 'firmware':
+      programs = programs.map((program) => program.id === message.id ? { ...program, hex: message.hex } : program)
+      post(message.id, { type: 'firmware', hex: message.hex })
+      requestSnapshot(true)
+      break
+    // renderer: replaces the previous port of that screen and gets the current frame.
+    case 'renderer':
+      renderers.get(message.screen)?.close()
+      renderers.set(message.screen, message.port)
+      requestSnapshot(true)
+      break
+    case 'source': {
+      sourcePixels = new Uint8ClampedArray(message.pixels)
+      for (const program of programs) {
+        const pixels = pixelsCopy()
+        if (pixels) post(program.id, { type: 'source', pixels }, [pixels])
+      }
+      // The loop sends no snapshots while every board is paused: send one so the screens show the new source.
+      if (!anyRunning()) requestSnapshot(true)
+      break
+    }
+    case 'fps':
+      uiFps = message.fps
+      break
+    case 'ack':
+      awaitingAck = false
+      break
+    case 'start':
+    case 'stop': {
+      const ids = message.id ? [message.id] : programs.map((program) => program.id)
+      if (message.type === 'start' && !workers) startRuntime()
+      running = { ...running, ...Object.fromEntries(ids.map((id) => [id, message.type === 'start'])) }
+      if (message.type === 'start') ensureLoop()
+      requestSnapshot(true)
+      break
+    }
+    case 'reset':
+      reset()
+      break
+  }
+}

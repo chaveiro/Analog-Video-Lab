@@ -1,30 +1,30 @@
 import {
-  EMPTY_TIMELINE,
   MUX,
+  chainMuxAt,
   clamp,
   createLevelNamer,
   createMuxChain,
   inRanges,
   isInvertingPath,
-  layerMuxCodes,
   lineInSequence,
   type ColorMode,
   type CycleGeometry,
   type DisplayMode,
   type FrameContext,
+  type InputSlicer,
   type LineClass,
   type LineRange,
   type LineZone,
   type LineZoneSpan,
   type MuxCode,
   type MuxTimeline,
-  type PortStreams,
   type ReceiverLock,
-  type SignalLayer,
+  type SignalChain,
   type SignalLevel,
   type SignalSample,
   type VideoStandardDriver,
 } from './videoDriver'
+import type { SignalSupport } from '../lab/signals'
 
 // ---------------------------------------------------------------------------
 // PAL B/G parameters. Every PAL-specific number lives in this block.
@@ -34,8 +34,9 @@ const LINES = 625
 const FRAME_RATE = 25
 const LINE_US = 64
 const HALF_LINE_US = LINE_US / 2
-/** AT90S1200 runs at 10 MHz: one 64 µs line = 640 cycles. */
+/** Source time axis: 10 cycles per µs (a 10 MHz MCU clock runs one CPU cycle per source cycle); a 64 µs line = 640 cycles. */
 const CPU_CYCLES_PER_US = 10
+const CYCLES_PER_SECOND = CPU_CYCLES_PER_US * 1_000_000
 const LINE_CYCLES = LINE_US * CPU_CYCLES_PER_US
 const FRAME_CYCLES = LINE_CYCLES * LINES
 const CYCLES: CycleGeometry = { lineCycles: LINE_CYCLES, frameCycles: FRAME_CYCLES }
@@ -102,6 +103,8 @@ const SUBCARRIER_RAD_PER_LINE = 980
 const CHROMA_ERROR_GAIN = 0.18
 /** Sync slicer level: midway between sync tip and blanking (comparator threshold). */
 const SYNC_SLICE_VOLTAGE = (VOLTAGE.syncTip + VOLTAGE.blanking) / 2
+/** White level comparator (V5 / V6 LM393 `whiteLevel`): high above 90 % of black → peak white (emulator value). */
+const WHITE_LEVEL_VOLTAGE = VOLTAGE.black + 0.9 * (VOLTAGE.peakWhite - VOLTAGE.black)
 
 /**
  * TV view receiver model: accepted sync pulse widths in µs (PAL 4.7 / 2.35 / 27.3 µs plus receiver tolerance).
@@ -224,7 +227,7 @@ const NAMED_LEVELS: readonly (readonly [SignalLevel, number])[] = [
 ]
 const levelName = createLevelNamer(NAMED_LEVELS)
 
-/** Signal sample; the level name is added only where it is shown (`layerSignalAt`), not per pixel.
+/** Signal sample; the level name is added only where it is shown (`signalAt`), not per pixel.
  *  With `out` the sample is written into it (frame rendering reuses one object per pixel). */
 function sample(zone: LineZone, level: SignalLevel, voltage: number, out?: SignalSample): SignalSample {
   if (!out) return { zone, level, voltage, normalized: normalizeVoltage(voltage) }
@@ -303,12 +306,30 @@ function luminanceAt(pixels: Uint8ClampedArray | null, line: number, u: number):
 }
 
 /**
- * X1 pin 20 voltage at a CPU cycle through one 4051 stage (`muxOutput` of `cleanSignalAt`), without
- * allocating: the firmware comparator reads it on every `in ACSR`.
+ * Board video input voltage at a source cycle through `stages` 4051 stages (`applyMuxChain` of `cleanSignalAt`),
+ * without allocating: the firmware comparator reads it on every `in ACSR`. The last DC stage (sync, black,
+ * board level) fixes the voltage, inverting stages after it mirror it; without one the clean composite is used.
  */
-function sourceVoltageAtCycle(pixels: Uint8ClampedArray | null, cycle: number, muxCode: MuxCode = MUX.video): number {
-  if (muxCode === MUX.sync) return VOLTAGE.syncTip
-  if (muxCode === MUX.black) return VOLTAGE.black
+function inputVoltageAtCycle(pixels: Uint8ClampedArray | null, cycle: number, codes: ArrayLike<MuxCode>, levels: ArrayLike<number>, stages: number): number {
+  let start = 0
+  let voltage = 0
+  for (let stage = stages - 1; stage >= 0 && start === 0; stage--) {
+    const code = codes[stage]
+    if (code === MUX.sync) voltage = VOLTAGE.syncTip
+    else if (code === MUX.black) voltage = VOLTAGE.black
+    else if (code === MUX.levelDac) voltage = levels[stage]
+    else continue
+    start = stage + 1
+  }
+  if (start === 0) voltage = cleanVoltageAtCycle(pixels, cycle)
+  for (let stage = start; stage < stages; stage++) {
+    if (isInvertingPath(codes[stage])) voltage = VOLTAGE.black + VOLTAGE.peakWhite - voltage
+  }
+  return voltage
+}
+
+/** Clean composite (`cleanSignalAt`) at a source cycle, without allocating. */
+function cleanVoltageAtCycle(pixels: Uint8ClampedArray | null, cycle: number): number {
   const frameCycle = ((cycle % FRAME_CYCLES) + FRAME_CYCLES) % FRAME_CYCLES
   const line = Math.floor(frameCycle / LINE_CYCLES) + 1
   const u = (frameCycle % LINE_CYCLES) / LINE_CYCLES
@@ -323,24 +344,54 @@ function sourceVoltageAtCycle(pixels: Uint8ClampedArray | null, cycle: number, m
     else if (type !== 'visible') voltage = VOLTAGE.black
     else voltage = VOLTAGE.black + clamp(luminanceAt(pixels, line, u), 0, 1) * (VOLTAGE.peakWhite - VOLTAGE.black)
   }
-  return isInvertingPath(muxCode) ? VOLTAGE.black + VOLTAGE.peakWhite - voltage : voltage
+  return voltage
 }
 
-/** Clean PAL composite through the 4051 stages of `codes`. */
-function chainSignal(line: number, u: number, luminance: number, codes: readonly MuxCode[], out?: SignalSample): SignalSample {
-  return applyMuxChain(cleanSignalAt(line, u, luminance, out), codes, u, out)
-}
-
-/** Signal plotted on the scope for one layer; also the value every voltage readout shows. */
-function layerSignalAt(
-  layer: SignalLayer,
-  line: number,
-  u: number,
-  pixels: Uint8ClampedArray | null,
-  ports: PortStreams = {},
-): SignalSample {
-  const signal = chainSignal(line, u, luminanceAt(pixels, line, u), layerMuxCodes(layer, line, u, ports, CYCLES))
+/** Signal plotted on the scope for a chain; also the value every voltage readout shows. */
+function signalAt(chain: SignalChain, line: number, u: number, pixels: Uint8ClampedArray | null): SignalSample {
+  const { codes, levels } = chainMuxAt(chain, line, u, CYCLES)
+  const signal = applyMuxChain(cleanSignalAt(line, u, luminanceAt(pixels, line, u)), codes, levels, u)
   return { ...signal, levelName: levelName(signal.level, signal.voltage) }
+}
+
+// ---------------------------------------------------------------------------
+// Board inputs derived from the composite
+// ---------------------------------------------------------------------------
+
+const aboveSyncSlice: InputSlicer = (voltage) => voltage >= SYNC_SLICE_VOLTAGE
+const aboveWhiteLevel: InputSlicer = (voltage) => voltage >= WHITE_LEVEL_VOLTAGE
+
+/** Sync slicer on the comparator pair: high while the composite is above the slice level, low during sync. */
+function comparator(plus: string, minus: string): InputSlicer | null {
+  return plus === 'syncComparatorPlus' && minus === 'syncComparatorMinus' ? aboveSyncSlice : null
+}
+
+/** LM393 comparator outputs on port pins (V5 / V6); polarity and threshold are emulator choices. */
+function digitalInput(signal: string): InputSlicer | null {
+  if (signal === 'syncLine') return aboveSyncSlice
+  if (signal === 'whiteLevel') return aboveWhiteLevel
+  return null
+}
+
+/** Board signals the PAL driver handles. */
+const SIGNALS: Record<string, SignalSupport> = {
+  video: { role: 'mux input', note: 'video as received' },
+  black: { role: 'mux input', note: 'black level' },
+  invertedBurst: { role: 'mux input', note: 'inverting path (inverted burst)' },
+  invertedVideo: { role: 'mux input', note: 'inverting path (black ↔ peak white)' },
+  sync: { role: 'mux input', note: 'sync tip level' },
+  levelDac: { role: 'mux input', note: 'board DC level (board.json mux input `dac`)' },
+  muxA: { role: 'mux select', note: 'mux select A' },
+  muxB: { role: 'mux select', note: 'mux select B' },
+  muxC: { role: 'mux select', note: 'mux select C' },
+  syncComparatorPlus: { role: 'comparator', note: 'sync slicer, comparator + (high above the slice level)' },
+  syncComparatorMinus: { role: 'comparator', note: 'sync slicer, comparator − (slice level)' },
+  syncLine: { role: 'digital input', note: 'sync comparator: high above the slice level' },
+  whiteLevel: { role: 'digital input', note: 'white comparator: high above 90 % white' },
+  clamp: { role: 'output', note: 'clamp pulse; observed, the clamps are ideal' },
+  dataWindow: { role: 'output', note: 'data window; observed only' },
+  scartSwitch: { role: 'output', note: 'SCART switching; observed only' },
+  vcxoLocked: { role: 'output', note: 'lock indicator; observed only' },
 }
 
 // ---------------------------------------------------------------------------
@@ -400,16 +451,18 @@ function cleanSync(): Uint8Array {
  */
 function syncMap(timelines: readonly MuxTimeline[]): Uint8Array {
   const map = cleanSync().slice()
-  for (const { at, codes } of timelines) {
+  for (const { at, codes, levels } of timelines) {
     // Code i holds the cycles from ceil(at[i]) to before ceil(at[i + 1]); before the first write
     // PORTD still holds the previous frame's last code.
     for (let index = -1; index < codes.length; index++) {
-      const code = codes[index < 0 ? codes.length - 1 : index] ?? MUX.video
+      const current = index < 0 ? codes.length - 1 : index
+      const code = codes[current] ?? MUX.video
       const from = index < 0 ? 0 : Math.ceil(at[index])
       const to = index + 1 < codes.length ? Math.ceil(at[index + 1]) : FRAME_CYCLES
       if (to <= from) continue
       if (code === MUX.sync) map.fill(1, from, to)
       else if (code === MUX.black) map.fill(0, from, to)
+      else if (code === MUX.levelDac) map.fill(levels[current] < SYNC_SLICE_VOLTAGE ? 1 : 0, from, to)
       else if (isInvertingPath(code)) for (let cycle = from; cycle < to; cycle++) if (map[cycle]) map[cycle] = 3 - map[cycle]
     }
   }
@@ -477,24 +530,24 @@ function checkSync(timelines: readonly MuxTimeline[]): SyncLock {
   return { vertical, lines }
 }
 
-/** Last sync check per layer: redraws of the same firmware frame (view changes) reuse it. */
-const syncChecks = new Map<SignalLayer, { timelines: readonly MuxTimeline[]; lock: SyncLock }>()
+/** Last sync check per screen: redraws of the same firmware frame (view changes) reuse it. */
+const syncChecks = new Map<string, { timelines: readonly MuxTimeline[]; lock: SyncLock }>()
 
-function layerSync(layer: SignalLayer, timelines: readonly MuxTimeline[]): SyncLock {
-  const cached = syncChecks.get(layer)
+function chainSync(key: string, timelines: readonly MuxTimeline[]): SyncLock {
+  const cached = syncChecks.get(key)
   if (cached && cached.timelines.length === timelines.length && cached.timelines.every((timeline, index) => timeline === timelines[index])) return cached.lock
   const lock = checkSync(timelines)
-  syncChecks.set(layer, { timelines, lock })
+  syncChecks.set(key, { timelines, lock })
   return lock
 }
 
-/** Vertical hold per layer: roll position (raw rows) and speed of the free-running vertical oscillator. */
-const verticalHold = new Map<SignalLayer, { roll: number; speed: number; time: number }>()
+/** Vertical hold per screen: roll position (raw rows) and speed of the free-running vertical oscillator. */
+const verticalHold = new Map<string, { roll: number; speed: number; time: number }>()
 
 /** Rows the picture is rolled by: 0 while V sync is standard, else a random drift that keeps rolling. */
-function verticalRoll(layer: SignalLayer, locked: boolean): number {
+function verticalRoll(key: string, locked: boolean): number {
   const now = performance.now()
-  const hold = verticalHold.get(layer) ?? { roll: 0, speed: 0, time: now }
+  const hold = verticalHold.get(key) ?? { roll: 0, speed: 0, time: now }
   const seconds = Math.min(0.2, (now - hold.time) / 1000)
   hold.time = now
   if (locked) {
@@ -507,7 +560,7 @@ function verticalRoll(layer: SignalLayer, locked: boolean): number {
     hold.speed = Math.sign(hold.speed) * clamp(Math.abs(hold.speed) * (1 + (Math.random() - 0.5) * 0.1), min, max)
     hold.roll = (((hold.roll + hold.speed * seconds) % LINES) + LINES) % LINES
   }
-  verticalHold.set(layer, hold)
+  verticalHold.set(key, hold)
   return Math.floor(hold.roll)
 }
 
@@ -626,11 +679,11 @@ function writeIndex(at: Float64Array, target: number): number {
 
 function drawFrame(
   ctx: FrameContext,
-  layer: Exclude<SignalLayer, 'original'>,
-  ports: PortStreams,
+  timelines: SignalChain,
   pixels: Uint8ClampedArray | null,
   displayMode: DisplayMode,
   colorMode: ColorMode,
+  key: string,
 ): ReceiverLock | null {
   const { width, height } = ctx.canvas
   const image = ctx.createImageData(width, height)
@@ -640,20 +693,21 @@ function drawFrame(
   const rows = tv ? TV_ROWS : RAW_ROWS
   const uStart = tv ? ACTIVE.start : 0
   const uSpan = tv ? ACTIVE_SPAN : 1
-  const timelines = [ports.encoder ?? EMPTY_TIMELINE, ...(layer === 'decoded' ? [ports.decoder ?? EMPTY_TIMELINE] : [])]
   const stages = timelines.length
   // TV view behaves like a receiver: non-standard V sync rolls the picture, non-standard H sync shifts lines.
-  const lock = tv ? layerSync(layer, timelines) : null
-  const roll = lock ? verticalRoll(layer, lock.vertical) : 0
+  const lock = tv ? chainSync(key, timelines) : null
+  const roll = lock ? verticalRoll(key, lock.vertical) : 0
   const shift = lock ? horizontalDrift(lock.lines) : null
 
   const fixedColumns = viewColumns(width, uStart, uSpan)
   const shiftedColumns = createColumns(width)
   const writes = timelines.map((timeline) => timeline.at)
   const writeCodes = timelines.map((timeline) => timeline.codes)
-  /** Per stage: write index in force and mux code; per pixel: the codes along the chain. */
+  const writeLevels = timelines.map((timeline) => timeline.levels)
+  /** Per stage: write index in force and mux code; per pixel: the codes (and DC levels) along the chain. */
   const cursor = new Int32Array(stages)
   const codes = new Uint8Array(stages)
+  const stageLevels = new Float32Array(stages)
   const screenRow = (row: number) => Math.floor((row / rows.length) * height)
 
   for (let row = 0; row < rows.length; row++) {
@@ -693,9 +747,13 @@ function drawFrame(
         if (target < previousTarget) index = writeIndex(at, target)
         else while (index + 1 < at.length && at[index + 1] <= target) index++
         cursor[stage] = index
-        const code = stageCodes.length === 0 ? MUX.video : stageCodes[index >= 0 ? index : stageCodes.length - 1]
+        const current = index >= 0 ? index : stageCodes.length - 1
+        const code = stageCodes.length === 0 ? MUX.video : stageCodes[current]
         codes[stage] = code
-        if (code === MUX.black || code === MUX.sync) noBlackOrSync = false
+        if (code === MUX.levelDac) {
+          stageLevels[stage] = writeLevels[stage][current]
+          noBlackOrSync = false
+        } else if (code === MUX.black || code === MUX.sync) noBlackOrSync = false
         else if (code === MUX.invertedVideo) inversions++
         else if (code === MUX.invertedBurst) {
           inversions++
@@ -743,11 +801,12 @@ function drawFrame(
           }
           voltage = VOLTAGE.black + clamp(luminance, 0, 1) * (VOLTAGE.peakWhite - VOLTAGE.black)
         }
-        // 4051 stages (`muxOutput`): fixed sync / black inputs, the inverting path mirrors black ↔ peak white.
+        // 4051 stages (`muxOutput`): fixed sync / black / board DC inputs, the inverting path mirrors black ↔ peak white.
         for (let stage = 0; stage < stages; stage++) {
           const code = codes[stage]
           if (code === MUX.sync) voltage = VOLTAGE.syncTip
           else if (code === MUX.black) voltage = VOLTAGE.black
+          else if (code === MUX.levelDac) voltage = stageLevels[stage]
           else if (code === MUX.invertedVideo || code === MUX.invertedBurst) voltage = VOLTAGE.black + VOLTAGE.peakWhite - voltage
         }
         const level = Math.round(displayLevel(voltage, tv) * 255)
@@ -773,18 +832,22 @@ export const palDriver: VideoStandardDriver = {
   lines: LINES,
   frameRate: FRAME_RATE,
   lineDurationUs: LINE_US,
+  cyclesPerSecond: CYCLES_PER_SECOND,
   lineCycles: LINE_CYCLES,
   frameCycles: FRAME_CYCLES,
   rasterWidth: RASTER_WIDTH,
   rasterHeight: RASTER_HEIGHT,
   pixelAspect: PIXEL_ASPECT,
   syncSliceVoltage: SYNC_SLICE_VOLTAGE,
+  signals: SIGNALS,
   lineZones: LINE_ZONES,
   lineZone,
   lineZoneName,
-  layerSignalAt,
+  signalAt,
   rasterPosition,
-  sourceVoltageAtCycle,
+  inputVoltageAtCycle,
+  comparator,
+  digitalInput,
   drawFrame,
 }
 

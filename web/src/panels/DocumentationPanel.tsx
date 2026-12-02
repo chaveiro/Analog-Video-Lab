@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { BoardManifest, FirmwareManifest } from '../lab/manifests'
 import { MarkdownBlocks, type MarkdownResolvers } from './Markdown'
 import { parseMarkdown, plainText, type Block } from './markdownParse'
 
@@ -25,11 +26,7 @@ const IMAGES = byRepoPath(import.meta.glob<string>(
   ['../../../docs/img/*.{png,jpg,gif}', '../../../hardware/*/**/*.{png,jpg,gif}', '../../../firmware/*/**/*.{png,jpg,gif}', '!**/analog-video-lab.png'],
   { query: '?url', import: 'default', eager: true }))
 
-/** The parts of the manifests the panel shows (hardware/board.schema.json, firmware/firmware.schema.json). */
-type BoardManifest = { id: string; name: string; description: string }
-type FirmwareProgram = { id: string; name: string; board: string; input: string; output: string; outputName?: string; mcu: string; clockHz: number; videoDriver: string; audioDriver: string }
-type FirmwareManifest = { name: string; description: string; firmware: FirmwareProgram[] }
-
+/** The manifests (hardware/board.schema.json, firmware/firmware.schema.json), by repository path. */
 const BOARDS = byRepoPath(import.meta.glob<BoardManifest>('../../../hardware/*/board.json', { import: 'default', eager: true }))
 const FIRMWARE = byRepoPath(import.meta.glob<FirmwareManifest>('../../../firmware/*/firmware.json', { import: 'default', eager: true }))
 

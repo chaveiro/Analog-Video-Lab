@@ -12,36 +12,36 @@
     "description": { "type": "string", "description": "One or two sentences on what it does." },
     "firmware": {
       "type": "array",
-      "description": "AVR programs to emulate, one emulator each; each runs on its own copy of the board.",
+      "description": "AVR programs to emulate, one emulator each (at most 5); each runs on its own copy of its board and drives its own TV screen.",
       "minItems": 1,
+      "maxItems": 5,
       "items": { "$ref": "#/$defs/firmware" }
     }
   },
   "$defs": {
-    "endpoint": {
+    "input": {
       "type": "string",
       "pattern": "^[a-z0-9-]+$",
-      "description": "A screen of the web UI (source, tv1, tv2) or the id of a firmware entry in the same manifest."
+      "description": "Video input: source (the Original picture), a TV screen tv1..tv5 (the output of the program that drives it) or the id of another firmware entry in the same manifest."
+    },
+    "output": {
+      "type": "string",
+      "pattern": "^tv[1-5]$",
+      "description": "TV screen the program drives (tv1..tv5), one per program; the web UI creates one screen per firmware entry."
     },
     "firmware": {
       "type": "object",
       "required": ["id", "name", "board", "mcu", "clockHz", "videoDriver", "audioDriver", "pins", "hex", "input", "output"],
       "additionalProperties": false,
       "properties": {
-        "id": { "type": "string", "pattern": "^(?!(source|tv1|tv2)$)[a-z0-9-]+$", "description": "Stable id (EEPROM editor, worker messages, panel keys); not one of the screen names source, tv1, tv2." },
-        "name": { "type": "string", "description": "Name of the emulated firmware shown in the UI (buttons, CPU stats, Flash / EEPROM tabs)." },
-        "board": { "type": "string", "pattern": "^[a-z0-9-]+$", "description": "Id of the board it runs on (hardware/<board>/board.json, which fixes pin descriptions and the mux)." },
-        "input": {
-          "$ref": "#/$defs/endpoint",
-          "description": "Where its video input comes from: a screen (source = the Original picture, tv1, tv2) or the id of another firmware entry whose output feeds it."
-        },
-        "output": {
-          "$ref": "#/$defs/endpoint",
-          "description": "Where its video output goes: a screen (tv1, tv2, or source) or the id of another firmware entry it feeds."
-        },
+        "id": { "type": "string", "pattern": "^(?!(source|tv[1-5])$)[a-z0-9-]+$", "description": "Stable id (EEPROM editor, worker messages, screen keys); not one of the screen names source, tv1..tv5." },
+        "name": { "type": "string", "description": "Name of the emulated firmware shown in the UI (run buttons, CPU stats, Flash / EEPROM tabs)." },
+        "board": { "type": "string", "pattern": "^[a-z0-9-]+$", "description": "Id of the board it runs on by default (hardware/<board>/board.json, which fixes pin wiring and the mux); the UI can run it on another board." },
+        "input": { "$ref": "#/$defs/input" },
+        "output": { "$ref": "#/$defs/output" },
         "outputName": {
           "type": "string",
-          "description": "Name given to the TV screen it targets (`output` tv1 / tv2), e.g. Encoded, Decoded, Overlay."
+          "description": "Title of its TV screen and scope trace, e.g. Encoded, Decoded, Overlay (default: name)."
         },
         "mcu": {
           "type": "string",
@@ -65,7 +65,7 @@
           "additionalProperties": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" }
         },
         "asm": { "type": "string", "description": "Assembler source the HEX is built from (tools/build.py); omit for a firmware kept only as a HEX image." },
-        "hex": { "type": "string", "description": "Flash image, Intel HEX." },
+        "hex": { "type": "string", "description": "Flash image, Intel HEX, relative to the firmware folder; the web UI loads it from here." },
         "eeprom": {
           "type": ["string", "null"],
           "description": "EEPROM image, Intel HEX; null = erased (all FF)."

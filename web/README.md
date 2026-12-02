@@ -1,8 +1,10 @@
 # Analog Video Lab (web)
 
-Browser laboratory of the **Analog Video Lab + Encoder/Decoder** project. It runs the real encoder and decoder
-firmware (Intel HEX) on two emulated AT90S1200 cores in real time, feeds them a software PAL signal built from a
-picture or video, and shows the original, encoded and decoded pictures, a full-frame scope and the CPU state.
+Browser laboratory of the **Analog Video Lab + Encoder/Decoder** project. It runs real firmware (Intel HEX) on
+emulated AVR boards in real time, feeds them a software PAL signal built from a picture or video, and shows the
+original picture, one TV screen per firmware program, a full-frame scope and the CPU state. What runs comes from the
+repository's manifests: a `firmware/<folder>/firmware.json` (up to five programs, the default being the V41
+encoder + decoder) on the boards described by `hardware/<board>/board.json`.
 
 ![Analog Video Lab](../docs/img/analog-video-lab.png)
 
@@ -42,13 +44,15 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 | **Preset dropdown** | Entries of `public/config/sources.json` and its M3U playlists, grouped; picking one loads it at once. |
 | **Load Url** | Opens the link box: any http(s) video, `.m3u8` (HLS) or image link, played as is (**Load**, or Enter; **×** or Esc closes it). A typed local path (`K:\…\clip.mov`, `/home/…`) opens the file picker, since pages cannot read local paths. |
 | **Open** | Pick a local video file; it is converted in the browser (FFmpeg WASM) to 720×576, 25 fps, PAL pixel aspect, and played. While converting, the progress box shows **Cancel**. |
-| **Start / Reset Emulators** | Starts both firmware cores; once started, resets both (firmware and EEPROM reload on the next start). Pause each core from the Firmware Emulator panel. |
+| **Start / Reset Emulators** | Starts every emulator of the loaded firmware; once started, resets them all (flash and EEPROM reload on the next start). Pause each one from the Firmware Emulator panel. |
 
 ### Video panels
 
 - **Original:** the source as loaded (still image or `<video>`), with a cross showing the point under the scope cursor.
-- **Encoded / Decoded:** pictures rebuilt only from the firmware's 4051 mux output (`PORTD`). They show NO SIGNAL
-  until the firmware drives valid mux codes. In **TV** view, when the receiver has no vertical lock (field sync not
+- **One TV screen per firmware program** (`tv1`..`tv5`, in screen order), titled from the program's `outputName`
+  (e.g. *Encoded* / *Decoded* for the V41 encoder + decoder, *Overlay*, *CV11*). Each picture is rebuilt only from
+  the mux switching of the boards on its signal path (from the source to that program). It shows NO SIGNAL
+  until the program drives a connected mux input. In **TV** view, when the receiver has no vertical lock (field sync not
   standard, e.g. the encoded signal), the picture rolls under a 10 s countdown and then a semi-transparent NO SIGNAL
   covers it (the picture keeps rendering underneath); **Ignore, show anyway** hides it until the lock returns and is
   lost again. It disappears as soon as the lock returns.
@@ -62,27 +66,49 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   never moved.
 - The label under each picture gives the source (preset, kind, host, raster) or the output format (PAL 625 / 50i · 720×576).
 
+### Firmware panel
+
+- Header: the loaded firmware, its emulators and boards (and warnings); **▼ / ▲** shows / hides the body
+  (hidden by default), **×** closes it (reopen from ☰).
+- **Available firmware:** every `firmware/*/firmware.json`, found at build time (a new folder appears with no code
+  change). Selecting one shows its description and, per program: id, input → TV screen (title), MCU, clock, video
+  and audio driver, flash / EEPROM files, and a **Board** selector (every `hardware/*/board.json`; the firmware's own
+  board is marked *firmware default*). The checks follow the chosen board:
+  - **Pins:** every port the firmware maps (`pins`) against the board's signal on that port and against the MCU
+    profile's pins (✓ matches, ⚠ board carries another signal / not wired, ✗ the MCU has no such pin).
+  - **Board signals:** every board pin and mux signal and what handles it: the emulator (crystal, VCXO pull), the
+    firmware's video driver (mux inputs and select, comparator, digital inputs, observed outputs) or its audio driver.
+  - **Load firmware** loads the program images named in `firmware.json` on the chosen boards (and starts them if
+    emulators were running). Warnings do not block loading: a board always runs with its own wiring, so a
+    firmware on a board that wires its ports differently drives whatever the board has there. Errors (unknown
+    board, MCU, driver, bad inputs / outputs) block it. The last loaded firmware and boards are remembered
+    (local storage `analog-video-lab:firmware`).
+- **Loaded → Flash images:** per program, the image in use (the `firmware.json` file or an uploaded HEX), **Use
+  <file>** to go back to it, **Upload HEX**. A new image for a running program reprograms its flash and resets it
+  (EEPROM kept).
+- **Loaded → EEPROM Load / Edit:** one editor per program (size from the MCU profile), side by side (stacked on
+  narrow screens): compact hex dump (row address + 8 bytes), the Intel HEX text (collapsed by default; **Apply HEX**),
+  upload / save `.eep.hex`, **Apply to running AVR**. A dot on the menu item marks edits not yet in a running board.
+
 ### Firmware Emulator panel
 
-- Header: **▶ / ⏸ Encoder**, **▶ / ⏸ Decoder** (run / pause each core, state kept; a paused core keeps driving its
-  last 4051 code, so its panel and scope show that latched code over the whole frame), **↺ Reset** (drop both cores),
-  **▼ / ▲** (show / hide the configuration area, hidden by default), **×** (close; reopen from ☰).
+- Header: the loaded firmware, its emulators (MCU), video and audio drivers; **▶ / ⏸ <program>** per program (run /
+  pause, state kept; a paused board keeps driving its last mux input, so its screen and trace show that latched input
+  over the whole frame), **↺ Reset** (drop every board), **▼ / ▲** (show / hide the status area, hidden by default),
+  **×** (close; reopen from ☰).
 - **Running status → Runtime:** firmware frame rate, **UI refresh rate** selector (50, 25, 15, 10, 5, 1 fps),
-  dropped UI frames, dropped CPU cycles, 4051 mux switches per frame (encoder / decoder).
-- **Running status → CPU stats** (both cores side by side): VALID / NO VALID VIDEO, port writes, PC, opcode,
-  cycles, hardware stack depth / deepest / overflows, clock error (ppm), watchdog resets, TIMER0, TIFR / TIMSK,
-  EEPROM key K0–K3, SREG flags, PORTB and PORTD bits with pin meanings (PORTD → 4051 input), 32 registers.
-- **Configuration → Flash Load:** use the default encoder / decoder HEX or upload one. A new HEX for a running
-  core reprograms its flash and resets it (EEPROM is kept).
-- **Configuration → EEPROM Load / Edit:** the encoder and decoder EEPROM side by side (stacked on narrow screens),
-  each a compact hex dump of the 64 bytes (row address + 8 bytes), the same for any firmware. Edit bytes or
-  the Intel HEX text (collapsed by default; **Apply HEX**), upload / save `.eep.hex`, and
-  **Apply to running AVR**. A dot on the menu item marks edits that are not yet in a running core.
+  dropped UI frames, dropped CPU cycles, mux switches per frame of each program.
+- **Running status → CPU stats** (one column per program, two per row): VALID / NO VALID VIDEO, port writes, MCU,
+  clock, board and screen, PC, opcode, cycles, hardware stack depth / deepest / overflows, clock error (ppm),
+  watchdog resets, TIMER0, TIFR / TIMSK, EEAR / EEDR, SREG flags, the mux input the select lines pick (channel and
+  board signal), every MCU port (from the MCU profile) with DDR and its bits named by the board (`board.json` signal;
+  description and the firmware's expected signal in the tooltip, mismatches outlined), 32 registers.
 
 ### Scope panel
 
-- One continuous trace of the whole frame (625 lines × 64 µs ≈ 40 ms) for **Original**, **Encoded** and
-  **Decoded** (checkboxes in the left menu), with line zones shaded (front porch, sync tip, breezeway, burst,
+- One continuous trace of the whole frame (625 lines × 64 µs ≈ 40 ms) for **Original** and **every TV screen**
+  (one checkbox each in the left menu, labelled with the screen title; a screen's trace is drawn while its program
+  outputs valid video), with line zones shaded (front porch, sync tip, breezeway, burst,
   back porch, active video, right blanking) and line boundaries marked.
 - Zoom from the full frame to a single line: mouse wheel (around the pointer), **double-click** a line (zoom to
   that line), drag to pan, or the **range bar** (two knobs for the left and right edge, drag the window between
@@ -95,11 +121,11 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 
 ### Layout
 
-- ☰ menu: show / hide the Firmware Emulator, the Scope, the **Documentation** and **About**;
+- ☰ menu: show / hide the Firmware panel, the Firmware Emulator, the Scope, the **Documentation** and **About**;
   **Sound** turns the source's sound on or off. The player's own mute button changes it too, and this
   browser remembers it across reloads (local storage `analog-video-lab:sound`, on by default).
   **Auto-load source** shows the first preset link when the page opens, and **Auto-start emulators** starts
-  the encoder and decoder once their firmware is loaded. Both are on by default and remembered the same way
+  the loaded firmware's emulators when the page opens. Both are on by default and remembered the same way
   (`analog-video-lab:auto-load`, `analog-video-lab:auto-start`).
 - **Documentation** is a full-height panel over the page that shows the boards and the firmware: every
   Markdown file in a `hardware/<board>/` or `firmware/<firmware>/` folder (README first, then e.g.
@@ -115,13 +141,14 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   logo's PAL line dancing, faster on hover, and the project credits scrolling in green; hover pauses the scroll, the
   wheel, a drag or touch scroll it, links open in a new tab, × or Esc closes it. The top-left logo dances on hover
   and opens About when clicked.
-- Drag a panel header to move the video row, Firmware Emulator or Scope above or below each other.
+- Drag a panel header to move the video row, Firmware, Firmware Emulator or Scope above or below each other.
 
 ## Simulator workflow
 
 The signal travels through the same chain as on the real boards. Nothing downstream of the source is drawn
-from the source picture directly: encoded and decoded signals exist only as the 4051 output selected by the
-firmware.
+from the source picture directly: every TV screen shows only the mux output selected by the firmware of the boards
+on its signal path. The example below is the default firmware, the V41 encoder (`source` → `tv1`, *Encoded*) and
+decoder (`encoder` → `tv2`, *Decoded*); any firmware.json chain of up to five programs works the same way.
 
 **X1 pin 20** is each board's video input: pin 20 (composite video in) of the input SCART connector X1 (see
 [hardware/v41/README.md](../hardware/v41/README.md)). The encoder receives the source there, the decoder the encoder's
@@ -151,16 +178,17 @@ Step by step:
    raster pixel shown at that point (fields interlaced: lines 23–310 → even rows, 336–622 → odd rows).
 3. **Encoder input.** When the encoder firmware reads `ACSR`, the comparator output `ACO` is the clean composite at
    the encoder's own clock time compared with the sync slice level (midway between sync tip and blanking).
-4. **Encoder output.** Every `OUT PORTD` is recorded with its time; bits PD3–PD5 select the 4051 input. The
-   encoded signal at any point is the 4051 output for the code held at that time.
-5. **Decoder input.** The decoder's comparator sees the **encoder 4051 output**: the encoder writes are replayed
+4. **Encoder output.** Every port write is recorded; a write to a port carrying the board's mux select lines (V41:
+   PD3–PD5, from `board.json`) records a mux switch: the board signal on the selected channel (`video`, `black`,
+   ...) and its time. The encoded signal at any point is the mux output for the switch in force at that time.
+5. **Decoder input.** The decoder's comparator sees the **encoder mux output**: the encoder switches are replayed
    up to the decoder's clock time (plus one cycle of mux settling), and the clean composite is passed through that
-   code before slicing.
-6. **Decoder output.** The decoder's `PORTD` writes select its own 4051, whose inputs carry the encoded signal: the
+   stage before slicing.
+6. **Decoder output.** The decoder's switches select its own 4051, whose inputs carry the encoded signal: the
    decoded signal is the clean composite through both mux stages (encoder, then decoder).
-7. **Display.** Snapshots carry the last frame of mux writes of each core as typed arrays. Render workers draw the
-   encoded / decoded frames from them; the scope evaluates the same functions for its traces and readouts, so a
-   readout always equals the plotted trace.
+7. **Display.** Snapshots carry the last frame of mux switches of each board as typed arrays. Each TV screen's render
+   worker draws its chain (the boards from the source to it); the scope evaluates the same functions for its traces
+   and readouts, so a readout always equals the plotted trace.
 
 ## Architecture
 
@@ -169,46 +197,49 @@ Step by step:
 ```mermaid
 flowchart LR
   subgraph Main["Main thread (React)"]
-    APP["App.tsx<br/>state · source sampling · toolbar"]
-    VID["VideoPanel · ScopePanel<br/>FirmwareEmulatorPanel"]
+    APP["App.tsx · lab/useLabRuntime.ts<br/>state · source sampling · toolbar"]
+    VID["VideoPanel × (1 + programs) · ScopePanel<br/>FirmwarePanel · FirmwareEmulatorPanel"]
     PLAYER["video element + hls.js"]
   end
-  subgraph SW["signalWorker.ts"]
-    RT["avrRuntime.ts<br/>encoder board"]
+  subgraph LW["labWorker.ts"]
+    LOOP["real-time loop · signal path · snapshots"]
   end
-  subgraph DW["decoderWorker.ts"]
-    RTD["avrRuntime.ts<br/>decoder board"]
+  subgraph B1["boardWorker.ts (program 1, e.g. encoder)"]
+    BD1["avrBoard.ts"]
   end
-  subgraph R1["renderWorker.ts (encoded)"]
+  subgraph B2["boardWorker.ts (program 2, e.g. decoder)"]
+    BD2["avrBoard.ts"]
+  end
+  subgraph R["renderWorker.ts (one per TV screen)"]
     C1["OffscreenCanvas"]
-  end
-  subgraph R2["renderWorker.ts (decoded)"]
-    C2["OffscreenCanvas"]
   end
   FF["FFmpeg WASM worker"]
 
   PLAYER -->|"frames"| APP
-  APP -->|"configure · start · stop · reset · source · fps · eeprom · firmware · ack"| SW
-  SW -->|"snapshot (typed arrays transferred)"| APP
-  SW -->|"step (encoder PORTD writes) · snapshot · source · eeprom · firmware"| DW
-  DW -->|"stepped · decoder snapshot"| SW
-  SW -->|"ports (MessageChannel)"| R1
-  SW -->|"ports (MessageChannel)"| R2
-  APP -->|"canvas · source · view"| R1
-  APP -->|"canvas · source · view"| R2
+  APP -->|"configure · start · stop · reset · source · fps · eeprom · firmware · renderer · ack"| LW
+  LW -->|"snapshot (typed arrays transferred)"| APP
+  LW -->|"start · step (upstream mux switches) · snapshot · source · eeprom · firmware"| B1
+  LW -->|"start · step · snapshot · …"| B2
+  B1 -->|"stepped (its mux switches) · snapshot"| LW
+  B2 -->|"stepped · snapshot"| LW
+  LW -->|"timelines (MessageChannel)"| R
+  APP -->|"canvas · source · view (driver, chain)"| R
   APP -->|"file"| FF
   FF -->|"MP4 blob"| APP
 ```
 
 - **Main thread:** React UI, source loading and sampling, the scope (drawn on a normal canvas). It never runs the
-  CPU cores or the per-pixel frame model.
-- **signalWorker.ts:** the firmware worker. Runs the encoder board in real time, drives the decoder worker and
-  publishes snapshots.
-- **decoderWorker.ts:** started by the firmware worker; runs the decoder board one step behind the encoder, in
-  parallel with it. Each step brings the encoder's PORTD writes of that span (the decoder's X1 pin 20 input).
-- **renderWorker.ts (one per output panel):** draws the encoded or decoded frame with `videoDriver.drawFrame` on an
-  OffscreenCanvas transferred from the panel. Mux timelines reach it directly from the firmware worker over a
-  `MessageChannel`, bypassing the UI thread; draws are coalesced so a late draw renders the newest frame, never a backlog.
+  CPU cores or the per-pixel frame model. `lab/useLabRuntime.ts` loads the firmware and talks to the firmware worker;
+  the panels only see program ids, names and snapshots.
+- **labWorker.ts:** the firmware worker: the real-time loop, the signal path between the boards and the snapshots.
+  It runs no CPU itself.
+- **boardWorker.ts (one per program, up to five):** one board each. A step brings the source time to run to and the
+  mux switches of every board upstream of it for that span (its video input), so the boards of a chain run in
+  parallel, each a step behind the board feeding it.
+- **renderWorker.ts (one per TV screen):** draws the end of its chain with the firmware's video driver
+  (`drawFrame`) on an OffscreenCanvas transferred from the panel. Mux timelines reach it directly from the firmware
+  worker over a `MessageChannel`, bypassing the UI thread; draws are coalesced so a late draw renders the newest
+  frame, never a backlog.
 - **FFmpeg worker:** `@ffmpeg/ffmpeg` with the core in `public/ffmpeg/` (loaded through blob URLs); conversions are queued.
 
 ### One frame through the system
@@ -216,100 +247,138 @@ flowchart LR
 ```mermaid
 sequenceDiagram
   participant UI as Main thread
-  participant SW as signalWorker (encoder)
-  participant DW as decoderWorker
+  participant LW as labWorker
+  participant B1 as boardWorker (source → tv1)
+  participant B2 as boardWorker (tv1 → tv2)
   participant RW as renderWorkers
   loop every 16 ms
-    SW->>SW: encoder runs up to source time
-    SW->>DW: step (until, encoder PORTD writes)
-    DW->>DW: decoder runs up to the same source time
-    DW-->>SW: stepped
+    LW->>B1: step k (until)
+    B1->>B1: runs up to source time
+    B1-->>LW: stepped k (its mux switches)
+    LW->>B2: step k (until, B1 switches)
+    B2->>B2: runs up to the same source time
+    B2-->>LW: stepped k
   end
-  SW->>DW: snapshot request
-  DW-->>SW: decoder snapshot (at its last step)
-  SW->>SW: pair with the encoder state at that step
-  SW->>RW: ports (mux timelines, copy)
-  SW->>UI: snapshot (timelines transferred, CPU status, metrics)
-  RW->>RW: drawFrame (encoded / decoded)
+  LW->>B1: snapshot (last step every board finished)
+  LW->>B2: snapshot (same step)
+  B1-->>LW: board snapshot
+  B2-->>LW: board snapshot
+  LW->>RW: timelines (copy)
+  LW->>UI: snapshot (timelines transferred, CPU status, metrics)
+  RW->>RW: drawFrame (the chain of its screen)
   UI->>UI: React render (status, scope)
-  UI-->>SW: ack (after two animation frames)
-  Note over SW,UI: next snapshot only after ack and the UI refresh interval
+  UI-->>LW: ack (after two animation frames)
+  Note over LW,UI: next snapshot only after ack and the UI refresh interval
 ```
 
 ### Worker protocol
 
-| Message (UI → signalWorker) | Payload | Effect |
+| Message (UI → labWorker) | Payload | Effect |
 |---|---|---|
-| `configure` | encoder / decoder HEX and EEPROM | Stored; used when the cores are created. |
-| `start` / `stop` | optional `core` | Start or pause one core or both; `start` creates the runtime on first use. |
-| `reset` | – | Drop both cores, counters and the loop. |
-| `source` | RGBA `ArrayBuffer` (transferred) | New source raster. |
+| `configure` | video driver name, programs (`RuntimeProgram`: id, MCU, clockHz, HEX, EEPROM, board wiring, chain, start phase) | Drops running boards; used when the boards are created. |
+| `start` / `stop` | optional program `id` | Start or pause one program or all; `start` creates the board workers on first use. |
+| `reset` | – | Drop every board, counters and the loop. |
+| `source` | RGBA `ArrayBuffer` (transferred) | New source raster (a copy goes to every board). |
 | `fps` | UI refresh rate | Snapshot rate. |
 | `ack` | – | The last snapshot has been drawn; another may be sent. |
-| `renderer` | panel name, `MessagePort` | Connect a render worker; a snapshot is forced so it draws at once. |
-| `eeprom` | core, 64 bytes | Write into the running core's EEPROM (seen on its next EEPROM read). |
-| `firmware` | core, Intel HEX | Reprogram flash and reset that core (EEPROM kept). |
+| `renderer` | screen (program id), `MessagePort` | Connect a render worker; a snapshot is forced so it draws at once. |
+| `eeprom` | program id, bytes | Write into the running board's EEPROM (seen on its next EEPROM read). |
+| `firmware` | program id, Intel HEX | Reprogram flash and reset that board (EEPROM kept). |
 
-The worker answers with `snapshot` messages (`AvrRun`: last-frame mux timelines of both cores, CPU status, port
-write counts, valid-video flags, firmware fps, dropped cycles) plus `droppedFrames` and the run state.
+The worker answers with `snapshot` messages (`LabSnapshot`: per program id a `BoardSnapshot` – last-frame mux
+timeline, CPU status, port write count, valid-video flag, audio controls – plus firmware fps and dropped cycles),
+`droppedFrames` and the run state.
 
 | Message (UI → renderWorker) | Payload |
 |---|---|
 | `canvas` | `OffscreenCanvas` (transferred once) |
-| `channel` | `MessagePort` that receives `{ type: 'ports', ports }` from the firmware worker |
+| `channel` | `MessagePort` that receives `{ type: 'timelines', timelines }` (by program id) from the firmware worker |
 | `source` | RGBA `ArrayBuffer` |
-| `view` | layer (`encoded` / `decoded`), display mode (`tv` / `raw`), colour mode (`color` / `bw`) |
+| `view` | video driver name, screen (program id), chain (program ids from the source to the screen), display mode (`tv` / `raw`), colour mode (`color` / `bw`) |
 
-| Message (signalWorker → decoderWorker) | Payload | Effect |
+| Message (labWorker → boardWorker) | Payload | Effect |
 |---|---|---|
-| `start` | decoder HEX, EEPROM, source pixels | Create the decoder board. |
-| `step` | `until`, `length`, `run`, encoder PORTD writes (typed arrays, transferred) | Feed the writes to X1 pin 20, run to `until` if `run`; answers `stepped`. |
-| `snapshot` | `frozen` (decoder paused) | Answers with the decoder's last-frame timeline (or, when frozen, its latched PORTD code) and status, and the `until` of its last step. |
-| `source` / `eeprom` / `firmware` | as from the UI | Forwarded for the decoder board. |
+| `start` | `BoardConfig`, video driver name, source pixels | Create the board. |
+| `step` | step number, `until`, `length`, `run`, one `MuxWrites` per upstream board (typed arrays, transferred) | Feed the inputs, run to `until` if `run`; answers `stepped` with its own mux switches. |
+| `snapshot` | `until`, `frozen` (paused) | Answers with the board's state at the end of the step that reached `until` (when frozen, its latched mux input over the whole frame). |
+| `source` / `eeprom` / `firmware` | as from the UI | For that board. |
 
 ### Real-time loop and back-pressure
 
-- The CPU clock is 10 MHz: one 64 µs line is 640 cycles, a frame is 400 000 cycles (40 ms).
+- The source time axis is the video driver's: PAL counts 10 cycles per µs, so a 64 µs line is 640 cycles and a
+  frame 400 000 cycles (40 ms). A board runs `cyclesPerSecond / clockHz` source cycles per CPU cycle (1 at 10 MHz).
 - Every 16 ms the worker adds the elapsed time (capped at 100 ms) × 10 000 cycles/ms to an accumulator and steps
-  both cores by up to **one frame** per tick. If it falls further behind, the excess is counted as **dropped CPU
-  cycles** and skipped (never carried over), so a slow machine runs slower than real time instead of freezing.
-- The encoder and decoder run in parallel (two workers). The encoder may be at most **two steps** ahead of the
-  decoder worker; beyond that it waits, so the pair runs at the speed of the slower core.
+  the source time by up to **one frame** per tick. If it falls further behind, the excess is counted as **dropped
+  CPU cycles** and skipped (never carried over), so a slow machine runs slower than real time instead of freezing.
+- A step goes to a board once every board upstream of it has finished it. At most 2 + the chain depth steps are
+  in flight; beyond that the loop waits, so a chain runs at the speed of its slowest board.
 - A tick later than 34 ms counts as a **dropped UI frame**. The firmware frame rate shows the achieved speed.
 - Snapshots are sent at the UI refresh rate and only after the UI acknowledged the previous one. Typed arrays
   are transferred to the UI and copied to the render ports; there are no per-event objects in messages.
 
 ## Firmware emulation
 
-`avr-emulator/avrRuntime.ts` runs each board on an [avr8js](https://github.com/wokwi/avr8js) `CPU` with AT90S1200 behaviour added:
+### Firmware, boards and the signal path
+
+`lab/manifests.ts` finds every `firmware/*/firmware.json` and `hardware/*/board.json` at build time and loads the
+flash / EEPROM images named in `firmware.json` (bundled as lazy chunks; there is no copy under `web/`).
+`lab/labConfig.ts` resolves a firmware with the user's board choices:
+
+- **Programs:** 1 to 5, one emulator each. `output` is a TV screen `tv1`..`tv5` (one per program, titled from
+  `outputName`); `input` is `source`, a TV screen (the program driving it) or another program's id. Every program
+  gets its **chain**: the programs upstream of it, source side first (V41: encoder `[]`, decoder `[encoder]`).
+- **Board wiring** (`lab/wiring.ts`): a board always runs with its own `board.json` wiring – port bit → signal, the
+  mux select lines and the signal on each channel, a `levelDac` channel's DAC bits and volts, the VCXO pull, the
+  audio driver's controls. The firmware's `pins` only declare what it expects; the Firmware panel checks them
+  against the board (and the board's ports against the MCU profile). V41 firmware therefore runs unchanged on the
+  V5 / V6; on the CV11 it drives that board's different wiring.
+- **Signals:** every board pin and mux signal must be handled by the emulator (`lab/signals.ts`: crystal, VCXO
+  pull), the firmware's video driver (`signals` of the driver) or its audio driver.
+
+### AVR boards
+
+`avr-emulator/avrBoard.ts` runs each program on an [avr8js](https://github.com/wokwi/avr8js) `CPU` with the timing
+of its MCU profile (`avr-emulator/mcu.ts`, keyed by firmware.json `mcu`; today the AT90S1200):
 
 | Feature | Model |
 |---|---|
-| Flash | 512 words; a HEX is programmed over erased flash (`0xFFFF`). |
-| EEPROM | 64 bytes via `EEAR` / `EECR` / `EEDR`; a read stalls the CPU 4 cycles. All `0xFF` = standard mode. |
+| Flash | Profile size (AT90S1200: 512 words); a HEX is programmed over erased flash (`0xFFFF`). |
+| EEPROM | Profile size (64 bytes) via `EEAR` / `EECR` / `EEDR`; a read stalls the CPU 4 cycles. |
 | Timer0 | Counts at CK when `TCCR0` = 1; overflow sets `TOV0` and raises the Timer0 interrupt (`TIMSK`). A `TCNT0` write wins over the count of the writing instruction. |
 | Interrupts | 4-cycle response (avr8js charges 2, 2 added); one more instruction runs after `SEI` / `RETI`. |
-| Hardware stack | 3 return addresses; a 4th `RCALL` / interrupt drops the oldest (counted as overflow). |
+| Hardware stack | Profile depth (3 return addresses); a 4th `RCALL` / interrupt drops the oldest (counted as overflow). |
 | Watchdog | `WDTCR` enable + prescaler, 15 ms base timeout; a timeout resets the core (counted). |
-| Comparator | `ACSR.ACO` = composite above the sync slice level at the board's time. |
-| Ports | Every `PORTD` / `PORTB` write is recorded with its time; PD3–PD5 drive the 4051. |
-| Clock | Each board keeps its own time: crystal error plus a ±40 ppm VCXO pull selected by PB3, and a start phase offset (from `firmware/v41-encoder+decoder/sim/harness.py`), so the decoder really has to lock to the incoming sync. |
+| Ports | Every port of the profile (PORTB, PORTD); every write is counted. A write to a port carrying mux select (or DAC) bits records a mux switch: the board signal on the selected channel (its volts for `levelDac`) and the time. |
+| Comparator | `ACSR.ACO` = the video driver's comparator for the board signals on AIN0 / AIN1 (`syncComparatorPlus` / `Minus`: the sync slicer) on the composite at the board's video input, at the board's time. |
+| Digital inputs | `PINx` bits of input pins whose board signal the video driver models (V5 / V6 `syncLine`, `whiteLevel`). |
+| Clock | Each board keeps its own time: crystal error plus a ±40 ppm VCXO pull if the board wires `vcxoPull`, and a start phase per program (the first two from `firmware/v41-encoder+decoder/sim/harness.py`), so a downstream board really has to lock to its input. |
 
-Both boards share one source time axis (the cable). Each step advances source time by exactly the requested
-cycles and runs each running core until its own clock reaches it. `avrRuntime.ts` exposes each core as a `Board`
-(the encoder hands over its PORTD writes, the decoder takes them as its X1 pin 20 video input), so the boards run in two
-workers in the app and in one thread with `createFirmwareRuntime` (headless runs). Port-write history is kept
-for four frames; a snapshot pairs the decoder's last frame with the encoder's frame ending at the same step.
+All boards share one source time axis (the cable). Each step advances source time by exactly the requested
+cycles and runs each running board until its own clock reaches it. A board replays the mux switches of every board
+upstream of it up to its own time (plus one cycle of mux settling), so its comparator sees the source through those
+stages. The app runs one board worker per program; `createLabRuntime` (`avr-emulator/labRuntime.ts`) runs them all in
+one thread (headless runs). Mux history is kept for four frames; a snapshot takes every board at the end of the
+same step.
 
-The default firmware is `public/firmware/encoder.hex` and `decoder.hex`, assembled from `firmware/v41-encoder+decoder/*.asm`
-(see [firmware/v41-encoder+decoder/README.md](../firmware/v41-encoder+decoder/README.md)). Each firmware folder also
-describes itself in a `firmware.json` and each board in `hardware/<board>/board.json`
-([firmware index](../firmware/README.md), [hardware index](../hardware/README.md)); the lab does not read them yet.
+The default firmware is [firmware/v41-encoder+decoder](../firmware/v41-encoder+decoder/README.md) (V41 encoder +
+decoder); the last one loaded is remembered. See the [firmware index](../firmware/README.md) and the
+[hardware index](../hardware/README.md).
+
+### Audio drivers (plug-in point)
+
+`src/audio-driver/audioDriver.ts` defines `AudioDriver`: the board signals it reads (`controls`), the signals it
+handles (validation) and `createProcessor(sampleRate)` → `process(input, output, controls)`, one control word per
+audio sample. `audioDrivers.ts` registers drivers by the firmware.json `audioDriver` name (`none` = no audio).
+`spectralInversion.ts` is the CV11 / V5 / V6 scheme: the audio switched between its normal and inverted copy every
+half line, then low-pass filtered. Each board snapshot already carries its audio driver's controls over the frame
+(`BoardSnapshot.audio`, one bit per control on the source time axis); feeding the source audio through a processor
+(e.g. an AudioWorklet) is the next phase.
 
 ## Signal model (PAL driver)
 
 Everything standard-specific lives in [src/video-driver/pal.ts](src/video-driver/pal.ts), behind the `VideoStandardDriver` interface in
-[src/video-driver/videoDriver.ts](src/video-driver/videoDriver.ts). [src/video-driver/videoStandard.ts](src/video-driver/videoStandard.ts) selects the driver.
+[src/video-driver/videoDriver.ts](src/video-driver/videoDriver.ts). [src/video-driver/videoStandard.ts](src/video-driver/videoStandard.ts) registers the drivers by the
+name a firmware.json gives in `videoDriver` (`pal`).
 
 | Item | Value |
 |---|---|
@@ -318,28 +387,33 @@ Everything standard-specific lives in [src/video-driver/pal.ts](src/video-driver
 | Horizontal timing (µs) | front porch 1.5, sync 4.7, breezeway 0.6, burst 2.5, back porch 1.6, active video 52.6, right blanking 0.5 |
 | Vertical | equalizing pulses 2.35 µs, broad pulses 27.3 µs; burst blanking per ITU-R BT.470; VBI lines 6–22 |
 | Raster | 720×576 over the 52.6 µs active line, fields 23–310 and 336–622 interlaced |
-| Sync slicer | midway between sync tip and blanking (0.15 V) |
+| Sync slicer | midway between sync tip and blanking (0.15 V); also the V5 / V6 `syncLine` input |
+| White comparator | V5 / V6 `whiteLevel` input: high above 90 % of black → peak white (0.93 V) |
 
-4051 select codes (PORTD & `0x38`, board level, shared by all drivers; X0–X5 are the 4051 inputs, not the SCART
-connector X1):
+Mux signals (board.json `mux.inputs[].signal`, the ids stored in mux timelines; board level, shared by all drivers).
+The board wiring maps every channel to one, so the select port and codes are the board's business (X0–X7 are the
+4051 inputs, not the SCART connector X1):
 
-| Code | Input | Signal |
+| Signal | V41 channel, code (PORTD & `0x38`) | Model |
 |---|---|---|
-| `0x00` | X0 `vn` | normal video (input passed through) |
-| `0x08` | X1 `pr` | black level |
-| `0x10` | X2 `bi` | inverted burst |
-| `0x20` | X4 `vi` | inverted video (black ↔ peak white mirror) |
-| `0x28` | X5 `sy` | sync tip |
+| `video` | X0 `vn`, `0x00` | input passed through |
+| `black` | X1 `pr`, `0x08` | black level |
+| `invertedBurst` | X2 `bi`, `0x10` | inverting path (and the hue error of an inverted burst) |
+| `invertedVideo` | X4 `vi`, `0x20` | inverting path (black ↔ peak white mirror) |
+| `sync` | X5 `sy`, `0x28` | sync tip |
+| `levelDac` | – (V5 / V6 X3) | the board DC level its `dac` selects (0 / 0.33 / 0.71 / 1.04 V) |
+| open channel | X3, X6, X7 | input passed through; not valid video |
 
-The encoded signal is the clean composite through the encoder code; the decoded signal goes through the encoder
-code, then the decoder code. Colour in the pictures is a visual model: an odd number of inverting stages inverts the
+A screen's signal is the clean composite through the mux stages of its chain, source side first (*Decoded*:
+encoder, then decoder). Colour in the pictures is a visual model: an odd number of inverting stages inverts the
 picture, an inverted burst flips a PAL-style hue error that alternates per line. The real 4.43 MHz subcarrier is
 not modelled (it would alias on the canvases).
 
-**Adding a standard (e.g. NTSC):** implement `VideoStandardDriver` (timing, zones, levels, raster mapping,
-`layerSignalAt`, `sourceVoltageAtCycle`, `drawFrame`) using the shared helpers in `video-driver/videoDriver.ts`
-(`createMuxChain`, `muxTimeline`, `layerMuxCodes`, line ranges), and select it in `video-driver/videoStandard.ts`. The panels,
-scope, workers and firmware runtime only talk to the driver.
+**Adding a standard (e.g. NTSC):** implement `VideoStandardDriver` (timing, zones, levels, raster mapping, the source
+time axis `cyclesPerSecond`, the board `signals` it handles, `signalAt`, `inputVoltageAtCycle`, `comparator`,
+`digitalInput`, `drawFrame`) using the shared helpers in `video-driver/videoDriver.ts` (`createMuxChain`,
+`muxTimeline`, `chainMuxAt`, line ranges), and register it in `video-driver/videoStandard.ts` under the name a
+firmware.json uses. The panels, scope, workers and board runtime only talk to the driver.
 
 ## Sources and configuration
 
@@ -396,33 +470,45 @@ web/
 ├─ scripts/make-test-cards.mjs
 ├─ public/
 │  ├─ config/sources.json    source presets and playlists
-│  ├─ firmware/              default encoder.hex, decoder.hex
 │  ├─ media/test-cards/      test card PNGs
 │  └─ ffmpeg/                FFmpeg WASM core
 └─ src/
-   ├─ main.tsx, App.tsx      app shell: state, source sampling, worker wiring, toolbar, menu, layout
+   ├─ main.tsx, App.tsx      app shell: source sampling, TV screens, toolbar, menu, layout
    ├─ App.css, index.css
+   ├─ lab/
+   │  ├─ manifests.ts        firmware.json / board.json discovery (build time), firmware image loading
+   │  ├─ labConfig.ts        firmware + board choices → programs, chains, wiring, checks (pins, signals)
+   │  ├─ wiring.ts           board.json → board wiring (port bits ↔ signals, mux channels, DAC, VCXO, audio)
+   │  ├─ signals.ts          signal roles; the signals the emulator handles itself
+   │  └─ useLabRuntime.ts    hook: load firmware, drive the firmware worker, snapshots
    ├─ video-driver/
-   │  ├─ videoDriver.ts      driver interface + standard-independent helpers (4051 chain, mux timelines)
-   │  ├─ pal.ts              PAL driver (signal model, sync check, frame renderer)
-   │  ├─ videoStandard.ts    selected driver
-   │  └─ renderWorker.ts     OffscreenCanvas renderer for one output panel
+   │  ├─ videoDriver.ts      driver interface + standard-independent helpers (mux signals and chain, timelines)
+   │  ├─ pal.ts              PAL driver (signal model, board inputs, sync check, frame renderer)
+   │  ├─ videoStandard.ts    drivers by firmware.json name
+   │  └─ renderWorker.ts     OffscreenCanvas renderer for one TV screen
+   ├─ audio-driver/
+   │  ├─ audioDriver.ts      audio driver interface (plug-in point)
+   │  ├─ spectralInversion.ts  CV11 / V5 / V6 audio spectral inversion
+   │  └─ audioDrivers.ts     drivers by firmware.json name
    ├─ avr-emulator/
-   │  ├─ avrRuntime.ts       AT90S1200 boards (cores, ports, EEPROM, snapshots)
+   │  ├─ mcu.ts              MCU profiles (AT90S1200: sizes, I/O map, ports, timing)
+   │  ├─ avrBoard.ts         one board: AVR core + wiring + driver inputs, mux history, snapshots
+   │  ├─ labRuntime.ts       every board in one thread (headless), snapshot types
    │  ├─ ihex.ts             Intel HEX parse / write
-   │  ├─ signalWorker.ts     firmware worker: encoder board, real-time loop, snapshots
-   │  └─ decoderWorker.ts    decoder board, run in parallel one step behind the encoder
+   │  ├─ labWorker.ts        firmware worker: real-time loop, signal path, snapshots
+   │  └─ boardWorker.ts      one board per worker
    ├─ videoSource.ts         link parsing, HLS (hls.js), sources.json + M3U loading
    ├─ sourceRaster.ts        still image → raster pixels
    ├─ media.ts               FFmpeg WASM conversion
    ├─ SourcePresetSelect.tsx memoized preset dropdown
    └─ panels/
       ├─ panelChrome.ts      shared props of movable / closable panels
-      ├─ VideoPanel.tsx      original / encoded / decoded panel
+      ├─ VideoPanel.tsx      Original picture / TV screen panel
       ├─ ScopePanel.tsx      frame scope, range bar, readouts
+      ├─ FirmwarePanel.tsx   firmware list, details, board choice, checks, load; flash images and EEPROMs
+      ├─ FirmwareConfig.tsx  flash image card, EEPROM editor
       ├─ FirmwareEmulatorPanel.tsx
-      ├─ FirmwareConfig.tsx  firmware HEX selection, EEPROM editor
-      ├─ FirmwareStatus.tsx  run controls, runtime metrics, CPU stats
+      ├─ FirmwareStatus.tsx  run controls, runtime metrics, CPU stats per program
       ├─ DocumentationPanel.tsx  documentation: repository Markdown files and pictures (lazy loaded)
       ├─ Markdown.tsx        Markdown renderer (React elements, link / image resolvers)
       ├─ markdownParse.ts    Markdown parser (GitHub-flavoured subset)

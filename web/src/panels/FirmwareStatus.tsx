@@ -1,5 +1,6 @@
-import { EEPROM_KEY_BYTES, type AvrRun, type CoreRunState, type FirmwareCore } from '../avr-emulator/avrRuntime'
-import { MUX, MUX_MASK } from '../video-driver/videoDriver'
+import type { BoardSnapshot, PortState } from '../avr-emulator/avrBoard'
+import type { LabSnapshot, RunState } from '../avr-emulator/labRuntime'
+import { formatClock, type LabProgram } from '../lab/labConfig'
 
 const hex = (value: number, width = 2) => value.toString(16).padStart(width, '0').toUpperCase()
 
@@ -7,100 +8,97 @@ const hex = (value: number, width = 2) => value.toString(16).padStart(width, '0'
 const UI_FPS_OPTIONS = [50, 25, 15, 10, 5, 1] as const
 export type UiFps = (typeof UI_FPS_OPTIONS)[number]
 
-/** Board pins as used by encoder.asm / decoder.asm (PB2, PB5, PB6 are decoder-only). */
-const PORT_BIT_NAMES: Record<'PORTB' | 'PORTD', string[]> = {
-  PORTB: ['AIN0 comparator +', 'AIN1 comparator −', 'Data window (Q9)', 'VCXO pull osc0', 'Clamp (4066)', 'VCXO pull osc1', 'SCART switch', 'VCO stable'],
-  PORTD: ['unused', 'unused', 'unused', 'MUX (4051) A', 'MUX (4051) B', 'MUX (4051) C', 'unused', 'n/a'],
-}
-
-const MUX_INPUT_NAMES: Record<number, string> = {
-  [MUX.video]: 'X0 vn normal video',
-  [MUX.black]: 'X1 pr black',
-  [MUX.invertedBurst]: 'X2 bi inverted burst',
-  [MUX.invertedVideo]: 'X4 vi inverted video',
-  [MUX.sync]: 'X5 sy sync',
-}
-
-function PortValue({ label, value }: { label: 'PORTB' | 'PORTD'; value: number }) {
-  const pin = label === 'PORTD' ? 'PD' : 'PB'
-  const muxCode = value & MUX_MASK
+/** Port bits named by the board (board.json signal and description); the firmware's own name when it differs. */
+function PortValue({ program, port }: { program: LabProgram; port: PortState }) {
+  const bits = program.mcu?.ports.find((each) => each.name === port.name)?.bits ?? 8
   return <div className="port-status">
     <div className="port-head">
-      <strong>{label} <code>0x{hex(value)}</code></strong>
-      {label === 'PORTD' && <span>Mux (4051) {MUX_INPUT_NAMES[muxCode] ?? `X${muxCode >> 3} unused`}</span>}
+      <strong>PORT{port.name} <code>0x{hex(port.value)}</code></strong>
+      <span>DDR{port.name} 0x{hex(port.ddr)}</span>
     </div>
     <div className="port-bits">
-      {PORT_BIT_NAMES[label].map((description, bit) => {
-        const high = ((value >> bit) & 1) === 1
-        return <span className={high ? 'high' : ''} key={bit} title={`${pin}${bit}: ${description}`}><b>{bit}</b>{description}<i>{high ? '1' : '0'}</i></span>
+      {Array.from({ length: bits }, (_, bit) => {
+        const name = `P${port.name}${bit}`
+        const pin = program.board?.pins.find((each) => each.port === name)
+        const expected = program.manifest.pins[name]
+        const high = ((port.value >> bit) & 1) === 1
+        const title = `${name}: ${pin ? `${pin.signal} (${pin.dir}) — ${pin.description}` : 'not wired'}${expected && expected !== pin?.signal ? ` · firmware expects ${expected}` : ''}`
+        return <span className={`${high ? 'high' : ''}${expected && expected !== pin?.signal ? ' mismatch' : ''}`} key={bit} title={title}><b>{bit}</b>{pin?.signal ?? '—'}<i>{high ? '1' : '0'}</i></span>
       })}
     </div>
   </div>
 }
 
-/** CPU state of one core: registers, SREG, ports (4051 mux input) and the EEPROM key it holds. */
-export function FirmwareCoreStatus({ title, status, valid, writes }: {
-  title: string
-  status: AvrRun['encoderStatus'] | undefined
-  valid: boolean
-  writes: number
-}) {
+/** CPU state of one program's board: registers, SREG, ports (named by the board) and the mux input selected. */
+export function FirmwareCoreStatus({ program, part }: { program: LabProgram; part: BoardSnapshot | undefined }) {
   const sregLabels = ['C', 'Z', 'N', 'V', 'S', 'H', 'T', 'I']
+  const status = part?.status
+  const valid = part?.valid ?? false
+  const muxInput = status?.muxChannel === null || status?.muxChannel === undefined ? null
+    : program.board?.mux?.inputs.find((input) => input.channel === `X${status.muxChannel}`)
   return <section className="core-status">
-    <header><div><h3>{title}</h3><span className={valid ? 'running valid' : 'running'}>{valid ? 'VALID VIDEO' : status ? 'NO VALID VIDEO' : 'NOT RUN'}</span></div><code>{writes} port writes</code></header>
+    <header>
+      <div><h3>{program.name}</h3><span className={valid ? 'running valid' : 'running'}>{valid ? 'VALID VIDEO' : status ? 'NO VALID VIDEO' : 'NOT RUN'}</span></div>
+      <code>{part?.writes ?? 0} port writes</code>
+    </header>
+    <p className="core-chip">{program.manifest.mcu} · {formatClock(program.manifest.clockHz)} · {program.board?.name ?? program.boardId} board · {program.title} ({program.output})</p>
     {status ? <>
       <div className="cpu-metrics">
         <div><span>PC</span><code>0x{hex(status.pc, 4)}</code></div>
         <div><span>Opcode</span><code>0x{hex(status.opcode, 4)}</code></div>
         <div><span>Cycles</span><code>{status.cycles}</code></div>
-        <div title="AT90S1200 3-level hardware stack: depth / deepest / overflows (oldest return address lost)"><span>HW stack</span><code>{status.stackDepth} / {status.maxStackDepth}{status.stackOverflows ? ` · ${status.stackOverflows} overflow` : ''}</code></div>
-        <div title="Crystal error plus VCXO pull from PB3"><span>Clock</span><code>{status.clockErrorPpm >= 0 ? '+' : ''}{status.clockErrorPpm.toFixed(0)} ppm</code></div>
+        <div title={`${program.manifest.mcu} hardware stack: depth / deepest / overflows (oldest return address lost)`}><span>HW stack</span><code>{status.stackDepth} / {status.maxStackDepth}{status.stackOverflows ? ` · ${status.stackOverflows} overflow` : ''}</code></div>
+        <div title="Crystal error plus the board's VCXO pull"><span>Clock</span><code>{status.clockErrorPpm >= 0 ? '+' : ''}{status.clockErrorPpm.toFixed(0)} ppm</code></div>
         <div title="Watchdog timeouts (no wdr within the WDTCR period)"><span>WDT resets</span><code>{status.watchdogResets}</code></div>
         <div><span>TIMER0</span><code>0x{hex(status.timer)}</code></div>
         <div><span>TIFR/TIMSK</span><code>0x{hex(status.tifr)} / 0x{hex(status.timsk)}</code></div>
-        <div title={`Key bytes K0–K${EEPROM_KEY_BYTES - 1} = EEPROM 0x00–0x${hex(EEPROM_KEY_BYTES - 1)} loaded in this AVR (used by keymix; all FF = standard mode)`}>
-          <span>EEPROM key</span><code className="key-bytes">{status.eepromKey.map((byte) => hex(byte)).join(' ')}</code>
-        </div>
+        <div><span>EEAR/EEDR</span><code>0x{hex(status.eear)} / 0x{hex(status.eedr)}</code></div>
       </div>
       <div className="sreg"><strong>SREG</strong>{sregLabels.map((label, bit) => <span className={((status.sreg >> bit) & 1) ? 'high' : ''} key={label}>{label}<i>{((status.sreg >> bit) & 1).toString()}</i></span>)}</div>
-      <PortValue label="PORTB" value={status.portB} />
-      <PortValue label="PORTD" value={status.portD} />
+      {status.muxChannel !== null && <div className="mux-status" title={muxInput?.description}>
+        <strong>Mux ({program.board?.mux?.part ?? 'mux'})</strong> X{status.muxChannel} {muxInput ? muxInput.signal : 'open'}
+      </div>}
+      {status.ports.map((port) => <PortValue key={port.name} program={program} port={port} />)}
       <details className="register-bank"><summary>32 AVR registers</summary><div>{status.registers.map((value, index) => <span key={index}><b>R{index}</b><code>0x{hex(value)}</code></span>)}</div></details>
     </> : <div className="core-empty">Run firmware to inspect CPU state.</div>}
   </section>
 }
 
-/** Start / pause each core, and reset both (starting both at once is in the page toolbar). */
-export function RunControls({ running, onToggle, onReset }: {
-  running: CoreRunState
-  /** Start or pause one core, or both when `core` is omitted. */
-  onToggle: (core?: FirmwareCore) => void
+/** Start / pause each program, and reset them all (starting all at once is in the page toolbar). */
+export function RunControls({ programs, running, onToggle, onReset }: {
+  programs: readonly LabProgram[]
+  running: RunState
+  /** Start or pause one program. */
+  onToggle: (id: string) => void
   onReset: () => void
 }) {
   return <div className="run-controls">
-    <button className={`run core${running.encoder ? ' active' : ''}`} aria-pressed={running.encoder} title={running.encoder ? 'Pause the encoder core (state kept)' : 'Run the encoder core'} onClick={() => onToggle('encoder')}>{running.encoder ? '⏸ Encoder' : '▶ Encoder'}</button>
-    <button className={`run core${running.decoder ? ' active' : ''}`} aria-pressed={running.decoder} title={running.decoder ? 'Pause the decoder core (state kept)' : 'Run the decoder core'} onClick={() => onToggle('decoder')}>{running.decoder ? '⏸ Decoder' : '▶ Decoder'}</button>
-    <button className="run reset" onClick={onReset} aria-label="Reset both firmware cores" title="Reset both firmware cores (firmware and EEPROM reload on the next start)">↺ Reset</button>
+    {programs.map((program) => {
+      const on = Boolean(running[program.id])
+      return <button key={program.id} className={`run core${on ? ' active' : ''}`} aria-pressed={on} title={on ? `Pause ${program.name} (state kept)` : `Run ${program.name}`} onClick={() => onToggle(program.id)}>{on ? '⏸' : '▶'} {program.name}</button>
+    })}
+    <button className="run reset" onClick={onReset} aria-label="Reset every emulator" title="Reset every emulator (firmware and EEPROM reload on the next start)">↺ Reset</button>
   </div>
 }
 
-/** Emulator throughput: firmware / UI frame rates, drops and mux switches per frame. */
-export function RuntimeMetrics({ avrRun, uiFps, onUiFpsChange, droppedFrames, droppedCycles }: {
-  avrRun: AvrRun | null
+/** Emulator throughput: firmware / UI frame rates, drops and mux switches per frame of each program. */
+export function RuntimeMetrics({ programs, snapshot, uiFps, onUiFpsChange, droppedFrames }: {
+  programs: readonly LabProgram[]
+  snapshot: LabSnapshot | null
   uiFps: UiFps
   onUiFpsChange: (fps: UiFps) => void
   droppedFrames: number
-  droppedCycles: number
 }) {
   return <div className="firmware-runtime-metrics">
-    <div><span>Firmware frame rate</span><strong>{avrRun ? `${avrRun.firmwareFps.toFixed(1)} fps` : 'Not running'}</strong></div>
+    <div><span>Firmware frame rate</span><strong>{snapshot ? `${snapshot.firmwareFps.toFixed(1)} fps` : 'Not running'}</strong></div>
     <label title="How often the UI redraws firmware snapshots; the firmware keeps running in real time"><span>UI refresh rate</span>
       <select value={uiFps} onChange={(event) => onUiFpsChange(Number(event.target.value) as UiFps)}>
         {UI_FPS_OPTIONS.map((fps) => <option key={fps} value={fps}>{fps} fps</option>)}
       </select>
     </label>
     <div><span>Dropped UI frames</span><strong>{droppedFrames}</strong></div>
-    <div><span>Dropped CPU cycles</span><strong>{droppedCycles}</strong></div>
-    <div title="4051 mux switches (PORTD writes) in the latest frame"><span>Mux switches / frame (enc / dec)</span><strong>{(avrRun?.enc.codes.length ?? 0)} / {(avrRun?.dec.codes.length ?? 0)}</strong></div>
+    <div><span>Dropped CPU cycles</span><strong>{snapshot?.droppedCycles ?? 0}</strong></div>
+    <div title="Mux switches in the latest frame, per program"><span>Mux switches / frame ({programs.map((program) => program.name).join(' / ')})</span>
+      <strong>{programs.map((program) => snapshot?.boards[program.id]?.timeline.codes.length ?? 0).join(' / ')}</strong></div>
   </div>
 }

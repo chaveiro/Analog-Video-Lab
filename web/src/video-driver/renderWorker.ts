@@ -1,10 +1,10 @@
-import { videoDriver } from './videoStandard'
-import type { ColorMode, DisplayMode, PortStreams, SignalLayer } from './videoDriver'
+import { videoDriverFor } from './videoStandard'
+import { EMPTY_TIMELINE, type ColorMode, type DisplayMode, type MuxTimeline } from './videoDriver'
 
 /**
- * Renders one firmware output panel (encoded or decoded) on an OffscreenCanvas, off the UI thread.
- * Inputs: view settings and source pixels from the UI; mux timelines straight from the firmware
- * worker over a MessageChannel (they never pass through the UI thread).
+ * Renders one TV screen (the output of one firmware program) on an OffscreenCanvas, off the UI thread.
+ * Inputs: view settings, the screen's signal path and source pixels from the UI; mux timelines straight from
+ * the firmware worker over a MessageChannel (they never pass through the UI thread).
  */
 
 type WorkerScope = {
@@ -13,7 +13,11 @@ type WorkerScope = {
 }
 
 export type RenderView = {
-  layer: Exclude<SignalLayer, 'original'>
+  /** Video driver name (firmware.json `videoDriver`). */
+  driver: string
+  /** Screen key (the program id) and the program ids from the source to it. */
+  screen: string
+  chain: string[]
   displayMode: DisplayMode
   colorMode: ColorMode
 }
@@ -25,8 +29,8 @@ export type RenderMessage =
   | { type: 'source'; pixels: ArrayBuffer }
   | ({ type: 'view' } & RenderView)
 
-/** Firmware worker → render worker (over the channel port). */
-export type RenderPortsMessage = { type: 'ports'; ports: PortStreams }
+/** Firmware worker → render worker (over the channel port): every board's timeline, by program id. */
+export type RenderTimelinesMessage = { type: 'timelines'; timelines: Record<string, MuxTimeline> }
 
 /** Render worker → UI, when it changes: TV vertical lock (null in raw view, where no receiver is modelled). */
 export type RenderLockMessage = { type: 'lock'; vertical: boolean | null }
@@ -35,7 +39,7 @@ const scope = globalThis as unknown as WorkerScope
 let context: OffscreenCanvasRenderingContext2D | null = null
 let pixels: Uint8ClampedArray | null = null
 let view: RenderView | null = null
-let ports: PortStreams | null = null
+let timelines: Record<string, MuxTimeline> | null = null
 let scheduled = false
 let lastVertical: boolean | null | undefined
 
@@ -45,8 +49,9 @@ const scheduleDraw = () => {
   scheduled = true
   setTimeout(() => {
     scheduled = false
-    if (!context || !view || !ports) return
-    const vertical = videoDriver.drawFrame(context, view.layer, ports, pixels, view.displayMode, view.colorMode)?.vertical ?? null
+    if (!context || !view || !timelines) return
+    const chain = view.chain.map((id) => timelines?.[id] ?? EMPTY_TIMELINE)
+    const vertical = videoDriverFor(view.driver).drawFrame(context, chain, pixels, view.displayMode, view.colorMode, view.screen)?.vertical ?? null
     if (vertical !== lastVertical) scope.postMessage({ type: 'lock', vertical })
     lastVertical = vertical
   }, 0)
@@ -56,8 +61,8 @@ scope.onmessage = (event) => {
   const message = event.data
   if (message.type === 'canvas') context = message.canvas.getContext('2d', { alpha: false })
   else if (message.type === 'channel') {
-    message.port.onmessage = (portEvent: MessageEvent<RenderPortsMessage>) => {
-      ports = portEvent.data.ports
+    message.port.onmessage = (portEvent: MessageEvent<RenderTimelinesMessage>) => {
+      timelines = portEvent.data.timelines
       scheduleDraw()
     }
   } else if (message.type === 'source') pixels = new Uint8ClampedArray(message.pixels)

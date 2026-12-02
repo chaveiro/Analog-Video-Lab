@@ -58,7 +58,7 @@ that the V41 mux codes select the same signals:
 | X0 | `0x00` | V_NORM1 | `video` | video as received, clamped to BLACK by IC1C / L3 |
 | X1 | `0x20` | V_INV1 | `invertedVideo` | inverted video, clamped to WHITE by IC1B / L1 |
 | X2 | `0x10` | C_BURST_INV | `invertedBurst` | inverted burst, clamped to BLACK by IC1A / L2 |
-| X3 | `0x30` | – | `levelDac` | 2-bit resistor DAC: PB5 through R320 1k2 and PB7 through R310 560R into R340 100R to GND (about 0.33 / 0.71 / 1.04 V with 5 V outputs); the V41 firmware never selects it |
+| X3 | `0x30` | – | `levelDac` | 2-bit resistor DAC: PB5 through R320 1k2 and PB7 through R310 560R into R340 100R to GND (about 0.33 / 0.71 / 1.04 V with 5 V outputs; board.json `dac`: bits `audioInvert`, `vcxoLocked` → 0 / 0.33 / 0.71 / 1.04 V, the levels the lab's video driver outputs); the V41 firmware never selects it |
 | X4 | `0x08` | BLACK | `black` | black level, R23 / R25 tap (also the clamp level) |
 | X5 | `0x28` | SYNC | `sync` | sync level, R25 / R17 tap |
 

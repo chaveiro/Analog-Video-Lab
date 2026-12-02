@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type HTMLAttributes } from 'react'
-import type { AvrRun } from '../avr-emulator/avrRuntime'
 import type { RenderLockMessage, RenderMessage } from '../video-driver/renderWorker'
+import type { VideoStandardDriver } from '../video-driver/videoDriver'
 import { isImageUrl } from '../videoSource'
-import { videoDriver } from '../video-driver/videoStandard'
 
 export type PanelView = { displayMode: 'raw' | 'tv'; colorMode: 'bw' | 'color' }
 
-/** Gives the firmware worker the port it uses to push mux timelines to a panel's render worker. */
-export type ConnectRenderer = (panel: 'encoded' | 'decoded', port: MessagePort) => void
+/** Gives the firmware worker the port it uses to push mux timelines to a screen's render worker. */
+export type ConnectRenderer = (screen: string, port: MessagePort) => void
+
+/** A TV screen: the output of one firmware program (`id`); `chain` = program ids from the source to it, ending with `id`. */
+export type TvScreen = { id: string; chain: string[] }
 
 function RasterCursor({ point, width, height }: { point: { x: number; y: number }; width: number; height: number }) {
   const x = point.x * width
@@ -27,11 +29,11 @@ function SourceVideo({ onVideo, onSize }: { onVideo: (video: HTMLVideoElement | 
 }
 
 /** Compact per-panel view toggles: raw signal ↔ TV picture, B&W ↔ colour. Each button shows the current mode. */
-function PanelViewToggles({ title, view, onChange }: { title: string; view: PanelView; onChange: (view: PanelView) => void }) {
+function PanelViewToggles({ title, view, driver, onChange }: { title: string; view: PanelView; driver: VideoStandardDriver; onChange: (view: PanelView) => void }) {
   const raw = view.displayMode === 'raw'
   const color = view.colorMode === 'color'
   return <div className="panel-view" role="group" aria-label={`${title} view`}>
-    <button title={raw ? `Raw ${videoDriver.name} signal (all lines) — click for TV picture` : 'TV picture (visible lines) — click for raw signal'} onClick={() => onChange({ ...view, displayMode: raw ? 'tv' : 'raw' })}>{raw ? 'Raw' : 'TV'}</button>
+    <button title={raw ? `Raw ${driver.name} signal (all lines) — click for TV picture` : 'TV picture (visible lines) — click for raw signal'} onClick={() => onChange({ ...view, displayMode: raw ? 'tv' : 'raw' })}>{raw ? 'Raw' : 'TV'}</button>
     <button title={color ? 'Colour — click for black and white' : 'Black and white — click for colour'} onClick={() => onChange({ ...view, colorMode: color ? 'bw' : 'color' })}>{color ? 'Color' : 'B&W'}</button>
   </div>
 }
@@ -40,13 +42,22 @@ function PanelViewToggles({ title, view, onChange }: { title: string; view: Pane
 const NO_SIGNAL_DELAY_MS = 10000
 
 /**
- * Encoded/decoded output, drawn by its own render worker on an OffscreenCanvas: the UI thread never
- * blocks on the per-pixel signal model, and the two panels render in parallel. The mux timelines go
+ * Firmware output (a TV screen), drawn by its own render worker on an OffscreenCanvas: the UI thread never
+ * blocks on the per-pixel signal model, and the screens render in parallel. The mux timelines go
  * from the firmware worker to the render worker over a MessageChannel, bypassing the UI thread.
  * In TV view the render worker reports the receiver's vertical lock: while it is lost the picture rolls
  * under a countdown, then NO SIGNAL covers it (the canvas keeps rendering, so a lock shows at once).
  */
-function FirmwareOutputCanvas({ kind, pixels, displayMode, colorMode, onConnect }: { kind: 'encoded' | 'decoded'; pixels: Uint8ClampedArray | null; displayMode: 'raw' | 'tv'; colorMode: 'bw' | 'color'; onConnect: ConnectRenderer }) {
+function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displayMode, colorMode, onConnect }: {
+  screen: TvScreen
+  title: string
+  driver: VideoStandardDriver
+  driverName: string
+  pixels: Uint8ClampedArray | null
+  displayMode: 'raw' | 'tv'
+  colorMode: 'bw' | 'color'
+  onConnect: ConnectRenderer
+}) {
   const hostRef = useRef<HTMLDivElement>(null)
   const workerRef = useRef<Worker | null>(null)
   const post = (message: RenderMessage, transfer: Transferable[] = []) => workerRef.current?.postMessage(message, transfer)
@@ -62,9 +73,9 @@ function FirmwareOutputCanvas({ kind, pixels, displayMode, colorMode, onConnect 
     if (!host) return
     const canvas = document.createElement('canvas')
     canvas.className = 'firmware-output'
-    canvas.width = videoDriver.rasterWidth
-    canvas.height = videoDriver.rasterHeight
-    canvas.setAttribute('aria-label', `${kind} ${videoDriver.name} firmware output`)
+    canvas.width = driver.rasterWidth
+    canvas.height = driver.rasterHeight
+    canvas.setAttribute('aria-label', `${title} ${driver.name} firmware output`)
     host.appendChild(canvas)
     const worker = new Worker(new URL('../video-driver/renderWorker.ts', import.meta.url), { type: 'module' })
     worker.onmessage = ({ data }: MessageEvent<RenderLockMessage>) => {
@@ -77,24 +88,25 @@ function FirmwareOutputCanvas({ kind, pixels, displayMode, colorMode, onConnect 
     worker.postMessage({ type: 'canvas', canvas: offscreen } satisfies RenderMessage, [offscreen])
     const channel = new MessageChannel()
     worker.postMessage({ type: 'channel', port: channel.port1 } satisfies RenderMessage, [channel.port1])
-    onConnect(kind, channel.port2)
+    onConnect(screen.id, channel.port2)
     workerRef.current = worker
     return () => {
       worker.terminate()
       canvas.remove()
       workerRef.current = null
     }
-  }, [kind, onConnect])
+  }, [screen.id, title, driver, onConnect])
 
   useEffect(() => {
     if (!pixels) return
     const copy = pixels.slice()
     post({ type: 'source', pixels: copy.buffer }, [copy.buffer])
-  }, [pixels, kind])
+  }, [pixels, screen.id])
 
+  const chainKey = screen.chain.join(' ')
   useEffect(() => {
-    post({ type: 'view', layer: kind, displayMode, colorMode })
-  }, [kind, displayMode, colorMode])
+    post({ type: 'view', driver: driverName, screen: screen.id, chain: chainKey.split(' '), displayMode, colorMode })
+  }, [driverName, screen.id, chainKey, displayMode, colorMode])
 
   // Countdown clock while the vertical lock is lost.
   useEffect(() => {
@@ -114,14 +126,17 @@ function FirmwareOutputCanvas({ kind, pixels, displayMode, colorMode, onConnect 
   </>
 }
 
-/** One video panel: the original source, or the encoded / decoded firmware output. */
+/** One video panel: the original source, or a TV screen showing a firmware program's output. */
 export function VideoPanel({
   title,
-  variant,
+  driver,
+  driverName,
+  screen,
+  valid = false,
+  idleHint,
   sourceUrl,
   sourceLabel,
   pixels,
-  avrRun,
   view,
   onViewChange,
   expanded,
@@ -132,13 +147,20 @@ export function VideoPanel({
   onSourceVideo,
 }: {
   title: string
-  variant: 'original' | 'encoded' | 'decoded'
+  driver: VideoStandardDriver
+  /** Video driver name for the render worker (firmware.json `videoDriver`). */
+  driverName: string
+  /** TV screens only; without it the panel is the Original picture. */
+  screen?: TvScreen
+  /** The program drives a valid mux output (TV screens). */
+  valid?: boolean
+  /** NO SIGNAL hint of a TV screen. */
+  idleHint?: string
   sourceUrl: string
   sourceLabel: string
   /** Current source frame, input of the firmware output rendering. */
   pixels: Uint8ClampedArray | null
-  avrRun: AvrRun | null
-  /** Firmware output panels only; the original panel shows the source as is. */
+  /** TV screens only; the original panel shows the source as is. */
   view?: PanelView
   onViewChange?: (view: PanelView) => void
   expanded: boolean
@@ -146,19 +168,15 @@ export function VideoPanel({
   rasterCursor?: { x: number; y: number } | null
   /** Drag handle props: dragging a video header moves the whole video row. */
   headerProps?: HTMLAttributes<HTMLElement>
-  /** Hands a render worker's channel port to the firmware worker (output panels). */
+  /** Hands a render worker's channel port to the firmware worker (TV screens). */
   onConnectRenderer?: ConnectRenderer
   /** Original panel: receives its source `<video>` element (null when it is removed). */
   onSourceVideo?: (video: HTMLVideoElement | null) => void
 }) {
-  const [mediaSize, setMediaSize] = useState({ width: videoDriver.rasterWidth, height: videoDriver.rasterHeight })
-  const encoded = variant === 'encoded'
-  const decoded = variant === 'decoded'
-  const isOriginal = variant === 'original'
+  const [mediaSize, setMediaSize] = useState({ width: driver.rasterWidth, height: driver.rasterHeight })
+  const isOriginal = !screen
   /** Still frame of the original panel: an image link (e.g. a test card). */
   const stillUrl = sourceUrl && isImageUrl(sourceUrl) ? sourceUrl : null
-  const validOutput = avrRun && (encoded ? avrRun.validEncoder : decoded ? avrRun.validDecoder : false)
-  const hasOutput = Boolean(validOutput)
   const screenRef = useRef<HTMLDivElement>(null)
   const [fullscreen, setFullscreen] = useState(false)
 
@@ -173,8 +191,8 @@ export function VideoPanel({
     else void screenRef.current?.requestFullscreen().catch(() => undefined)
   }
 
-  return <section className={`video-panel ${variant}${expanded ? ' expanded' : ''}`}>
-    <header {...headerProps}><span>{title}</span><div className="panel-tools">{view && onViewChange && <PanelViewToggles title={title} view={view} onChange={onViewChange} />}<button className="panel-expand" aria-label={expanded ? `Restore ${title}` : `Expand ${title}`} title={expanded ? `Restore ${title}` : `Expand ${title}`} onClick={onToggleExpanded}>{expanded ? '↙' : '↗'}</button>{document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}</div></header>
+  return <section className={`video-panel ${isOriginal ? 'original' : 'tv'}${expanded ? ' expanded' : ''}`}>
+    <header {...headerProps}><span>{title}</span><div className="panel-tools">{view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} />}<button className="panel-expand" aria-label={expanded ? `Restore ${title}` : `Expand ${title}`} title={expanded ? `Restore ${title}` : `Expand ${title}`} onClick={onToggleExpanded}>{expanded ? '↙' : '↗'}</button>{document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}</div></header>
     <div className="screen" ref={screenRef} onDoubleClick={isOriginal ? undefined : toggleFullscreen}>
       {isOriginal && stillUrl
         ? <div className="bitmap-source"><img src={stillUrl} alt={sourceLabel} onLoad={(event) => setMediaSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} /></div>
@@ -182,17 +200,17 @@ export function VideoPanel({
           ? <SourceVideo onVideo={onSourceVideo} onSize={setMediaSize} />
           : isOriginal
             ? <div className="no-signal"><b>NO SOURCE</b><span>Pick a preset, enter a link or load a video</span></div>
-            : hasOutput && view && onConnectRenderer
-            ? <FirmwareOutputCanvas kind={encoded ? 'encoded' : 'decoded'} pixels={pixels} displayMode={view.displayMode} colorMode={view.colorMode} onConnect={onConnectRenderer} />
-            : <div className="no-signal"><b>NO SIGNAL</b><span>{encoded ? 'Run the encoder firmware to encode the source' : 'Run the decoder firmware to decode the encoded signal'}</span></div>}
+            : valid && screen && view && onConnectRenderer
+            ? <FirmwareOutputCanvas screen={screen} title={title} driver={driver} driverName={driverName} pixels={pixels} displayMode={view.displayMode} colorMode={view.colorMode} onConnect={onConnectRenderer} />
+            : <div className="no-signal"><b>NO SIGNAL</b><span>{idleHint}</span></div>}
 
       {isOriginal && rasterCursor && <RasterCursor point={rasterCursor} width={mediaSize.width} height={mediaSize.height} />}
     </div>
 
-    {(isOriginal || (encoded && validOutput) || (decoded && validOutput)) && <div className="format-overlay">
+    {(isOriginal || valid) && <div className="format-overlay">
       {isOriginal
-        ? (sourceUrl ? sourceLabel : `No source · ${videoDriver.formatLabel}`)
-        : videoDriver.formatLabel}
+        ? (sourceUrl ? sourceLabel : `No source · ${driver.formatLabel}`)
+        : driver.formatLabel}
     </div>}
   </section>
 }

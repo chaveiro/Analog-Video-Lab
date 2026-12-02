@@ -75,8 +75,18 @@
             "properties": {
               "channel": { "type": "string", "pattern": "^X[0-7]$" },
               "code": { "type": "integer", "minimum": 0, "maximum": 255, "description": "Port value that selects it (the select bits in place)." },
-              "signal": { "type": "string", "description": "Logical signal, as the video driver's MUX names (video, black, invertedBurst, invertedVideo, sync); a level the driver does not model yet gets its own camelCase name (e.g. levelDac)." },
-              "description": { "type": "string" }
+              "signal": { "type": "string", "description": "Logical signal, as the video driver's MUX names (video, black, invertedBurst, invertedVideo, sync, levelDac = a DC level set by the board, see dac)." },
+              "description": { "type": "string" },
+              "dac": {
+                "type": "object",
+                "description": "A levelDac input: MCU outputs (pin signals, least significant first) select one of the volts.",
+                "required": ["bits", "volts"],
+                "additionalProperties": false,
+                "properties": {
+                  "bits": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+                  "volts": { "type": "array", "items": { "type": "number" }, "description": "Level for each bit value (2^bits entries)." }
+                }
+              }
             }
           }
         }

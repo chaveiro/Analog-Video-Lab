@@ -1,89 +1,62 @@
-import { useState } from 'react'
-import { sameBytes, type AvrRun, type CoreRunState, type FirmwareCore } from '../avr-emulator/avrRuntime'
-import { videoDriver } from '../video-driver/videoStandard'
-import { EepromEditor, FirmwareSelection } from './FirmwareConfig'
+import { useState, type CSSProperties } from 'react'
+import type { LabSnapshot, RunState } from '../avr-emulator/labRuntime'
+import type { LabConfig } from '../lab/labConfig'
+import type { VideoStandardDriver } from '../video-driver/videoDriver'
 import { FirmwareCoreStatus, RunControls, RuntimeMetrics, type UiFps } from './FirmwareStatus'
 import type { PanelChrome } from './panelChrome'
 
-type EmulatorTab = 'firmware' | 'eeprom' | 'runtime' | 'cpu'
+type EmulatorTab = 'runtime' | 'cpu'
 
-const TAB_GROUPS: { title: string; tabs: { id: EmulatorTab; label: string }[] }[] = [
-  {
-    title: 'Running status',
-    tabs: [
-      { id: 'runtime', label: 'Runtime' },
-      { id: 'cpu', label: 'CPU stats' },
-    ],
-  },
-  {
-    title: 'Firmware Configuration',
-    tabs: [
-      { id: 'firmware', label: 'Flash Load' },
-      { id: 'eeprom', label: 'EEPROM Load / Edit' },
-    ],
-  }
+const TABS: { id: EmulatorTab; label: string }[] = [
+  { id: 'runtime', label: 'Runtime' },
+  { id: 'cpu', label: 'CPU stats' },
 ]
 
-const CORES: readonly FirmwareCore[] = ['encoder', 'decoder']
-
 /**
- * Firmware emulator: run controls in the header; a collapsible area with the configuration
- * (flash HEX, EEPROMs) and running status (runtime metrics, CPU state of both cores) as left-menu items.
+ * Firmware emulator: run controls of every program of the loaded firmware in the header; a collapsible area
+ * with the running status (runtime metrics, CPU state of each program's board) as left-menu items. Loading
+ * firmware, flash images and EEPROMs are in the Firmware panel.
  */
 export function FirmwareEmulatorPanel({
-  avrRun, running, onToggle, onReset, uiFps, onUiFpsChange, droppedFrames, droppedCycles,
-  hex, onSelectDefault, onUpload, eeprom, onEepromChange, runningEeprom, onApplyEeprom,
+  lab, driver, snapshot, running, onToggle, onReset, uiFps, onUiFpsChange, droppedFrames,
   sectionProps, headerProps, onClose,
 }: PanelChrome & {
-  avrRun: AvrRun | null
-  running: CoreRunState
-  /** Start or pause one core, or both when `core` is omitted. */
-  onToggle: (core?: FirmwareCore) => void
+  lab: LabConfig | null
+  driver: VideoStandardDriver
+  snapshot: LabSnapshot | null
+  running: RunState
+  /** Start or pause one program. */
+  onToggle: (id: string) => void
   onReset: () => void
   uiFps: UiFps
   onUiFpsChange: (fps: UiFps) => void
   droppedFrames: number
-  droppedCycles: number
-  /** Selected firmware HEX per core ('' while loading). */
-  hex: Record<FirmwareCore, string>
-  onSelectDefault: (core: FirmwareCore) => void
-  onUpload: (file: File, core: FirmwareCore) => void
-  eeprom: Record<FirmwareCore, Uint8Array<ArrayBuffer>>
-  onEepromChange: (core: FirmwareCore, bytes: Uint8Array<ArrayBuffer>) => void
-  /** EEPROM held by the running AVRs; null while the firmware is not running. */
-  runningEeprom: Record<FirmwareCore, Uint8Array> | null
-  onApplyEeprom: (core: FirmwareCore) => void
 }) {
   const [configOpen, setConfigOpen] = useState(false)
   const [tab, setTab] = useState<EmulatorTab>('runtime')
-  const pending = (core: FirmwareCore) => runningEeprom !== null && !sameBytes(eeprom[core], runningEeprom[core])
-  const eepromPending = CORES.some(pending)
+  const programs = lab?.programs ?? []
+  const mcus = [...new Set(programs.map((program) => program.manifest.mcu))].join(', ') || 'AVR'
+  const audio = [...new Set(programs.map((program) => program.manifest.audioDriver))].join(', ') || 'none'
 
   return <section aria-label="Firmware emulator" {...sectionProps}>
     <header {...headerProps}>
-      <div><h2>Firmware Emulator</h2><p>AT90S1200 emulator · Software analog model · Loaded with {videoDriver.name} driver.</p></div>
-      <RunControls running={running} onToggle={onToggle} onReset={onReset} />
-      <button className="details-toggle" aria-expanded={configOpen} aria-controls="firmware-emulator-body" aria-label={configOpen ? 'Hide configuration' : 'Show configuration'} title={configOpen ? 'Hide configuration' : 'Show configuration'} onClick={() => setConfigOpen((open) => !open)}>{configOpen ? '▲' : '▼'}</button>
+      <div><h2>Firmware Emulator</h2><p>{lab ? `${lab.entry.manifest.name} · ${programs.length} × ${mcus} emulator${programs.length > 1 ? 's' : ''} · ${driver.name} video driver · audio driver ${audio}` : 'No firmware loaded'}</p></div>
+      <RunControls programs={programs} running={running} onToggle={onToggle} onReset={onReset} />
+      <button className="details-toggle" aria-expanded={configOpen} aria-controls="firmware-emulator-body" aria-label={configOpen ? 'Hide status' : 'Show status'} title={configOpen ? 'Hide status' : 'Show status'} onClick={() => setConfigOpen((open) => !open)}>{configOpen ? '▲' : '▼'}</button>
       <button className="panel-close" aria-label="Close firmware emulator" title="Close (reopen from ☰)" onClick={onClose}>×</button>
     </header>
     {configOpen && <div className="panel-body" id="firmware-emulator-body">
       <nav className="panel-menu" aria-label="Firmware emulator sections" aria-orientation="vertical">
-        {TAB_GROUPS.map((group) => <div className="tab-group" key={group.title}>
-          <span>{group.title}</span>
-          {group.tabs.map(({ id, label }) => <button key={id} className={tab === id ? 'active' : ''} aria-current={tab === id} onClick={() => setTab(id)}>
-            {label}{id === 'eeprom' && eepromPending && <i className="tab-pending" title="Edited, not yet applied to the running AVR" />}
-          </button>)}
-        </div>)}
+        <div className="tab-group">
+          <span>Running status</span>
+          {TABS.map(({ id, label }) => <button key={id} className={tab === id ? 'active' : ''} aria-current={tab === id} onClick={() => setTab(id)}>{label}</button>)}
+        </div>
       </nav>
       <div className="panel-content">
-        {tab === 'firmware' && <FirmwareSelection hex={hex} onSelectDefault={onSelectDefault} onUpload={onUpload} />}
-        {tab === 'eeprom' && <div className="firmware-eeprom-tab">
-          {CORES.map((core) => <EepromEditor key={core} core={core} value={eeprom[core]} onChange={(bytes) => onEepromChange(core, bytes)} running={runningEeprom?.[core] ?? null} onApply={() => onApplyEeprom(core)} />)}
-        </div>}
-        {tab === 'runtime' && <RuntimeMetrics avrRun={avrRun} uiFps={uiFps} onUiFpsChange={onUiFpsChange} droppedFrames={droppedFrames} droppedCycles={droppedCycles} />}
-        {tab === 'cpu' && <div className="firmware-status-grid">
-          <FirmwareCoreStatus title="Encoder firmware" status={avrRun?.encoderStatus} valid={avrRun?.validEncoder ?? false} writes={avrRun?.encoderWrites ?? 0} />
-          <FirmwareCoreStatus title="Decoder firmware" status={avrRun?.decoderStatus} valid={avrRun?.validDecoder ?? false} writes={avrRun?.decoderWrites ?? 0} />
+        {tab === 'runtime' && <RuntimeMetrics programs={programs} snapshot={snapshot} uiFps={uiFps} onUiFpsChange={onUiFpsChange} droppedFrames={droppedFrames} />}
+        {tab === 'cpu' && <div className="firmware-status-grid" style={{ '--columns': Math.min(2, Math.max(1, programs.length)) } as CSSProperties}>
+          {programs.map((program) => <FirmwareCoreStatus key={program.id} program={program} part={snapshot?.boards[program.id]} />)}
+          {programs.length === 0 && <div className="core-empty">Load a firmware in the Firmware panel.</div>}
         </div>}
       </div>
     </div>}

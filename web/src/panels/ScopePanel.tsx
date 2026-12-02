@@ -1,37 +1,38 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import type { AvrRun } from '../avr-emulator/avrRuntime'
-import { clamp, type LineZone, type PortStreams, type SignalLayer } from '../video-driver/videoDriver'
-import { videoDriver } from '../video-driver/videoStandard'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { clamp, type LineZone, type SignalChain, type VideoStandardDriver } from '../video-driver/videoDriver'
 import type { PanelChrome } from './panelChrome'
 
 /** Point of the frame under the scope cursor. */
 export type ScopeCursor = { line: number; u: number }
+
+/** One trace: the source (`chain` = []) or a TV screen's signal (the mux timelines from the source to it). */
+export type ScopeTrace = { id: string; label: string; color: string; chain: SignalChain; valid: boolean }
 
 /** Visible part of the frame in frame mode, as fractions of the full frame (0 = line 1 start, 1 = last line end). */
 type FrameView = { start: number; end: number }
 
 const FULL_FRAME: FrameView = { start: 0, end: 1 }
 /** Narrowest view: one line. */
-const MIN_SPAN = 1 / videoDriver.lines
+const minSpan = (driver: VideoStandardDriver) => 1 / driver.lines
 /** Keyboard step of the range knobs. */
 const KEY_STEP = 0.01
 
 /** Frame line (1-based) and position within it (0..1) at a frame fraction. */
-function lineAt(frameFraction: number): ScopeCursor {
+function lineAt(driver: VideoStandardDriver, frameFraction: number): ScopeCursor {
   // Rounded so exact line boundaries (e.g. 249 / 625 × 625) do not fall just short of the line.
-  const continuousLine = Math.round(clamp(frameFraction, 0, 1) * videoDriver.lines * 1e6) / 1e6
-  const frameLine = Math.min(videoDriver.lines, Math.max(1, Math.floor(continuousLine) + 1))
+  const continuousLine = Math.round(clamp(frameFraction, 0, 1) * driver.lines * 1e6) / 1e6
+  const frameLine = Math.min(driver.lines, Math.max(1, Math.floor(continuousLine) + 1))
   return { line: frameLine, u: clamp(continuousLine - (frameLine - 1), 0, 1) }
 }
 
 /** Like `lineAt`, but a point on a line boundary is the end of the previous line (right edge of a view). */
-function lineEndingAt(frameFraction: number): ScopeCursor {
-  const point = lineAt(frameFraction)
-  return point.u === 0 && point.line > 1 ? { line: point.line - 1, u: 1 } : frameFraction >= 1 ? { line: videoDriver.lines, u: 1 } : point
+function lineEndingAt(driver: VideoStandardDriver, frameFraction: number): ScopeCursor {
+  const point = lineAt(driver, frameFraction)
+  return point.u === 0 && point.line > 1 ? { line: point.line - 1, u: 1 } : frameFraction >= 1 ? { line: driver.lines, u: 1 } : point
 }
 
 /** Axis label of a frame point: line and position in that line. */
-const pointLabel = ({ line, u }: ScopeCursor) => `Line ${line} · ${(u * videoDriver.lineDurationUs).toFixed(2)} µs`
+const pointLabel = (driver: VideoStandardDriver, { line, u }: ScopeCursor) => `Line ${line} · ${(u * driver.lineDurationUs).toFixed(2)} µs`
 
 const ZONE_COLORS: Record<LineZone, string> = {
   'front-porch': 'rgba(255,255,255,0.50)',
@@ -47,10 +48,11 @@ const ZONE_COLORS: Record<LineZone, string> = {
  * Range bar under the frame scope: the left and right knobs set the start and end of the visible
  * part of the frame; dragging the window between them (or pressing the track) pans it.
  */
-function FrameRangeBar({ view, onChange }: { view: FrameView; onChange: (view: FrameView) => void }) {
+function FrameRangeBar({ driver, view, onChange }: { driver: VideoStandardDriver; view: FrameView; onChange: (view: FrameView) => void }) {
   const trackRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<{ part: 'start' | 'end' | 'window'; x: number; view: FrameView } | null>(null)
   const span = view.end - view.start
+  const MIN_SPAN = minSpan(driver)
 
   const beginDrag = (part: 'start' | 'end' | 'window', from: FrameView) => (event: PointerEvent<HTMLElement>) => {
     if (event.button !== 0) return
@@ -99,7 +101,7 @@ function FrameRangeBar({ view, onChange }: { view: FrameView; onChange: (view: F
     const value = part === 'start' ? view.start : view.end
     return <span className={`scope-range-knob ${part}`} role="slider" tabIndex={0} style={{ left: `${value * 100}%` }}
       aria-label={part === 'start' ? 'Frame view start' : 'Frame view end'} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)}
-      aria-valuetext={`line ${Math.min(videoDriver.lines, Math.floor(value * videoDriver.lines) + (part === 'start' ? 1 : 0))}`}
+      aria-valuetext={`line ${Math.min(driver.lines, Math.floor(value * driver.lines) + (part === 'start' ? 1 : 0))}`}
       title={part === 'start' ? 'Drag to set the left edge of the view' : 'Drag to set the right edge of the view'}
       onPointerDown={beginDrag(part, view)} onKeyDown={onKnobKey(part)} />
   }
@@ -116,13 +118,13 @@ function FrameRangeBar({ view, onChange }: { view: FrameView; onChange: (view: F
  * separators drawn over the traces. They only change with the size or the view, not per snapshot, and
  * each colour is filled or stroked as one path instead of one call per line zone.
  */
-function drawStaticLayers(w: number, h: number, view: FrameView): { background: HTMLCanvasElement; separators: HTMLCanvasElement } {
+function drawStaticLayers(driver: VideoStandardDriver, w: number, h: number, view: FrameView): { background: HTMLCanvasElement; separators: HTMLCanvasElement } {
   const layer = () => Object.assign(document.createElement('canvas'), { width: w, height: h })
   const background = layer()
   const separators = layer()
   const contentWidth = w / (view.end - view.start)
   const panPx = view.start * contentWidth
-  const lineWidth = contentWidth / videoDriver.lines
+  const lineWidth = contentWidth / driver.lines
 
   const bg = background.getContext('2d')
   if (bg) {
@@ -134,11 +136,11 @@ function drawStaticLayers(w: number, h: number, view: FrameView): { background: 
     for (let x = 0; x <= w; x += w / 16) { bg.moveTo(x, 0); bg.lineTo(x, h) }
     for (let y = 0; y <= h; y += h / 8) { bg.moveTo(0, y); bg.lineTo(w, y) }
     bg.stroke()
-    for (const span of videoDriver.lineZones) {
+    for (const span of driver.lineZones) {
       bg.fillStyle = ZONE_COLORS[span.zone]
       bg.beginPath()
-      for (let frameLine = 1; frameLine <= videoDriver.lines; frameLine++) {
-        const lineX = ((frameLine - 1) / videoDriver.lines) * contentWidth - panPx
+      for (let frameLine = 1; frameLine <= driver.lines; frameLine++) {
+        const lineX = ((frameLine - 1) / driver.lines) * contentWidth - panPx
         if (lineX + lineWidth < 0 || lineX > w) continue
         bg.rect(lineX + span.start * lineWidth, 0, (span.end - span.start) * lineWidth, h)
       }
@@ -151,8 +153,8 @@ function drawStaticLayers(w: number, h: number, view: FrameView): { background: 
     sep.strokeStyle = '#26313a'
     sep.lineWidth = 0.45
     sep.beginPath()
-    for (let frameLine = 1; frameLine <= videoDriver.lines; frameLine++) {
-      const screenX = frameLine / videoDriver.lines * contentWidth - panPx
+    for (let frameLine = 1; frameLine <= driver.lines; frameLine++) {
+      const screenX = frameLine / driver.lines * contentWidth - panPx
       if (screenX < 0 || screenX > w) continue
       sep.moveTo(screenX, 0)
       sep.lineTo(screenX, h)
@@ -162,13 +164,12 @@ function drawStaticLayers(w: number, h: number, view: FrameView): { background: 
   return { background, separators }
 }
 
-function Scope({ original, encoded, decoded, pixels, avrRun, onCursor, onCursorLeave, onViewChange, redraw, viewVersion }: {
-  original: boolean
-  encoded: boolean
-  decoded: boolean
+function Scope({ driver, traces, pixels, onCursor, onCursorLeave, onViewChange, redraw, viewVersion }: {
+  driver: VideoStandardDriver
+  /** Visible traces, drawn in order. */
+  traces: readonly ScopeTrace[]
   /** Current source frame (RGBA, driver raster). */
   pixels: Uint8ClampedArray | null
-  avrRun: AvrRun | null
   onCursor: (u: number, line: number) => void
   onCursorLeave: () => void
   /** The visible part of the frame changed. */
@@ -205,12 +206,12 @@ function Scope({ original, encoded, decoded, pixels, avrRun, onCursor, onCursorL
   }
   /** Double-click / double-tap: show just the line under the pointer. */
   const zoomToLine = (canvas: HTMLCanvasElement, clientX: number) => {
-    const { line: frameLine } = lineAt(frameAt(screenFraction(canvas, clientX)))
-    setView({ start: (frameLine - 1) / videoDriver.lines, end: frameLine / videoDriver.lines })
+    const { line: frameLine } = lineAt(driver, frameAt(screenFraction(canvas, clientX)))
+    setView({ start: (frameLine - 1) / driver.lines, end: frameLine / driver.lines })
   }
   /** Readout cursor (and the cross on the original picture) at a client x. */
   const showCursor = (canvas: HTMLCanvasElement, clientX: number) => {
-    const point = lineAt(frameAt(screenFraction(canvas, clientX)))
+    const point = lineAt(driver, frameAt(screenFraction(canvas, clientX)))
     setHover(point)
     onCursor(point.u, point.line)
   }
@@ -232,12 +233,11 @@ function Scope({ original, encoded, decoded, pixels, avrRun, onCursor, onCursorL
     const w = canvas.width
     const h = canvas.height
 
-    const ports: PortStreams = { encoder: avrRun?.enc, decoder: avrRun?.dec }
     // The visible window [start, end] of the frame stretched over the canvas width.
     const contentWidth = w / (view.end - view.start)
     const panPx = view.start * contentWidth
-    const layersKey = `${w}x${h}:${view.start}:${view.end}`
-    if (layersRef.current?.key !== layersKey) layersRef.current = { key: layersKey, ...drawStaticLayers(w, h, view) }
+    const layersKey = `${driver.name}:${w}x${h}:${view.start}:${view.end}`
+    if (layersRef.current?.key !== layersKey) layersRef.current = { key: layersKey, ...drawStaticLayers(driver, w, h, view) }
     const { background, separators } = layersRef.current
 
     const drawScope = (pixels: Uint8ClampedArray | null) => {
@@ -247,21 +247,21 @@ function Scope({ original, encoded, decoded, pixels, avrRun, onCursor, onCursorL
       if (hover) {
         ctx.save()
         ctx.fillStyle = 'rgba(255,255,255,0.10)'
-        const lineX = ((hover.line - 1 + hover.u) / videoDriver.lines) * contentWidth - panPx
+        const lineX = ((hover.line - 1 + hover.u) / driver.lines) * contentWidth - panPx
         ctx.fillRect(lineX - 2, 0, 4, h)
         ctx.restore()
       }
 
-      const drawContinuous = (color: string, layer: SignalLayer) => {
+      const drawContinuous = ({ color, chain }: ScopeTrace) => {
         ctx.strokeStyle = color
         ctx.lineWidth = 1.8
         ctx.beginPath()
         for (let screenX = 0; screenX < w; screenX++) {
           const frameU = (screenX + panPx) / contentWidth
-          const continuousLine = frameU * videoDriver.lines
-          const frameLine = Math.min(videoDriver.lines, Math.max(1, Math.floor(continuousLine) + 1))
+          const continuousLine = frameU * driver.lines
+          const frameLine = Math.min(driver.lines, Math.max(1, Math.floor(continuousLine) + 1))
           const u = continuousLine - Math.floor(continuousLine)
-          const level = videoDriver.layerSignalAt(layer, frameLine, u, pixels, ports).normalized
+          const level = driver.signalAt(chain, frameLine, u, pixels).normalized
           const y = h - level * h
           if (screenX === 0) ctx.moveTo(screenX, y); else ctx.lineTo(screenX, y)
         }
@@ -270,9 +270,7 @@ function Scope({ original, encoded, decoded, pixels, avrRun, onCursor, onCursorL
 
       ctx.save()
       ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip()
-      if (original) drawContinuous('#dce7e4', 'original')
-      if (encoded && avrRun?.validEncoder) drawContinuous('#50e3c2', 'encoded')
-      if (decoded && avrRun?.validDecoder) drawContinuous('#ff8c42', 'decoded')
+      for (const trace of traces) drawContinuous(trace)
       ctx.restore()
       ctx.drawImage(separators, 0, 0)
     }
@@ -280,7 +278,7 @@ function Scope({ original, encoded, decoded, pixels, avrRun, onCursor, onCursorL
     drawScope(pixels)
 
     return () => { cancelled = true }
-  }, [original, encoded, decoded, pixels, avrRun, viewVersion, redraw, hover, view])
+  }, [driver, traces, pixels, viewVersion, redraw, hover, view])
 
   const wheelHandler = useCallback((event: WheelEvent) => {
     event.preventDefault()
@@ -290,10 +288,10 @@ function Scope({ original, encoded, decoded, pixels, avrRun, onCursor, onCursorL
     const mouseX = clamp((event.clientX - rect.left) / rect.width, 0, 1)
     const { start, end } = viewRef.current
     const pointer = start + mouseX * (end - start)
-    const span = clamp((end - start) * (event.deltaY < 0 ? 0.8 : 1.25), MIN_SPAN, 1)
+    const span = clamp((end - start) * (event.deltaY < 0 ? 0.8 : 1.25), minSpan(driver), 1)
     const nextStart = clamp(pointer - mouseX * span, 0, 1 - span)
     setView({ start: nextStart, end: nextStart + span })
-  }, [setView])
+  }, [setView, driver])
 
   useEffect(() => {
     const canvas = ref.current
@@ -317,11 +315,11 @@ function Scope({ original, encoded, decoded, pixels, avrRun, onCursor, onCursorL
     return () => observer.disconnect()
   }, [redraw])
 
-  const firstLine = lineAt(view.start).line
-  const lastLine = lineAt(view.end - 1e-9).line
+  const firstLine = lineAt(driver, view.start).line
+  const lastLine = lineAt(driver, view.end - 1e-9).line
 
   return <div className="scope-canvas-wrap">
-    <canvas ref={ref} width={980} height={280} aria-label={`${videoDriver.name} frame oscilloscope`}
+    <canvas ref={ref} width={980} height={280} aria-label={`${driver.name} frame oscilloscope`}
       title="Wheel or pinch: zoom · drag: pan · double-click / double-tap: zoom to that line"
       onPointerDown={(event) => {
         if (event.pointerType === 'mouse' && event.button !== 0) return
@@ -354,7 +352,7 @@ function Scope({ original, encoded, decoded, pixels, avrRun, onCursor, onCursorL
         const pinch = pinchRef.current
         if (pinch && pointers.size >= 2) {
           const [a, b] = pointers.values()
-          const span = clamp((pinch.view.end - pinch.view.start) * pinch.distance / Math.max(1, Math.abs(a - b)), MIN_SPAN, 1)
+          const span = clamp((pinch.view.end - pinch.view.start) * pinch.distance / Math.max(1, Math.abs(a - b)), minSpan(driver), 1)
           const nextStart = clamp(pinch.anchor - screenFraction(canvas, (a + b) / 2) * span, 0, 1 - span)
           setView({ start: nextStart, end: nextStart + span })
           return
@@ -379,64 +377,67 @@ function Scope({ original, encoded, decoded, pixels, avrRun, onCursor, onCursorL
       }}
     />
     <div className="scope-range-row">
-      <FrameRangeBar view={view} onChange={setView} />
+      <FrameRangeBar driver={driver} view={view} onChange={setView} />
       <output aria-label="Visible lines">{firstLine === lastLine ? `Line ${firstLine}` : `Lines ${firstLine}–${lastLine}`} · {(1 / (view.end - view.start)).toFixed(1)}×</output>
       <button disabled={view.start === 0 && view.end === 1} onClick={() => setView(FULL_FRAME)} title="Show the full frame">Full frame</button>
     </div>
   </div>
 }
 
-/** Oscilloscope panel: full-frame traces of the original, encoded and decoded signals. */
-export function ScopePanel({ pixels, avrRun, onCursor, sectionProps, headerProps, onClose }: PanelChrome & {
+/** Oscilloscope panel: full-frame traces of the source and of every TV screen of the loaded firmware. */
+export function ScopePanel({ driver, traces, pixels, onCursor, sectionProps, headerProps, onClose }: PanelChrome & {
+  driver: VideoStandardDriver
+  /** Every trace the scope can show (the source first); a TV screen trace is drawn while its program outputs valid video. */
+  traces: readonly ScopeTrace[]
   /** Current source frame (RGBA, driver raster). */
   pixels: Uint8ClampedArray | null
-  avrRun: AvrRun | null
   /** Hovered frame point (for the cross on the original picture); null when the pointer leaves. */
   onCursor: (cursor: ScopeCursor | null) => void
 }) {
-  const [original, setOriginal] = useState(true)
-  const [encoded, setEncoded] = useState(true)
-  const [decoded, setDecoded] = useState(true)
+  /** Traces switched off in the left menu. */
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
   const [cursor, setCursor] = useState<ScopeCursor>({ u: 0.5, line: 250 })
   const [frameView, setFrameView] = useState<FrameView>(FULL_FRAME)
   const [viewVersion, setViewVersion] = useState(0)
   const redraw = useCallback(() => setViewVersion((version) => version + 1), [])
 
-  const ports: PortStreams = { encoder: avrRun?.enc, decoder: avrRun?.dec }
-  const layers: { label: string; layer: SignalLayer }[] = []
-  if (original) layers.push({ label: 'Original', layer: 'original' })
-  if (encoded && avrRun?.validEncoder) layers.push({ label: 'Encoded', layer: 'encoded' })
-  if (decoded && avrRun?.validDecoder) layers.push({ label: 'Decoded', layer: 'decoded' })
-  const cursorVoltage = layers
-    .map(({ label, layer }) => {
-      const signal = videoDriver.layerSignalAt(layer, cursor.line, cursor.u, pixels, ports)
+  const shown = useMemo(() => traces.filter((trace) => trace.valid && !hidden.has(trace.id)), [traces, hidden])
+  const toggle = (id: string, on: boolean) => setHidden((current) => {
+    const next = new Set(current)
+    if (on) next.delete(id); else next.add(id)
+    return next
+  })
+  const cursorVoltage = shown
+    .map(({ label, chain }) => {
+      const signal = driver.signalAt(chain, cursor.line, cursor.u, pixels)
       return `${label} ${signal.voltage.toFixed(2)} V${signal.levelName ? ` (${signal.levelName})` : ''}`
     })
     .join(' · ') || '— V'
   // Line type (e.g. Visible Image, Field Vertical Synch pulses) and the line zone under the cursor.
-  const lineZoneLabel = videoDriver.lineZone(cursor.u).replaceAll('-', ' ')
-  const lineTypeLabel = videoDriver.lineZoneName(cursor.line, cursor.u)
+  const lineZoneLabel = driver.lineZone(cursor.u).replaceAll('-', ' ')
+  const lineTypeLabel = driver.lineZoneName(cursor.line, cursor.u)
   const frameZoneLabel = lineTypeLabel === lineZoneLabel ? lineZoneLabel : `${lineTypeLabel} · ${lineZoneLabel}`
 
   return <section aria-label="Scope" {...sectionProps}>
     <header {...headerProps}>
-      <div><h2>Scope</h2><p>{`Full ${videoDriver.name} frame — continuous trace · ${videoDriver.lines} lines × ${videoDriver.lineDurationUs} µs ≈ ${1000 / videoDriver.frameRate} ms`}</p></div>
+      <div><h2>Scope</h2><p>{`Full ${driver.name} frame — continuous trace · ${driver.lines} lines × ${driver.lineDurationUs} µs ≈ ${1000 / driver.frameRate} ms`}</p></div>
       <button className="panel-close" aria-label="Close scope" title="Close (reopen from ☰)" onClick={onClose}>×</button>
     </header>
     <div className="panel-body">
       <nav className="panel-menu" aria-label="Scope traces">
         <div className="tab-group">
           <span>Traces</span>
-          <label className="check"><input type="checkbox" checked={original} onChange={(e) => setOriginal(e.target.checked)} /><i className="white" />Original</label>
-          <label className="check"><input type="checkbox" checked={encoded} onChange={(e) => setEncoded(e.target.checked)} /><i className="cyan" />Encoded</label>
-          <label className="check"><input type="checkbox" checked={decoded} onChange={(e) => setDecoded(e.target.checked)} /><i className="orange" />Decoded</label>
+          {traces.map((trace) => <label className="check" key={trace.id} title={trace.valid ? undefined : 'No valid video yet'}>
+            <input type="checkbox" checked={!hidden.has(trace.id)} onChange={(event) => toggle(trace.id, event.target.checked)} />
+            <i style={{ background: trace.color }} />{trace.label}
+          </label>)}
         </div>
       </nav>
       <div className="panel-content">
-        <Scope original={original} decoded={decoded} encoded={encoded} pixels={pixels} avrRun={avrRun}
+        <Scope driver={driver} traces={shown} pixels={pixels}
           onCursor={(u, hoverLine) => { setCursor({ u, line: hoverLine }); onCursor({ u, line: hoverLine }) }}
           onCursorLeave={() => onCursor(null)} onViewChange={setFrameView} redraw={redraw} viewVersion={viewVersion} />
-        <div className="scope-axis"><span>{pointLabel(lineAt(frameView.start))}</span><strong>{`${(((cursor.line - 1 + cursor.u) * videoDriver.lineDurationUs) / 1000).toFixed(3)} ms · Line ${cursor.line} · ${(cursor.u * videoDriver.lineDurationUs).toFixed(2)} µs · ${frameZoneLabel} · ${cursorVoltage}`}</strong><span>{pointLabel(lineEndingAt(frameView.end))}</span></div>
+        <div className="scope-axis"><span>{pointLabel(driver, lineAt(driver, frameView.start))}</span><strong>{`${(((cursor.line - 1 + cursor.u) * driver.lineDurationUs) / 1000).toFixed(3)} ms · Line ${cursor.line} · ${(cursor.u * driver.lineDurationUs).toFixed(2)} µs · ${frameZoneLabel} · ${cursorVoltage}`}</strong><span>{pointLabel(driver, lineEndingAt(driver, frameView.end))}</span></div>
       </div>
     </div>
   </section>

@@ -36,7 +36,7 @@
       { "channel": "X0", "code": 0, "signal": "video", "description": "V_NORM1: video as received (clamped to BLACK by IC1C / L3)" },
       { "channel": "X1", "code": 32, "signal": "invertedVideo", "description": "V_INV1: inverted video (clamped to WHITE, the Q12 / Q13 peak detector on C3, by IC1B / L1)" },
       { "channel": "X2", "code": 16, "signal": "invertedBurst", "description": "C_BURST_INV: inverted burst (clamped to BLACK by IC1A / L2)" },
-      { "channel": "X3", "code": 48, "signal": "levelDac", "description": "2-bit resistor DAC: PB5 (SOM_INV) through R320 1k2 and PB7 through R310 560R into R340 100R to GND (about 0.33 / 0.71 / 1.04 V with 5 V outputs)" },
+      { "channel": "X3", "code": 48, "signal": "levelDac", "description": "2-bit resistor DAC: PB5 (SOM_INV) through R320 1k2 and PB7 through R310 560R into R340 100R to GND (about 0.33 / 0.71 / 1.04 V with 5 V outputs)", "dac": { "bits": ["audioInvert", "vcxoLocked"], "volts": [0, 0.33, 0.71, 1.04] } },
       { "channel": "X4", "code": 8, "signal": "black", "description": "BLACK: black level (R23 / R25 tap; also the clamp level)" },
       { "channel": "X5", "code": 40, "signal": "sync", "description": "SYNC: sync level (R25 / R17 tap)" }
     ]

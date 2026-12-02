@@ -1,0 +1,64 @@
+import { createBoard, type Board, type BoardConfig, type BoardSnapshot, type MuxWrites } from './avrBoard'
+import { videoDriverFor } from '../video-driver/videoStandard'
+
+/**
+ * One board (one firmware program) in its own worker, driven by the firmware worker (labWorker.ts). Each `step`
+ * brings the mux switches of the boards upstream for that span (its video input) and the source time to run to,
+ * so the boards of a chain run in parallel, each a step behind the one feeding it.
+ */
+
+type WorkerScope = {
+  onmessage: ((event: MessageEvent<BoardRequest>) => void) | null
+  postMessage: (message: BoardReply, transfer?: Transferable[]) => void
+}
+
+/** Firmware worker → board worker. */
+export type BoardRequest =
+  | { type: 'start'; config: BoardConfig; driver: string; pixels?: ArrayBuffer }
+  | { type: 'source'; pixels: ArrayBuffer }
+  | { type: 'eeprom'; eeprom: number[] }
+  | { type: 'firmware'; hex: string }
+  /** Feed `inputs` (one per upstream stage), then run to source time `until` (if `run`); `length` = cycles of this step. */
+  | { type: 'step'; step: number; until: number; length: number; run: boolean; inputs: MuxWrites[] }
+  /** State at the end of the step that reached `until`. */
+  | { type: 'snapshot'; until: number; frozen: boolean }
+
+/** Board worker → firmware worker. */
+export type BoardReply =
+  | { type: 'stepped'; step: number; writes: MuxWrites }
+  | { type: 'snapshot'; snapshot: BoardSnapshot }
+
+/** Board times after recent steps, by `until`, to snapshot every board at the same step. */
+const STEP_TIMES_KEPT = 16
+
+const scope = globalThis as unknown as WorkerScope
+let board: Board | null = null
+const stepTimes = new Map<number, number>()
+
+scope.onmessage = ({ data: message }) => {
+  if (message.type === 'start') {
+    board = createBoard(message.config, videoDriverFor(message.driver))
+    if (message.pixels) board.setSource(new Uint8ClampedArray(message.pixels))
+    stepTimes.clear()
+    return
+  }
+  if (!board) return
+  if (message.type === 'source') board.setSource(new Uint8ClampedArray(message.pixels))
+  else if (message.type === 'eeprom') board.setEeprom(new Uint8Array(message.eeprom))
+  else if (message.type === 'firmware') board.loadFirmware(message.hex)
+  else if (message.type === 'step') {
+    message.inputs.forEach((writes, stage) => board?.feedInput(stage, writes))
+    if (message.run) board.run(message.until, message.length)
+    board.trim()
+    stepTimes.set(message.until, board.time())
+    if (stepTimes.size > STEP_TIMES_KEPT) stepTimes.delete(stepTimes.keys().next().value as number)
+    const writes = board.takeWrites()
+    scope.postMessage({ type: 'stepped', step: message.step, writes }, [writes.cycles.buffer, writes.codes.buffer, writes.levels.buffer])
+  } else if (message.type === 'snapshot') {
+    const snapshot = board.snapshot(stepTimes.get(message.until) ?? board.time(), message.frozen)
+    const { timeline, audio } = snapshot
+    const transfer: Transferable[] = [timeline.at.buffer, timeline.codes.buffer, timeline.levels.buffer]
+    if (audio) transfer.push(audio.at.buffer, audio.values.buffer)
+    scope.postMessage({ type: 'snapshot', snapshot }, transfer)
+  }
+}
