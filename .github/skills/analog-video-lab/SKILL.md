@@ -1,6 +1,6 @@
 ---
 name: analog-video-lab
-description: "Use when recreating or extending the Analog Video Lab (web/): a browser PAL signal laboratory that runs firmware.json programs (up to five AVR emulators, e.g. the AT90S1200 V41 encoder/decoder) on board.json boards in real time. Covers manifest discovery and validation, board wiring vs firmware pins, MCU profiles, one board worker per program, signal chains (source / tvN / program inputs, tvN outputs), PAL frame generation through a replaceable video driver, mux signals, audio driver plug-in (spectralInversion), dynamic TV screens and scope traces, the Firmware panel (load, board override, flash, EEPROM), the Firmware Emulator panel (per-program CPU stats), sources (test cards, images, files, HLS, M3U playlists via sources.json), performance throttling and Docker deployment."
+description: "Use when recreating or extending the Analog Video Lab (web/): a browser PAL signal laboratory that runs firmware.json programs (up to five AVR emulators, e.g. the AT90S1200 V41 or CV11 encoder/decoder) on board.json boards in real time. Covers manifest discovery and validation, board wiring vs firmware pins, MCU profiles, one board worker per program, signal chains (source / tvN / program inputs, tvN outputs), PAL frame generation through a replaceable video driver, mux signals, audio driver plug-in (spectralInversion), dynamic TV screens and scope traces, the Firmware panel (load, board override, flash, EEPROM), the Firmware Emulator panel (per-program CPU stats), sources (test cards, images, files, HLS, M3U playlists via sources.json), performance throttling and Docker deployment."
 ---
 
 # Analog Video Lab + Encoder/Decoder
@@ -12,7 +12,7 @@ description: "Use when recreating or extending the Analog Video Lab (web/): a br
 - Layout: `firmware/v41-encoder+decoder/` (decoder.asm original, encoder.asm, encoder.tpl, key.inc, README.md, PROTOCOL.md + `img/`
   (coded-signal protocol and its figures), `tools/` = build, keytool,
   encoder generator, figure generator, `sim/` + `tests/` = Python AT90S1200 emulator and closed-loop tests), `firmware/overlay/`,
-  `firmware/cv11-encoder+decoder/` (HEX only), `hardware/` (one folder per board: `v41/` with the board photo, `v5/`,
+  `firmware/cv11-encoder+decoder/` (original decoder HEX + reconstructed source, new encoder), `hardware/` (one folder per board: `v41/` with the board photo, `v5/`,
   `v6/`, `cv11/`), `docs/img/` (README screenshot), `web/` (the lab), `deployment/` (Docker). Folder rules: see
   [Hardware and firmware folders](#hardware-and-firmware-folders).
 - Docs to keep in sync with changes: root `README.md` (project, lab features, Docker one-liner; for the firmware and
@@ -226,7 +226,7 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
 ## UI responsiveness
 
 - Page toolbar: preset dropdown (loads on selection) on the left, **Load Url** (opens the link box `[Load][input][×]`: any URL or local path; Esc / × closes it), **Open** (local video file; files can be dropped anywhere on the toolbar; Cancel in the converting box), and **Start / Reset Emulators** (starts every program of the loaded firmware; once started, resets them all; pausing is per program in the Firmware Emulator panel) on the right. Top-bar status messages fade out after 5 s; on phones the status is a toast under the top bar.
-- Sections are page panels that can be closed (reopen from the ☰ menu) and reordered by dragging their header: videos, Firmware, Firmware Emulator, Scope. The ☰ menu also opens **Documentation** (`panels/DocumentationPanel.tsx`, lazy loaded, full-height overlay, one at a time with About: discovered at build time with `import.meta.glob` – every `hardware/*/*.md` and `firmware/*/*.md` (`?raw`), pictures under those folders and `docs/img` (`?url`), and the `board.json` / `firmware.json` manifests (JSON) – so new board or firmware folders appear with no code change; left menu grouped Hardware (boards running the most firmware first) / Firmware (by board, then most programs), README first then the folder's other Markdown files, plus the open file's h2 sections; a header above the text from the manifests: description, board -> its firmware, firmware -> its programs' boards, each program's input -> output (outputName), MCU, clock, video / audio driver; the text scrolls by hand, white on dark; `vite.config.ts` sets `server.fs.allow: ['..']`; links to these files or to a board / firmware folder switch the panel, other repository paths open on GitHub, pictures full size, unsafe schemes render as text; heading ids get the prefix `doc-`) and **About** (`panels/AboutPanel.tsx`, also opened by clicking the top-left logo; full-height overlay: dancing logo, faster on hover; credits scrolling in green, scrollable by wheel / drag / touch, hover pauses; Esc closes; no auto-scroll with reduced motion).
+- Sections are page panels that can be closed (reopen from the ☰ menu) and reordered by dragging their header: videos, Firmware, Firmware Emulator, Scope. The ☰ menu also opens **Documentation** (`panels/DocumentationPanel.tsx`, lazy loaded, full-height overlay, one at a time with About: discovered at build time with `import.meta.glob` – every `hardware/*/*.md` and `firmware/*/*.md` (`?raw`), pictures under those folders and `docs/img` (`?url`), and the `board.json` / `firmware.json` manifests (JSON) – so new board or firmware folders appear with no code change; left menu grouped Hardware (boards running the most firmware first) / Firmware (by board, then most programs), README first then the folder's other Markdown files, plus the open file's h2 sections; a header above the text from the manifests: description, board -> its firmware, firmware -> its programs' boards, each program's input -> output (outputName), MCU, clock, video / audio driver; the text scrolls by hand, white on dark; `vite.config.ts` sets `server.fs.allow: ['..']`; links to these files or to a board / firmware folder switch the panel, other repository paths open on GitHub, pictures full size, unsafe schemes render as text; heading ids get the prefix `doc-`) and **About** (`panels/AboutPanel.tsx`, also opened by clicking the top-left logo; full-height overlay: dancing logo, faster on hover; credits scrolling in green, scrollable by wheel / drag / touch, hover pauses; Esc closes; no auto-scroll with reduced motion). The credits (`CREDITS` in AboutPanel.tsx) summarise the READMEs: the lab, the V41 box (TV Cabo), V5 / V6 (Cabovisão and TV Cabo), the CV11 box (Cabovisão), the original decoders (V41 by Luis "Gremlins"; CV11 HEX + reconstructed source), this project, built with, license, preservation note; keep them in step with new boards / firmware.
 - The Firmware panel (`panels/FirmwarePanel.tsx`, body hidden by default behind ▼ / ▲) lists every firmware folder (Available firmware); selecting one shows its description and per program: id, input -> tvN (title), MCU, clock, drivers, files, a Board selector (every board; *firmware default* marked), a pin table (firmware.json vs board.json vs MCU: ✓ / ⚠ / ✗ / not used) and the board signals with their handler (emulator / video / audio). **Load firmware** loads it on the chosen boards (warnings allowed, errors block); then Loaded -> Flash images (per program: firmware.json file or upload) and EEPROM Load / Edit (one editor per program: compact hex dump, Intel HEX collapsed by default, apply to the running AVR).
 - The Firmware Emulator panel holds one run / pause button per program and Reset in its header, and a ▼ / ▲ toggle for its status area (hidden by default) with a left menu: Running status (Runtime, CPU stats).
 - Runtime shows the firmware frame rate, dropped UI frames, dropped CPU cycles and mux switches per frame per program, plus the UI refresh rate selector: 50, 25, 15, 10, 5, 1 fps.
@@ -298,18 +298,23 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
   port value that selects the channel through the board's select wiring. Every board pin and mux signal must be
   handled by the emulator (crystal, `vcxoPull`), a video driver (`signals`) or an audio driver; the Firmware panel
   shows the handler of each.
-- Boards today: `v41` (original), `v5` and `v6` (V41-compatible: same port -> signal names, 4051 select wired
-  in reverse order but same mux codes, plus audio PB5 / PD0, LM393 inputs PD1 / PD2 and a 2-bit resistor DAC from PB5 / PB7 on 4051 X3), `cv11`
+- Boards today: `v41` (original), `v5` and `v6` (V41-compatible: same port -> signal names except the 4051 select,
+  wired in reverse order and named after the 4051 pin it drives (PD5 `muxA` = SEL1 -> A, PD3 `muxC`) but with the
+  same mux codes, so the pin check accepts V41 firmware's PD3 `muxA` / PD5 `muxC` there (mux select lines are
+  equivalent when every mux signal of the firmware's own board has the same port value on the chosen board),
+  plus audio PB5 / PD0, LM393 inputs PD1 / PD2 and a 2-bit resistor DAC from PB5 / PB7 on 4051 X3), `cv11`
   (different design: no VCXO, 4051 on PD2-PD4, clamp switches on PD6, audio on PB2-PB4). V5 / V6 / CV11 were
   read from schematic pictures; on all three the white level (Q12 / Q13 peak detector on C3) only clamps the
-  inverted video, it is not a 4051 input. V5, V6
-  and CV11 were made for Cabovisão, a Portuguese cable operator that scrambled the audio as well as the video
-  (hence their audio pins); the lab models their video, and the audio driver `spectralInversion` exists as a
+  inverted video, it is not a 4051 input. Operators (Portuguese cable TV): V41 for TV Cabo only; V5 and V6 for
+  Cabovisão and TV Cabo; CV11 for Cabovisão only (firmware: V41 decoder = TV Cabo, CV11f = Cabovisão, overlay =
+  lab only; each `firmware.json` description names it). The V5 / V6 second MCU footprint IC8_V6 had another pin
+  mapping, for a V6 Cabovisão firmware (not kept, not described in board.json). Cabovisão scrambled the audio as well as the video
+  (hence the V5 / V6 / CV11 audio pins); the lab models their video, and the audio driver `spectralInversion` exists as a
   plug-in (its controls are recorded per board) but is not connected to sound output yet.
 - Audio scrambling = spectral (frequency) inversion around the line frequency, 15.625 kHz (`audioDriver`
   `spectralInversion`): the audio is switched between a normal and an inverted (LM358) copy every half line
   (32 µs), i.e. multiplied by ±1 at the line rate, then low-pass filtered; the same switching descrambles.
-  - CV11 (`CV11f.hex`, read from a disassembly, not run): `r29` = PORTB image, reset value `0x14` (VOL PB4 +
+  - CV11 (`CV11f.hex`, reconstructed as `CV11f.asm`, run in the emulator): `r29` = PORTB image, reset value `0x14` (VOL PB4 +
     SOMI PB2); coded mode = `r19` bit 4 (also clears VOL and SOMI); the Timer0 ISR (every 320 cycles, reload
     `0xC3` nominal) closes SOMI (PB2) or SOMN (PB3) on alternate half lines (`r19` bit 0, flipped by the main
     loop) for a short pulse ended at a fixed TCNT0 (`0xCD`–`0xD1`): 31.25 kHz sampling with alternating sign.
@@ -326,7 +331,27 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
   `ffmpeg -i in.png -vf "crop=w:h:x:y,scale=2*w:2*h:flags=neighbor" /tmp/out.png`, then view the crop.
   There is no avr-objdump (only avra): disassemble an AT90S1200 HEX with a small ad-hoc Python decoder
   (ldi / out / in / sbi / cbi / sbrc / sbrs / rjmp / rcall / br* / ALU ops) kept in `/tmp`, never committed.
-  Note in the README what was read from pictures or a disassembly rather than run or measured.
+  Note in the README what was read from pictures or a disassembly rather than run or measured. A commented
+  source reconstructed from a disassembly is committed only when avra rebuilds the original image from it;
+  the folder's `tools/build.py` then checks it word for word and never rewrites the original HEX (CV11f).
+  To learn a firmware's timing, run it headless (`createLabRuntime`) and read its mux timeline (writes per
+  line, relative to 0H at 1.5 µs from the line start) instead of counting cycles by hand. Firmware checks that
+  worked for CV11 (scripts in `/tmp`, not committed): decoded vs source with `palDriver.signalAt` over the
+  chain's timelines; the TV lock with `palDriver.drawFrame` on a stub canvas context (it returns `{vertical}`);
+  pulse widths by scanning `signalAt` below the sync slice; lock loss by `rt.loadFirmware(id, hex)` with a
+  tiny pass-through program (DDRD out, PORTD 0, loop) and back; several `startPhase` values per board.
+  AT90S1200 has no `LPM` (no flash tables): select per half line with a chain of 16-bit `subi`/`sbci`
+  region checks (`brcs` reaches only ±63 words: use `brcc PC + 2` + `rjmp` in a macro). A browser page keeps
+  the firmware it loaded: rebuild the lab (`vite build`), reload the page and load the firmware again.
+- CV11 coded signal (`firmware/cv11-encoder+decoder/`, CV11f decoder + new `cv11-encoder.asm`): picture lines
+  24-310 / 337-622 inverted from +9.9 to -0.5 µs (decoder re-inverts +10.1 to -0.8 µs, black gaps around), a
+  second group of 5 broad pulses on half lines 32-36 (field 1, 32 half lines after the field sync: `r23` =
+  `0x25` enters coded mode) and 658-662 (field 2), audio SOMI at line start / SOMN at mid-line on both boards.
+  The decoder regenerates the field sync (3.1 µs equalizing pulses: the TV model accepts 1.8-3.4 µs), blanks
+  lines 14-23 / 310 / 327-336, and drops back to pass through on the 8th field without either broad group
+  (tested). It only samples the input at -0.1..+0.4 µs (sync edge) and about +20 µs (broad pulses), so the
+  encoder also removes the equalizing pulses and whites out lines 14-23 / 327-336 (no sync): the encoded TV
+  view rolls with the unchanged TV model.
 - `firmware/`: `README.md` (index: folder, board, one line), `firmware.schema.json`, and one folder per firmware
   named `<board>-<name>` for board-specific firmware (`v41-encoder+decoder`, `cv11-encoder+decoder`;
   `overlay` predates the rule). Every firmware folder has a `README.md` (the only document for it: how it

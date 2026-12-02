@@ -8,8 +8,8 @@ export type PanelView = { displayMode: 'raw' | 'tv'; colorMode: 'bw' | 'color' }
 /** Gives the firmware worker the port it uses to push mux timelines to a screen's render worker. */
 export type ConnectRenderer = (screen: string, port: MessagePort) => void
 
-/** A TV screen: the output of one firmware program (`id`); `chain` = program ids from the source to it, ending with `id`. */
-export type TvScreen = { id: string; chain: string[] }
+/** A TV screen: the output of one firmware program (`id`) on screen `output` (tv1..tv5); `chain` = program ids from the source to it, ending with `id`. */
+export type TvScreen = { id: string; chain: string[]; output: string }
 
 function RasterCursor({ point, width, height }: { point: { x: number; y: number }; width: number; height: number }) {
   const x = point.x * width
@@ -207,10 +207,10 @@ export function VideoPanel({
       {isOriginal && rasterCursor && <RasterCursor point={rasterCursor} width={mediaSize.width} height={mediaSize.height} />}
     </div>
 
-    {(isOriginal || valid) && <div className="format-overlay">
+    <div className="format-overlay">
       {isOriginal
         ? (sourceUrl ? sourceLabel : `No source · ${driver.formatLabel}`)
-        : driver.formatLabel}
-    </div>}
+        : `${screen?.output.toUpperCase() ?? ''} · ${driver.formatLabel}`}
+    </div>
   </section>
 }

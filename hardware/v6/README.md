@@ -1,6 +1,6 @@
 # Hardware – V6 (Multiplat AV processor, revision of the V5)
 
-The V6 revision of the [V5](../v5/README.md), also for **Cabovisão** (video and audio scrambling): the same MCU wiring (V41 port functions, so V41 firmware runs
+The V6 revision of the [V5](../v5/README.md), also for **Cabovisão** and **TV Cabo** (video scrambling, and audio scrambling on Cabovisão): the same MCU wiring (V41 port functions, so V41 firmware runs
 unchanged, plus audio switching and the LM393 sync line / white level comparators). Board definition for the
 emulator: [`board.json`](board.json).
 
@@ -14,7 +14,7 @@ emulator: [`board.json`](board.json).
 | | |
 |---|---|
 | Filters | solder jumpers SJ2–SJ5 can bypass the L1–L4 filters |
-| SCART | the second MCU footprint (IC8_V6) drives `SCART_ACT_INV` |
+| SCART | the second MCU footprint (IC8_V6, another pin mapping for a V6 Cabovisão firmware, not kept) drives `SCART_ACT_INV` |
 | 4053 | R45 10K pulls SOM_DIR (B, C) up to VCC instead of down: the processed audio (SOM_OUT) goes out when the MCU does not drive it |
 
 The MCU (IC3) pins, the video and audio connections, the 4051 wiring (including the X3 resistor DAC from PB5 /

@@ -9,12 +9,12 @@ come from the firmware.
 
 | Folder | Board | Content |
 |---|---|---|
-| [`v41/`](v41/README.md) | V41 / TVRabo, *Multiplatform CVBS Processor* (2003), the original: AT90S1200 + 4051, VCXO; runs the encoder, decoder and overlay firmware | notes, photo, schematic picture, EAGLE schematic and layout, [`board.json`](v41/board.json) |
-| [`v5/`](v5/README.md) | V5, *Multiplat AV processor* (2006), for Cabovisão: V41-compatible (same port functions, V41 firmware runs unchanged) plus audio switching (4053) and LM393 sync line / white level comparators | notes, EAGLE schematic and layout, parts list, schematic and PCB pictures, [`board.json`](v5/board.json) |
-| [`v6/`](v6/README.md) | V6, revision of the V5 (Cabovisão): same MCU wiring, solder jumpers SJ2–SJ5 to bypass the L1–L4 filters | notes, EAGLE schematic, schematic picture, [`board.json`](v6/board.json) |
+| [`v41/`](v41/README.md) | V41 / TVRabo, *Multiplatform CVBS Processor* (2003), the original, for TV Cabo: AT90S1200 + 4051, VCXO; runs the encoder, decoder and overlay firmware | notes, photo, schematic picture, EAGLE schematic and layout, [`board.json`](v41/board.json) |
+| [`v5/`](v5/README.md) | V5, *Multiplat AV processor* (2006), for Cabovisão and TV Cabo: V41-compatible (same port functions, V41 firmware runs unchanged) plus audio switching (4053) and LM393 sync line / white level comparators | notes, EAGLE schematic and layout, parts list, schematic and PCB pictures, [`board.json`](v5/board.json) |
+| [`v6/`](v6/README.md) | V6, revision of the V5 (Cabovisão and TV Cabo): same MCU wiring, solder jumpers SJ2–SJ5 to bypass the L1–L4 filters | notes, EAGLE schematic, schematic picture, [`board.json`](v6/board.json) |
 | [`cv11/`](cv11/README.md) | CV11 (2005), for Cabovisão: a different design: fixed crystal (no VCXO), 4051 on PD2–PD4, MCU-switched audio (VOL, SOMN, SOMI); runs its own firmware | notes, EAGLE schematic and two layouts, parts list (*Lista de material*), schematic and PCB pictures, [`board.json`](cv11/board.json) |
 
 The V5, V6 and CV11 `board.json` files were read from the schematic pictures, not measured. V5 and V6 keep the
-V41 signal names on the same ports (their 4051 select lines run in reverse order, which keeps the same mux
-codes); their second MCU footprint IC8_V6, wired differently, is not described. The CV11 schematic has no net
+V41 signal names on the same ports, except the 4051 select lines: they run in reverse order (PD5 drives A, named
+`muxA`; PD3 drives C, `muxC`) with the inputs placed so the mux codes are the same as on the V41; their second MCU footprint IC8_V6, wired differently for a V6 Cabovisão firmware (not kept), is not described. The CV11 schematic has no net
 names: its signals are traced through the circuit.

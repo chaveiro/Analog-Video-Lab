@@ -1,14 +1,14 @@
 {
   "$schema": "../firmware.schema.json",
-  "name": "CV11",
-  "description": "The CV11 board's firmware, kept as its flash image only (CV11f.hex, 357 words, no source): it reads the sync comparator and drives PORTB (audio switches, SCART switching) and PORTD (4051 select, clamp).",
+  "name": "CV11 Encoder + Decoder",
+  "description": "The CV11 board's original decoder for Cabovisão's scrambled channels (CV11f.hex, with a reconstructed and commented source) and a new compatible encoder that produces the coded signal it expects: inverted picture lines, a second group of broad pulses on lines 17-19 / 330-332, no equalizing pulses, and audio spectral inversion.",
   "firmware": [
     {
-      "id": "cv11",
-      "name": "CV11",
+      "id": "encoder",
+      "name": "Encoder",
       "board": "cv11",
       "output": "tv1",
-      "outputName": "CV11",
+      "outputName": "Encoded",
       "input": "source",
       "mcu": "AT90S1200",
       "clockHz": 10000000,
@@ -26,6 +26,34 @@
         "PD4": "muxC",
         "PD6": "clamp"
       },
+      "asm": "cv11-encoder.asm",
+      "hex": "cv11-encoder.hex",
+      "eeprom": null
+    },
+    {
+      "id": "decoder",
+      "name": "Decoder",
+      "board": "cv11",
+      "output": "tv2",
+      "outputName": "Decoded",
+      "input": "encoder",
+      "mcu": "AT90S1200",
+      "clockHz": 10000000,
+      "videoDriver": "pal",
+      "audioDriver": "spectralInversion",
+      "pins": {
+        "PB0": "syncComparatorPlus",
+        "PB1": "syncComparatorMinus",
+        "PB2": "audioInverted",
+        "PB3": "audioNormal",
+        "PB4": "audioVolume",
+        "PB6": "scartSwitch",
+        "PD2": "muxA",
+        "PD3": "muxB",
+        "PD4": "muxC",
+        "PD6": "clamp"
+      },
+      "asm": "CV11f.asm",
       "hex": "CV11f.hex",
       "eeprom": null
     }

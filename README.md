@@ -145,7 +145,9 @@ The boards ([hardware/README.md](hardware/README.md)) can run several firmwares,
   standard and keyed (paired boards) mode, build, keys, bring-up and tests. The keyed mode is pairing, not
   cryptography (see the [protocol notes](firmware/v41-encoder+decoder/PROTOCOL.md) §6).
 * **[overlay](firmware/overlay/README.md)** – a text overlay on a PAL picture.
-* **[CV11](firmware/cv11-encoder+decoder/README.md)** – the CV11 board's firmware, HEX image only.
+* **[CV11 encoder + decoder](firmware/cv11-encoder+decoder/README.md)** – the CV11 board's original decoder
+  (HEX image, with a commented source reconstructed from it) and a new compatible encoder: the coded signal, what
+  the decoder uses, build and tests.
 
 ## Status – read this
 

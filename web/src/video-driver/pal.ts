@@ -107,11 +107,12 @@ const SYNC_SLICE_VOLTAGE = (VOLTAGE.syncTip + VOLTAGE.blanking) / 2
 const WHITE_LEVEL_VOLTAGE = VOLTAGE.black + 0.9 * (VOLTAGE.peakWhite - VOLTAGE.black)
 
 /**
- * TV view receiver model: accepted sync pulse widths in µs (PAL 4.7 / 2.35 / 27.3 µs plus receiver tolerance).
+ * TV view receiver model: accepted sync pulse widths in µs (PAL 4.7 / 2.35 / 27.3 µs plus receiver tolerance;
+ * the CV11 decoder regenerates 3.1 µs equalizing pulses).
  * The firmware output must carry these at the standard half-line positions, otherwise the picture drifts.
  */
 const PULSE_WIDTHS_US: readonly (readonly [PulseClass, number, number])[] = [
-  ['equalizing', 1.8, 2.9],
+  ['equalizing', 1.8, 3.4],
   ['h', 4.0, 5.4],
   ['broad', 25.5, 29.0],
 ]

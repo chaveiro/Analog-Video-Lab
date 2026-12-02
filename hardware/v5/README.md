@@ -1,7 +1,7 @@
 # Hardware – V5 (Multiplat AV processor, 2006)
 
-A redesign of the [V41](../v41/README.md) for **Cabovisão**, a Portuguese cable TV operator of the time that
-scrambled the audio as well as the video, hence the audio processing added here; it uses surface-mount parts. The MCU keeps the V41
+A redesign of the [V41](../v41/README.md) for **Cabovisão** and **TV Cabo**, Portuguese cable TV operators of the
+time; Cabovisão scrambled the audio as well as the video, hence the audio processing added here; it uses surface-mount parts. The MCU keeps the V41
 port functions, so V41 firmware (encoder, decoder, overlay) runs on it unchanged; the extra MCU pins switch the
 audio and read two comparators. Board definition for the emulator: [`board.json`](board.json).
 
@@ -16,7 +16,7 @@ From the parts list (exported 13-11-2006):
 | Part | Function |
 |---|---|
 | IC3 AT90S1200P | the MCU (V41 pin functions, see below) |
-| IC8_V6 AT90S1200P | second MCU footprint with another pin mapping (for V6-type firmware); not described in `board.json` |
+| IC8_V6 AT90S1200P | second MCU footprint with another pin mapping, for a V6 Cabovisão firmware (not kept); not described in `board.json` |
 | IC2 CD74HC4051M | video multiplexer |
 | IC1 MC74HC4066 | analog switches |
 | IC7 CD74HC4053M | audio switching (SOM_INV, SOM_DIR) |
@@ -35,7 +35,7 @@ From the parts list (exported 13-11-2006):
 | 17 | PB5 | SOM_INV (4053 audio inversion select; also R320 into the 4051 X3 DAC) | `audioInvert` |
 | 18 | PB6 | SCART_ACTIV | `scartSwitch` |
 | 19 | PB7 | PB7 (to SV1, the V41 firmware's VCXO-locked output; also R310 into the 4051 X3 DAC) | `vcxoLocked` |
-| 7, 8, 9 | PD3, PD4, PD5 | SEL3, SEL2, SEL1 (4051 C, B, A) | `muxA`, `muxB`, `muxC` |
+| 7, 8, 9 | PD3, PD4, PD5 | SEL3, SEL2, SEL1 (4051 C, B, A) | `muxC`, `muxB`, `muxA` |
 | 6 | PD2 | SYNC_LN (LM393 sync comparator, INT0) | `syncLine` |
 | 3 | PD1 | BRANCO (LM393 white level comparator) | `whiteLevel` |
 | 2 | PD0 | SOM_DIR (4053 direct audio select) | `audioDirect` |
@@ -50,8 +50,10 @@ From the parts list (exported 13-11-2006):
 
 ## 4051 inputs
 
-The select lines are wired in reverse order (SEL1 = PD5 on A, SEL3 = PD3 on C) and the inputs are placed so
-that the V41 mux codes select the same signals:
+The select lines are wired in reverse order compared with the V41 (SEL1 = PD5 on A, SEL3 = PD3 on C; `board.json`
+names them after the 4051 pin they drive: PD5 `muxA`, PD3 `muxC`) and the inputs are placed so that the V41 mux
+codes select the same signals. V41 firmware therefore drives the same inputs, and the lab's pin check accepts its
+PD3 `muxA` / PD5 `muxC` as mux select lines with the same codes:
 
 | Input | Code (PD5..PD3) | Net | Signal (`board.json`) | Description |
 |---|---|---|---|---|

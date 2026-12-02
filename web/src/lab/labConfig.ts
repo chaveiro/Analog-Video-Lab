@@ -93,9 +93,35 @@ function selectCode(board: BoardManifest, channel: number): number | null {
   return bits.reduce((code, bit, index) => (channel >> index) & 1 ? code | (1 << (bit?.bit ?? 0)) : code, 0)
 }
 
+/** Mux signal -> the select-port values that pick it ('D:32'), or null without a mux on one port. */
+function muxCodes(board: BoardManifest): Map<string, Set<string>> | null {
+  if (!board.mux) return null
+  const ports = new Set(board.mux.select.map((signal) => parsePortPin(board.pins.find((pin) => pin.signal === signal)?.port ?? '')?.port))
+  const [port] = ports
+  if (ports.size !== 1 || !port) return null
+  const codes = new Map<string, Set<string>>()
+  for (const input of board.mux.inputs) codes.set(input.signal, (codes.get(input.signal) ?? new Set()).add(`${port}:${input.code}`))
+  return codes
+}
+
+/**
+ * The board's mux selects every signal of the firmware's own board with the same port value, so the firmware's
+ * mux writes pick the same inputs even when the select lines carry other names (V5 / V6 select wired in reverse).
+ */
+function sameMuxCodes(own: BoardManifest | undefined, board: BoardManifest): boolean {
+  const expected = own && muxCodes(own)
+  const actual = muxCodes(board)
+  if (!expected || !actual) return false
+  return [...expected].every(([signal, codes]) => [...codes].every((code) => actual.get(signal)?.has(code)))
+}
+
 function checkPins(program: FirmwareProgram, board: BoardManifest, mcu: McuProfile | undefined): PinCheck[] {
   const mcuPins = new Set(mcu ? mcuPortPins(mcu) : [])
   const boardPins = new Map(board.pins.map((pin) => [pin.port, pin]))
+  const own = BOARDS.get(program.board)
+  const ownSelect = new Set(own?.mux?.select ?? [])
+  const boardSelect = new Set(board.mux?.select ?? [])
+  const muxCompatible = sameMuxCodes(own, board)
   const ports = [...new Set([...Object.keys(program.pins), ...board.pins.map((pin) => pin.port)])]
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
   return ports.map((port): PinCheck => {
@@ -106,6 +132,9 @@ function checkPins(program: FirmwareProgram, board: BoardManifest, mcu: McuProfi
     if (mcu && !onMcu) return { ...base, severity: wanted ? 'error' : 'warning', note: `${mcu.name} has no ${port}` }
     if (!wanted) return { ...base, severity: 'info', note: 'not used by the firmware' }
     if (!pin) return { ...base, severity: 'warning', note: `not wired on ${board.name}` }
+    if (pin.signal !== wanted && muxCompatible && ownSelect.has(wanted) && boardSelect.has(pin.signal)) {
+      return { ...base, severity: 'ok', note: `mux select (${pin.signal} here): same mux codes as ${own?.name}` }
+    }
     if (pin.signal !== wanted) return { ...base, severity: 'warning', note: `board carries ${pin.signal}` }
     return { ...base, severity: 'ok', note: 'matches' }
   })

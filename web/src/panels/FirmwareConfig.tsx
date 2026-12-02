@@ -119,21 +119,32 @@ export function EepromEditor({ name, fileName, value, onChange, running, onApply
 }
 
 /** Flash image of one program: the file named in firmware.json, or an uploaded Intel HEX. */
-export function FlashImage({ program, source, folder, onReload, onUpload }: {
+export function FlashImage({ program, source, hex, folder, onReload, onUpload }: {
   program: LabProgram
   /** Where the image in use came from. */
   source: string
+  /** The Intel HEX in use (what the board runs), for download. */
+  hex: string
   folder: string
   onReload: () => void
   onUpload: (file: File) => void
 }) {
   const fromManifest = source === program.manifest.hex
+  const downloadHex = () => {
+    const url = URL.createObjectURL(new Blob([hex], { type: 'text/plain;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = source.split(/[\\/]/).pop() || `${program.id}.hex`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
   return <div className="firmware-choice">
     <div className="firmware-choice-title"><h3>{program.name}</h3><span>{program.manifest.mcu} · {program.mcu?.flashWords ?? '?'} words</span></div>
     <p className="firmware-choice-source" title={fromManifest ? `firmware/${folder}/${source}` : source}>{fromManifest ? <>firmware/{folder}/<b>{source}</b></> : <>Uploaded <b>{source}</b></>}</p>
     <div className="firmware-choice-actions">
       <button className="default-firmware" disabled={fromManifest} onClick={onReload} title={`Use ${program.manifest.hex} from firmware.json`}>Use {program.manifest.hex}</button>
-      <label className="upload-firmware">Upload HEX<input type="file" accept=".hex,.eep,.txt" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) onUpload(file) }} /></label>
+      <label className="upload-firmware">Import HEX<input type="file" accept=".hex,.eep,.txt" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) onUpload(file) }} /></label>
+      <button className="upload-firmware" disabled={!hex} onClick={downloadHex} title={`Download the Intel HEX ${program.name} runs (${source})`}>Export HEX</button>
     </div>
   </div>
 }

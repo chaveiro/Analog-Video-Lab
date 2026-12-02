@@ -6,9 +6,9 @@ sources and tools when it has them, and its built HEX files.
 
 | Folder | Board | Firmware |
 |---|---|---|
-| [`v41-encoder+decoder/`](v41-encoder+decoder/README.md) | V41 | The original descrambler (decoder) and a new compatible encoder, with an optional shared key: how they work, build, keys, bring-up, tests. The browser lab runs these two. |
-| [`overlay/`](overlay/README.md) | V41 | Text overlay: locks to a PAL signal and writes a text from the EEPROM at the bottom left of the picture. |
-| [`cv11-encoder+decoder/`](cv11-encoder+decoder/README.md) | CV11 | The CV11 board's firmware, kept as its HEX image only (no source); not run yet. |
+| [`v41-encoder+decoder/`](v41-encoder+decoder/README.md) | V41 | The original descrambler (decoder) for TV Cabo's scrambled channels and a new compatible encoder, with an optional shared key: how they work, build, keys, bring-up, tests. The browser lab runs these two. |
+| [`overlay/`](overlay/README.md) | V41 | Text overlay (written for the lab, no cable operator): locks to a PAL signal and writes a text from the EEPROM at the bottom left of the picture. |
+| [`cv11-encoder+decoder/`](cv11-encoder+decoder/README.md) | CV11 | The CV11 board's original decoder for Cabovisão's scrambled channels (its HEX image, with a source reconstructed from it that assembles to the same image) and a new compatible encoder: the coded signal (inverted picture lines, a second group of broad pulses, equalizing pulses removed, the lines the decoder blanks whited out, audio spectral inversion), what the decoder uses, build, tests. |
 
 Each folder has a `firmware.json` manifest ([schema](firmware.schema.json)): the firmware name and description
 and, per program (`firmware`, one AVR emulator each), the name shown in the UI, the board it runs on (`board`, the
@@ -34,6 +34,7 @@ folder. Build all firmware from the repository root:
 ```
 python3 firmware/v41-encoder+decoder/tools/build.py
 python3 firmware/overlay/tools/build.py
+python3 firmware/cv11-encoder+decoder/tools/build.py
 ```
 
 `avra` must be on the PATH (`apt install avra`), or set `AVRA=/path/to/avra`. The encoder + decoder build

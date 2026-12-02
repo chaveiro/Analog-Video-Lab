@@ -50,7 +50,7 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 
 - **Original:** the source as loaded (still image or `<video>`), with a cross showing the point under the scope cursor.
 - **One TV screen per firmware program** (`tv1`..`tv5`, in screen order), titled from the program's `outputName`
-  (e.g. *Encoded* / *Decoded* for the V41 encoder + decoder, *Overlay*, *CV11*). Each picture is rebuilt only from
+  (e.g. *Encoded* / *Decoded* for the V41 or CV11 encoder + decoder, *Overlay*). Each picture is rebuilt only from
   the mux switching of the boards on its signal path (from the source to that program). It shows NO SIGNAL
   until the program drives a connected mux input. In **TV** view, when the receiver has no vertical lock (field sync not
   standard, e.g. the encoded signal), the picture rolls under a 10 s countdown and then a semi-transparent NO SIGNAL
@@ -60,8 +60,10 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   **Color / B&W**; **↗** expands a panel to the full row (4:3, fitted to the window); **⛶** (or a
   double-click on an output screen) shows it full screen, Esc leaves.
 - **TV** behaves like a receiver: it checks the panel's sync pulses against PAL (4.7 µs line sync, 2.35 µs
-  equalizing and 27.3 µs broad pulses at their half-line positions; a constant line-phase offset is accepted).
-  Non-standard V sync (e.g. the encoded signal, which has no equalizing/broad pulses) makes the picture roll at a
+  equalizing and 27.3 µs broad pulses at their half-line positions, with receiver tolerances: 4.0–5.4, 1.8–3.4
+  and 25.5–29.0 µs; a constant line-phase offset is accepted).
+  Non-standard V sync (e.g. the V41 encoded signal, which has no equalizing/broad pulses, or the CV11 encoded
+  signal, whose equalizing pulses are removed) makes the picture roll at a
   random, wandering speed; lines without a standard H sync are shifted left/right by a random walk. **Raw** is
   never moved.
 - The label under each picture gives the source (preset, kind, host, raster) or the output format (PAL 625 / 50i · 720×576).

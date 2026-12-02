@@ -31,8 +31,8 @@ inverted video (`vi`).
 | `overlay` (Overlay) | [`v41`](../../hardware/v41/README.md) | AT90S1200, 10 MHz | `pal` / `none` | `source` → `tv1` (screen *Overlay*) | `overlay.asm` → `overlay.hex` / `overlay-eeprom.hex` |
 
 Ports mapped to the board's signals: PB0 `syncComparatorPlus`, PB1 `syncComparatorMinus`, PB3 `vcxoPull`,
-PB4 `clamp`, PD3 `muxA`, PD4 `muxB`, PD5 `muxC`. The V5 and V6 boards have the same port functions, so it
-runs on them too.
+PB4 `clamp`, PD3 `muxA`, PD4 `muxB`, PD5 `muxC`. The V5 and V6 boards have the same port functions (their 4051
+select lines are named the other way round, PD5 `muxA`, but give the same mux codes), so it runs on them too.
 
 Audio driver `none`: the program does not touch audio. On the V5 / V6 it sets `DDRB = FC` and writes PB5 low,
 so SOM_INV keeps the audio normal (never inverted), and `DDRD = 38` leaves SOM_DIR (PD0) an input: the board's

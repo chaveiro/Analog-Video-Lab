@@ -506,6 +506,7 @@ main h3 {
     padding: 12px 14px 7px;
     border-bottom: 1px solid var(--line);
     color: #dce7e4;
+    background: #17232a;
     font: 600 11px 'IBM Plex Mono', monospace;
     letter-spacing: 0.06em;
     text-align: center;
@@ -514,7 +515,6 @@ main h3 {
 }
 
 .panel-menu button.active {
-  background: #17232a;
   color: var(--cyan);
   box-shadow: inset 2px 0 var(--cyan);
 }

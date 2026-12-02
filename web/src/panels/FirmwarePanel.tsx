@@ -153,7 +153,7 @@ export function FirmwarePanel({ runtime, sectionProps, headerProps, onClose }: P
         </div>
         {loaded && <div className="tab-group">
           <span>Tools</span>
-          <button className={view.kind === 'flash' ? 'active' : ''} aria-current={view.kind === 'flash'} onClick={() => setView({ kind: 'flash' })}>Flash images</button>
+          <button className={view.kind === 'flash' ? 'active' : ''} aria-current={view.kind === 'flash'} onClick={() => setView({ kind: 'flash' })}>FLASH Images</button>
           <button className={view.kind === 'eeprom' ? 'active' : ''} aria-current={view.kind === 'eeprom'} onClick={() => setView({ kind: 'eeprom' })}>
             EEPROM Load / Edit{pending && <i className="tab-pending" title="Edited, not yet applied to the running AVR" />}
           </button>
@@ -166,7 +166,7 @@ export function FirmwarePanel({ runtime, sectionProps, headerProps, onClose }: P
           loading={loading} onLoad={() => load(entry.folder)} />}
         {view.kind === 'firmware' && !entry && <div className="core-empty">No firmware folder {view.folder}.</div>}
         {view.kind === 'flash' && loaded && <div className="firmware-selection" style={{ '--columns': Math.min(3, programs.length) } as CSSProperties}>
-          {programs.map((program) => <FlashImage key={program.id} program={program} folder={loaded.lab.entry.folder} source={loaded.hexSource[program.id] ?? ''}
+          {programs.map((program) => <FlashImage key={program.id} program={program} folder={loaded.lab.entry.folder} source={loaded.hexSource[program.id] ?? ''} hex={loaded.hex[program.id] ?? ''}
             onReload={() => void runtime.reloadProgramHex(program.id)}
             onUpload={async (file) => runtime.setProgramHex(program.id, await file.text(), file.name)} />)}
         </div>}

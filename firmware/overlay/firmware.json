@@ -1,7 +1,7 @@
 {
   "$schema": "../firmware.schema.json",
   "name": "Text Overlay",
-  "description": "Locks to an existing PAL signal and writes a text from the EEPROM (\"Hello World\") in a black box at the bottom left of the picture; the rest of the picture passes through unchanged.",
+  "description": "Locks to an existing PAL signal and writes a text from the EEPROM (\"Hello World\") in a black box at the bottom left of the picture; the rest of the picture passes through unchanged. Written for the lab, not used by a cable operator.",
   "firmware": [
     {
       "id": "overlay",
