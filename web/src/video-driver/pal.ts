@@ -651,12 +651,12 @@ function zoneIndex(u: number): number {
   return LINE_ZONES.length - 1
 }
 
-/** Fill `columns` for a row; `lineShift` (line fraction) moves a row whose H sync is lost. */
-function fillColumns(columns: Columns, uStart: number, uSpan: number, lineShift: number) {
+/** Fill `columns`: column x at u = uStart + x / width · uSpan, wrapped into the line. */
+function fillColumns(columns: Columns, uStart: number, uSpan: number) {
   const width = columns.u.length
   for (let x = 0; x < width; x++) {
     let u = uStart + (x / width) * uSpan
-    if (lineShift !== 0) u = (((u + lineShift) % 1) + 1) % 1
+    if (u >= 1 || u < 0) u = ((u % 1) + 1) % 1
     columns.u[x] = u
     columns.zone[x] = zoneIndex(u)
     columns.sinceSync[x] = u * LINE_US - H_SYNC_US
@@ -674,10 +674,42 @@ function viewColumns(width: number, uStart: number, uSpan: number): Columns {
   let columns = columnCache.get(key)
   if (!columns) {
     columns = createColumns(width)
-    fillColumns(columns, uStart, uSpan, 0)
+    fillColumns(columns, uStart, uSpan)
     columnCache.set(key, columns)
   }
   return columns
+}
+
+/**
+ * Rows moved by a lost H sync (`horizontalDrift`): the whole line in the view's column steps, `perLine` columns,
+ * plus `width` more so any shifted row is one contiguous window of it (`shiftedRow`). Built once per view, so a
+ * shifted row costs six subarray views instead of recomputing its columns (zones, sines) every frame.
+ */
+const lineColumnCache = new Map<string, { columns: Columns; perLine: number; step: number }>()
+
+function lineColumns(width: number, uSpan: number) {
+  const key = `${width}:${uSpan}`
+  let table = lineColumnCache.get(key)
+  if (!table) {
+    const step = uSpan / width
+    const perLine = Math.round(1 / step)
+    const columns = createColumns(perLine + width)
+    fillColumns(columns, 0, step * (perLine + width))
+    table = { columns, perLine, step }
+    lineColumnCache.set(key, table)
+  }
+  return table
+}
+
+/** Columns of a row shifted by `lineShift` (line fraction), to the nearest column step (< 0.1 µs). */
+function shiftedRow(width: number, uStart: number, uSpan: number, lineShift: number): Columns {
+  const { columns, perLine, step } = lineColumns(width, uSpan)
+  const from = ((Math.round((uStart + lineShift) / step) % perLine) + perLine) % perLine
+  const to = from + width
+  return {
+    u: columns.u.subarray(from, to), zone: columns.zone.subarray(from, to), sinceSync: columns.sinceSync.subarray(from, to),
+    burst: columns.burst.subarray(from, to), chroma: columns.chroma.subarray(from, to), pixel: columns.pixel.subarray(from, to),
+  }
 }
 
 /** Index of the timeline write in force at frame cycle `target` (`timelineCodeAt`); -1 = before the first. */
@@ -720,7 +752,6 @@ function drawFrame(
   const shift = lock ? horizontalDrift(lock.lines) : null
 
   const fixedColumns = viewColumns(width, uStart, uSpan)
-  const shiftedColumns = createColumns(width)
   const writes = timelines.map((timeline) => timeline.at)
   const writeCodes = timelines.map((timeline) => timeline.codes)
   const writeLevels = timelines.map((timeline) => timeline.levels)
@@ -737,11 +768,7 @@ function drawFrame(
     if (row + 1 < rows.length && screenRow(row + 1) === y0 && Math.min(height, Math.max(y0 + 1, screenRow(row + 2))) >= y1) continue
     const line = tv ? RAW_ROWS[(TV_RAW_INDEX[row] + roll) % LINES] : rows[row]
     const lineShift = shift ? shift[line] : 0
-    let columns = fixedColumns
-    if (lineShift !== 0) {
-      fillColumns(shiftedColumns, uStart, uSpan, lineShift)
-      columns = shiftedColumns
-    }
+    const columns = lineShift === 0 ? fixedColumns : shiftedRow(width, uStart, uSpan, lineShift)
     const { u: us, zone: zones, sinceSync, burst, chroma, pixel } = columns
 
     // Per-line values of the signal model.

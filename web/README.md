@@ -596,9 +596,12 @@ web/
   - keep the CPU cores and per-pixel work out of the main thread;
   - pass typed arrays, transfer buffers where possible;
   - avoid per-pixel allocations in `drawFrame` and the scope (scratch samples, timelines resolved once per frame);
-  - in TV view a line with a lost H sync is shifted and recomputes its column tables (`fillColumns`: two `sin` per
-    column); the flywheel recapture snaps the offset to 0 below 0.005 µs, otherwise every line after one bad line
-    kept recomputing them (the CV11 decoded screen drew a frame in ~60 ms instead of ~40 ms);
+  - in TV view a line with a lost H sync is shifted: it reads a window of a full-line column table built once per
+    view (`lineColumns` / `shiftedRow`, shift rounded to one column, < 0.1 µs) instead of recomputing its columns
+    (two `sin` per column) every frame. With the V41 encoder v2 (blocks of lines with an early sync) nearly every
+    picture line of the Encoded screen is shifted or recapturing, and per-row recomputation took ~30 of ~60 ms per
+    frame. The flywheel recapture also snaps the offset to 0 below 0.005 µs so recovered lines use the unshifted
+    table (the CV11 decoded screen drew a frame in ~60 ms instead of ~40 ms before that);
   - memoize large lists, such as the ~1000-entry preset dropdown.
 - **Firmware tests** are with the firmware (`python3 firmware/v41-encoder+decoder/tests/run_tests.py quick`, Python emulator in
   `firmware/v41-encoder+decoder/sim/`); the lab follows the same timing assumptions (`sim/harness.py` there).
