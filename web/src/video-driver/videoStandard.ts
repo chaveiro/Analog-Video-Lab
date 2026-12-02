@@ -2,7 +2,7 @@ import { palDriver } from './pal'
 import type { VideoStandardDriver } from './videoDriver'
 
 /**
- * Video drivers by the name a firmware.json gives in `videoDriver` (e.g. "pal"). Add another standard
+ * Video drivers by the name a board.json gives in `videoDriver` (e.g. "pal"). Add another standard
  * (e.g. NTSC) by implementing `VideoStandardDriver` and registering it here.
  */
 export const VIDEO_DRIVERS: Readonly<Record<string, VideoStandardDriver>> = { pal: palDriver }

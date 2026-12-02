@@ -3,7 +3,8 @@
 A redesign of the [V41](../v41/README.md) for **Cabovisão** and **TV Cabo**, Portuguese cable TV operators of the
 time; Cabovisão scrambled the audio as well as the video, hence the audio processing added here; it uses surface-mount parts. The MCU keeps the V41
 port functions, so V41 firmware (encoder, decoder, overlay) runs on it unchanged; the extra MCU pins switch the
-audio and read two comparators. Board definition for the emulator: [`board.json`](board.json).
+audio and read two comparators. Board definition for the emulator: [`board.json`](board.json) (video driver `pal`,
+audio driver `spectralInversion-v6`).
 
 > Read from the schematic picture and the parts list, not measured on a real board.
 
@@ -88,7 +89,7 @@ inverted copy every half line (32 µs) multiplies it by a ±1 square wave at the
 spectrum around 15.625 kHz (frequency inversion); the low-pass removes the products above the audio band, and
 the same switching restores the original. With their Cabovisão firmware the V5 and V6 did handle the audio this
 way, like the CV11 (same operator); that firmware is not available, so it is not kept here or tested in the lab.
-The lab's `spectralInversion` audio driver already reads the V5 / V6 controls (`audioInvert` PB5, `audioDirect`
+The lab's `spectralInversion-v6` audio driver (named in this board's `board.json`) reads the V5 / V6 controls (`audioInvert` PB5, `audioDirect`
 PD0), so such a firmware would play through the same audio path. The V41 firmware holds PB5 low
 (normal audio, never inverted) and leaves PD0 an input, so R45 decides the output: direct audio on the V5,
 the filtered normal audio (SOM_OUT) on the V6.

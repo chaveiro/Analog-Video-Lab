@@ -14,7 +14,7 @@ import { SOURCE, type LabConfig, type LabProgram } from './labConfig'
  * player's mute (☰ Sound) stays the master: it silences the graph's input.
  */
 
-const handlesAudio = (program: LabProgram) => program.manifest.audioDriver !== NO_AUDIO_DRIVER
+const handlesAudio = (program: LabProgram) => program.audioDriver !== NO_AUDIO_DRIVER
 /** Default when the user has not chosen: the Original is heard (as before), the TV screens are muted. */
 export const defaultAudible = (panel: string) => panel === SOURCE
 const RAMP_S = 0.02
@@ -95,7 +95,7 @@ export function useLabAudio({ video, lab, snapshot, driver, audible }: {
         for (const program of lab.programs) {
           const stages = [...program.chain, program.id]
           const options: AudioChainOptions = {
-            stages: stages.map((id) => ({ id, driver: byId.get(id)?.manifest.audioDriver ?? NO_AUDIO_DRIVER })),
+            stages: stages.map((id) => ({ id, driver: byId.get(id)?.audioDriver ?? NO_AUDIO_DRIVER })),
             cyclesPerSecond: driver.cyclesPerSecond,
             frameCycles: driver.frameCycles,
           }

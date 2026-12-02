@@ -128,12 +128,15 @@ function DocHeader({ doc, onOpen }: { doc: Doc; onOpen: (path: string) => void }
     <strong>{folderTitle(doc.folder)}</strong>
     {(board ?? firmware) && <p>{(board ?? firmware)?.description}</p>}
     <dl>
-      {board && <><dt>Firmware</dt><dd>{runs.length ? <FolderLinks folders={runs} onOpen={onOpen} /> : 'none yet'}</dd></>}
+      {board && <>
+        <dt>Drivers</dt><dd>video {board.videoDriver}, audio {board.audioDriver}</dd>
+        <dt>Firmware</dt><dd>{runs.length ? <FolderLinks folders={runs} onOpen={onOpen} /> : 'none yet'}</dd>
+      </>}
       {firmware && <>
         <dt>Board</dt><dd><FolderLinks folders={boardsOf(firmware).map(boardFolder)} onOpen={onOpen} /></dd>
         <dt>Emulators</dt>
         <dd>{firmware.firmware.map((program) => <div key={program.id}>
-          {program.name}: {program.input} → {program.output}{program.outputName ? ` (${program.outputName})` : ''} · {program.mcu}, {program.clockHz / 1e6} MHz · video {program.videoDriver}, audio {program.audioDriver}
+          {program.name}: {program.input} → {program.output}{program.outputName ? ` (${program.outputName})` : ''} · {program.mcu}, {program.clockHz / 1e6} MHz · board {boardOf(boardFolder(program.board))?.name ?? program.board}
         </div>)}</dd>
       </>}
       {!doc.readme && <><dt>Folder</dt><dd><FolderLinks folders={[doc.folder]} onOpen={onOpen} /></dd></>}

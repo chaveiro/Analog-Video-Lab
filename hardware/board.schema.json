@@ -2,15 +2,25 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "board.schema.json",
   "title": "Analog Video Lab board definition",
-  "description": "hardware/<id>/board.json: a board the firmware runs on, as the hardware emulator will model it: how the MCU pins are wired (device pin -> logical signal), the video (and audio) connections and the analog multiplexer. The MCU model and clock come from the firmware. Each board is defined on its own.",
+  "description": "hardware/<id>/board.json: a board the firmware runs on, as the hardware emulator will model it: how the MCU pins are wired (device pin -> logical signal), the video (and audio) connections, the analog multiplexer and the drivers that model its video and audio circuits. The MCU model and clock come from the firmware. Each board is defined on its own.",
   "type": "object",
-  "required": ["id", "name", "description", "pins"],
+  "required": ["id", "name", "description", "videoDriver", "audioDriver", "pins"],
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
     "id": { "type": "string", "pattern": "^[a-z0-9-]+$", "description": "Name of the board's folder (hardware/<id>/board.json); referenced by firmware.json `board`." },
     "name": { "type": "string", "description": "Board name shown in the UI." },
     "description": { "type": "string" },
+    "videoDriver": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$",
+      "description": "Video driver that models the board's video path and the standard: web/src/video-driver/<videoDriver>.ts (e.g. pal)."
+    },
+    "audioDriver": {
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9-]*$",
+      "description": "Audio driver that models the board's audio path (web/src/audio-driver/audioDrivers.ts): spectralInversion-cv11 (CV11: SOMN / SOMI switches charging a hold capacitor, VOL gain), spectralInversion-v6 (V5 / V6: SOM_INV selector into an RC low-pass, SOM_DIR direct or processed), or none for a board without audio switching."
+    },
     "video": {
       "type": "object",
       "additionalProperties": false,

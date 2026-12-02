@@ -13,7 +13,7 @@ type WorkerScope = {
 }
 
 export type RenderView = {
-  /** Video driver name (firmware.json `videoDriver`). */
+  /** Video driver name (board.json `videoDriver`). */
   driver: string
   /** Screen key (the program id) and the program ids from the source to it. */
   screen: string

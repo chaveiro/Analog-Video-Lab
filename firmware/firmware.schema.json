@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "firmware.schema.json",
   "title": "Analog Video Lab firmware manifest",
-  "description": "firmware.json in each firmware/<folder>: what the firmware is, the board it runs on (hardware/<board>/board.json, which fixes pin descriptions and the mux), and the AVR programs to emulate with their video and audio drivers. Paths are relative to the folder holding the manifest.",
+  "description": "firmware.json in each firmware/<folder>: what the firmware is, the board it runs on (hardware/<board>/board.json, which fixes pin descriptions, the mux and the video / audio drivers), and the AVR programs to emulate. Paths are relative to the folder holding the manifest.",
   "type": "object",
   "required": ["name", "description", "firmware"],
   "additionalProperties": false,
@@ -31,7 +31,7 @@
     },
     "firmware": {
       "type": "object",
-      "required": ["id", "name", "board", "mcu", "clockHz", "videoDriver", "audioDriver", "pins", "hex", "input", "output"],
+      "required": ["id", "name", "board", "mcu", "clockHz", "pins", "hex", "input", "output"],
       "additionalProperties": false,
       "properties": {
         "id": { "type": "string", "pattern": "^(?!(source|tv[1-5])$)[a-z0-9-]+$", "description": "Stable id (EEPROM editor, worker messages, screen keys); not one of the screen names source, tv1..tv5." },
@@ -48,16 +48,6 @@
           "description": "8-bit AVR part as in the source's .device directive (e.g. AT90S1200). Sizes, I/O map and timing come from the emulator's profile for this model."
         },
         "clockHz": { "type": "integer", "minimum": 1, "description": "CPU clock the program is written for (the board's crystal)." },
-        "videoDriver": {
-          "type": "string",
-          "pattern": "^[a-z0-9-]+$",
-          "description": "Video driver module to use: web/src/video-driver/<videoDriver>.ts (e.g. pal)."
-        },
-        "audioDriver": {
-          "type": "string",
-          "pattern": "^[a-z][A-Za-z0-9]*$",
-          "description": "Audio driver to use: spectralInversion (the audio switched between its normal and inverted copy every half line, mirroring its spectrum around the line frequency, as on the CV11 / V5 / V6), or none for a program that does not handle audio."
-        },
         "pins": {
           "type": "object",
           "description": "Ports the program uses -> the board's logical signal on that port (e.g. \"PB4\": \"clamp\").",

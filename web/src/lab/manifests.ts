@@ -13,6 +13,9 @@ export type BoardManifest = {
   id: string
   name: string
   description: string
+  /** Drivers that model the board's video path (and standard) and its audio path (`none`: no audio switching). */
+  videoDriver: string
+  audioDriver: string
   video?: { input: string; output: string }
   audio?: { input: string; output: string }
   pins: BoardPin[]
@@ -29,8 +32,6 @@ export type FirmwareProgram = {
   outputName?: string
   mcu: string
   clockHz: number
-  videoDriver: string
-  audioDriver: string
   pins: Record<string, string>
   asm?: string
   hex: string

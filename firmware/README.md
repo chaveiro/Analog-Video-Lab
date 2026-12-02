@@ -15,9 +15,7 @@ and, per program (`firmware`, one AVR emulator each), the name shown in the UI, 
 id of a [board definition](../hardware/README.md), `hardware/<board>/board.json`, which fixes pin descriptions and
 the 4051 inputs), the MCU model
 (any 8-bit AVR, as in the source's `.device`; sizes and timing come from the emulator's profile for that model)
-and clock, the video driver (`videoDriver`, `web/src/video-driver/<videoDriver>.ts`), the audio driver
-(`audioDriver`: `spectralInversion` – the audio switched between its normal and inverted copy every half line,
-which mirrors its spectrum around the line frequency, as on the CV11, V5 and V6 – or `none`), the ports the program uses mapped to the board's signal names (`"PB4": "clamp"`), the assembler
+and clock (the video and audio drivers belong to the board: its `board.json` names them), the ports the program uses mapped to the board's signal names (`"PB4": "clamp"`), the assembler
 source (omitted when the firmware is only a HEX image), the flash HEX, the EEPROM HEX (or `null` = erased) and
 where its video input comes from and where its output goes (`input` / `output`: a screen of the web UI –
 `source` = the Original picture, `tv1`, `tv2` – or another program's id, e.g. the decoder's input is

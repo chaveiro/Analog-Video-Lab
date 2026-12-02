@@ -56,14 +56,15 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   standard, e.g. the encoded signal), the picture rolls under a 10 s countdown and then a semi-transparent NO SIGNAL
   covers it (the picture keeps rendering underneath); **Ignore, show anyway** hides it until the lock returns and is
   lost again. It disappears as soon as the lock returns.
-- **Audio / Muted** (next to **Color / B&W**): when the loaded firmware has an audio driver (CV11), the Original
+- **Audio / Muted** (next to **Color / B&W**): when a board of the loaded firmware has an audio driver (CV11, V5,
+  V6), the Original
   and every TV screen whose signal path has one get their own sound button. The source's audio follows the video
   path: a TV screen plays it through the audio driver of every board on its path (scrambled on *Encoded*,
   descrambled on *Decoded*). One panel is heard at a time: the Original at first, and unmuting another panel mutes
   the rest, so the sound is never doubled. The choice is remembered in this browser (local storage
   `analog-video-lab:audible`), so after a reload with **Auto-start emulators** the same panel (e.g. *Decoded*) is
   heard again (browsers keep audio paused until the first click on the page). ☰ **Sound** stays the master switch (switching a panel's audio on
-  turns it on). Firmware without audio (V41,
+  turns it on). Boards without audio (V41,
   overlay) shows no button and the Original is always heard (also after an audio firmware muted it).
 - Per panel: **TV / Raw** (visible picture, or all 625 lines including sync, burst and VBI, interlaced) and
   **Color / B&W**; **↗** expands a panel to the full row (4:3, fitted to the window); **⛶** (or a
@@ -82,13 +83,13 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 - Header: the loaded firmware, its emulators and boards (and warnings); **▼ / ▲** shows / hides the body
   (hidden by default), **×** closes it (reopen from ☰).
 - **Available firmware:** every `firmware/*/firmware.json`, found at build time (a new folder appears with no code
-  change). Selecting one shows its description and, per program: id, input → TV screen (title), MCU, clock, video
-  and audio driver, flash / EEPROM files, and a **Board** selector (every `hardware/*/board.json`; the firmware's own
+  change). Selecting one shows its description and, per program: id, input → TV screen (title), MCU, clock, the
+  chosen board's video and audio driver, flash / EEPROM files, and a **Board** selector (every `hardware/*/board.json`; the firmware's own
   board is marked *firmware default*). The checks follow the chosen board:
   - **Pins:** every port the firmware maps (`pins`) against the board's signal on that port and against the MCU
     profile's pins (✓ matches, ⚠ board carries another signal / not wired, ✗ the MCU has no such pin).
   - **Board signals:** every board pin and mux signal and what handles it: the emulator (crystal, VCXO pull), the
-    firmware's video driver (mux inputs and select, comparator, digital inputs, observed outputs) or its audio driver.
+    board's video driver (mux inputs and select, comparator, digital inputs, observed outputs) or its audio driver.
   - **Load firmware** loads the program images named in `firmware.json` on the chosen boards (and starts them if
     emulators were running). Warnings do not block loading: a board always runs with its own wiring, so a
     firmware on a board that wires its ports differently drives whatever the board has there. Errors (unknown
@@ -103,7 +104,7 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 
 ### Firmware Emulator panel
 
-- Header: the loaded firmware, its emulators (MCU), video and audio drivers; **▶ / ⏸ <program>** per program (run /
+- Header: the loaded firmware, its emulators (MCU), its boards' video and audio drivers; **▶ / ⏸ <program>** per program (run /
   pause, state kept; a paused board keeps driving its last mux input, so its screen and trace show that latched input
   over the whole frame), **↺ Reset** (drop every board), **▼ / ▲** (show / hide the status area, hidden by default),
   **×** (close; reopen from ☰).
@@ -157,8 +158,8 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   folder appears without code changes. The menu on the left groups them under Hardware and Firmware (boards that
   run the most firmware first, firmware in the order of its board) and lists the sections of the open file;
   above the text a header from the folder's `board.json` / `firmware.json` gives the description and links
-  the board to its firmware (and the firmware to its board and emulators: input → output screen,
-  MCU, clock, video and audio driver). Links between these files or to their folders open in the panel; other repository files open
+  the board to its firmware (a board also shows its video and audio drivers; a firmware its board and emulators:
+  input → output screen, MCU, clock, board). Links between these files or to their folders open in the panel; other repository files open
   on GitHub and pictures full size, in a new tab. × or Esc closes it. The files are bundled at build time
   (`import.meta.glob`), so editing them and rebuilding updates the panel.
 - **About** is a full-height panel over the page: the
@@ -260,7 +261,7 @@ flowchart LR
 - **boardWorker.ts (one per program, up to five):** one board each. A step brings the source time to run to and the
   mux switches of every board upstream of it for that span (its video input), so the boards of a chain run in
   parallel, each a step behind the board feeding it.
-- **renderWorker.ts (one per TV screen):** draws the end of its chain with the firmware's video driver
+- **renderWorker.ts (one per TV screen):** draws the end of its chain with the boards' video driver
   (`drawFrame`) on an OffscreenCanvas transferred from the panel. Mux timelines reach it directly from the firmware
   worker over a `MessageChannel`, bypassing the UI thread; draws are coalesced so a late draw renders the newest
   frame, never a backlog.
@@ -357,7 +358,10 @@ flash / EEPROM images named in `firmware.json` (bundled as lazy chunks; there is
   against the board (and the board's ports against the MCU profile). V41 firmware therefore runs unchanged on the
   V5 / V6; on the CV11 it drives that board's different wiring.
 - **Signals:** every board pin and mux signal must be handled by the emulator (`lab/signals.ts`: crystal, VCXO
-  pull), the firmware's video driver (`signals` of the driver) or its audio driver.
+  pull), the board's video driver (`signals` of the driver) or its audio driver. The drivers belong to the board
+  (board.json `videoDriver` / `audioDriver`): they model its circuits, so a firmware run on another board gets that
+  board's drivers (e.g. V41 firmware on a V5 / V6 plays through `spectralInversion-v6`). All boards of a firmware
+  must share the video driver (one source feeds them).
 
 ### AVR boards
 
@@ -396,15 +400,21 @@ the input running linearly from `from` to `to` and the control changes at their 
 `bits[k]` up to fraction `ends[k]` of the step); it writes the output at the end of the step and its mean. The
 boards' processed path is mono and takes the left (mono) input, sent to both outputs; a direct path keeps each
 channel. `audioDrivers.ts` registers
-drivers by the firmware.json `audioDriver` name (`none` = no audio).
-`spectralInversion.ts` is the CV11 / V5 / V6 scheme: the audio switched between its normal and inverted copy every
-half line, then low-pass filtered. On the CV11 (from its schematic) a closed switch charges the hold capacitor C23
-through R39 (τ = 18.5 µs), open switches hold it, and VOL sets the output amplifier's gain (5.7 off, about 1.3
-on); the V5 / V6 switched path has the same RC. Each board snapshot carries its audio driver's controls over the
+drivers by the board.json `audioDriver` name (`none` = no audio switching):
+
+- `spectralInversion-cv11.ts` (driver `spectralInversion-cv11`; CV11, from its schematic): SOMN / SOMI close the normal / inverted (IC4B) copy into
+  R39 and the hold capacitor C23 (τ = 18.5 µs); open switches hold it; VOL sets IC4A's gain (5.7 off, about 1.3
+  on). Closing them on alternate half lines inverts the spectrum; the one (mono) input is the left channel.
+- `spectralInversion-v6.ts` (driver `spectralInversion-v6`; V5 / V6, from the V6 schematic): SOM_INV selects the left (mono) input or its inverted
+  (IC6A) copy into the R39 / C23 low-pass (one copy always connected, no hold); SOM_DIR sends that (mono, both
+  outputs) or the direct SCART audio (stereo). The IC6B stage (gain 25 as drawn) is not modelled.
+- `rcCharge.ts`: the RC charge both use, integrated exactly between control changes.
+
+Each board snapshot carries its audio driver's controls over the
 frame (`BoardSnapshot.audio`, one
 bit per control on the source time axis).
 
-Playback (`lab/useLabAudio.ts`): once the loaded firmware has an audio driver, the Original panel's `<video>` is
+Playback (`lab/useLabAudio.ts`): once a board of the loaded firmware has an audio driver, the Original panel's `<video>` is
 routed into a Web Audio graph (`createMediaElementSource`, once per player). The Original gets a gain on the
 player; every TV screen gets one AudioWorklet node (`audio-driver/audioWorklet.ts`, loaded with `?worker&url`)
 that runs the source audio through each program on the screen's path, then a gain. Each snapshot sends every
@@ -427,7 +437,7 @@ decoder path (32× oversampling cost 7%; rounding the switch times to 4× sample
 
 Everything standard-specific lives in [src/video-driver/pal.ts](src/video-driver/pal.ts), behind the `VideoStandardDriver` interface in
 [src/video-driver/videoDriver.ts](src/video-driver/videoDriver.ts). [src/video-driver/videoStandard.ts](src/video-driver/videoStandard.ts) registers the drivers by the
-name a firmware.json gives in `videoDriver` (`pal`).
+name a board.json gives in `videoDriver` (`pal`).
 
 | Item | Value |
 |---|---|
@@ -462,7 +472,7 @@ not modelled (it would alias on the canvases).
 time axis `cyclesPerSecond`, the board `signals` it handles, `signalAt`, `inputVoltageAtCycle`, `comparator`,
 `digitalInput`, `drawFrame`) using the shared helpers in `video-driver/videoDriver.ts` (`createMuxChain`,
 `muxTimeline`, `chainMuxAt`, line ranges), and register it in `video-driver/videoStandard.ts` under the name a
-firmware.json uses. The panels, scope, workers and board runtime only talk to the driver.
+board.json uses. The panels, scope, workers and board runtime only talk to the driver.
 
 ## Sources and configuration
 
@@ -534,12 +544,14 @@ web/
    ├─ video-driver/
    │  ├─ videoDriver.ts      driver interface + standard-independent helpers (mux signals and chain, timelines)
    │  ├─ pal.ts              PAL driver (signal model, board inputs, sync check, frame renderer)
-   │  ├─ videoStandard.ts    drivers by firmware.json name
+   │  ├─ videoStandard.ts    drivers by board.json name
    │  └─ renderWorker.ts     OffscreenCanvas renderer for one TV screen
    ├─ audio-driver/
    │  ├─ audioDriver.ts      audio driver interface
-   │  ├─ spectralInversion.ts  CV11 / V5 / V6 audio spectral inversion
-   │  ├─ audioDrivers.ts     drivers by firmware.json name
+   │  ├─ spectralInversion-cv11.ts  CV11 audio: SOMN / SOMI sample and hold, VOL gain
+   │  ├─ spectralInversion-v6.ts    V5 / V6 audio: SOM_INV selector + low-pass, SOM_DIR direct / processed
+   │  ├─ rcCharge.ts         exact RC charge between control changes
+   │  ├─ audioDrivers.ts     drivers by board.json name
    │  ├─ audioStage.ts       messages / options shared by the worklet and the UI
    │  └─ audioWorklet.ts     AudioWorklet: a TV screen's audio through its path's drivers
    ├─ avr-emulator/

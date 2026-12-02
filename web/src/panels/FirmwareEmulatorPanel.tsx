@@ -36,7 +36,7 @@ export function FirmwareEmulatorPanel({
   const [tab, setTab] = useState<EmulatorTab>('runtime')
   const programs = lab?.programs ?? []
   const mcus = [...new Set(programs.map((program) => program.manifest.mcu))].join(', ') || 'AVR'
-  const audio = [...new Set(programs.map((program) => program.manifest.audioDriver))].join(', ') || 'none'
+  const audio = [...new Set(programs.map((program) => program.audioDriver))].join(', ') || 'none'
 
   return <section aria-label="MCU emulator" {...sectionProps}>
     <header {...headerProps}>

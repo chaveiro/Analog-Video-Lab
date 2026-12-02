@@ -2,7 +2,7 @@
 
 The V6 revision of the [V5](../v5/README.md), also for **Cabovisão** and **TV Cabo** (video scrambling, and audio scrambling on Cabovisão): the same MCU wiring (V41 port functions, so V41 firmware runs
 unchanged, plus audio switching and the LM393 sync line / white level comparators). Board definition for the
-emulator: [`board.json`](board.json).
+emulator: [`board.json`](board.json) (video driver `pal`, audio driver `spectralInversion-v6`).
 
 > Read from the schematic picture, not measured on a real board. Only the schematic is here (no layout or
 > parts list).
@@ -40,8 +40,10 @@ Read from [`schematic-v6.png`](schematic-v6.png) (IC6 LM358, IC7 4053, bottom le
 R3200 and R43 (1.2K) load the op-amp outputs to ground. C22 goes to IC6B's − input rather than to its output:
 from the drawn values the response from the 4053 to SOM_OUT is 25 (28 dB) at 100 Hz, 16.5 at 1 kHz, 5.5 at
 3 kHz, 1.65 at 10 kHz and 1.16 at 15.6 kHz (it tends to −R33 / R37 = −2.4 at high frequencies). A gain of 25
-would clip line-level audio, so the board was probably fed a lower level or built with other values; the lab models
-only the R39 / C23 low-pass at unity gain.
+would clip line-level audio, so the board was probably fed a lower level or built with other values; the lab's
+`spectralInversion-v6` driver (modelled on this V6 path, also used by the V5) models only the R39 / C23 low-pass at
+unity gain: SOM_INV picks the left input or its inverted copy, SOM_DIR the direct (stereo) or processed (mono)
+audio. Pull resistors (R45) are not modelled.
 
 ## Files
 

@@ -3,7 +3,9 @@
 Boards the firmware runs on. One folder per board, each with a `README.md` (the board's notes: parts, MCU pins,
 files), its design files and a `board.json` for the hardware emulator ([schema](board.schema.json)): every wired
 MCU pin (physical pin, port, logical signal, direction, description), the video connections and the 4051 analog
-multiplexer (select pins and the signal and code of each input). Firmware manifests (`firmware/*/firmware.json`)
+multiplexer (select pins and the signal and code of each input), and the drivers that model the board's circuits
+(`videoDriver`: `pal`; `audioDriver`: `spectralInversion-cv11` on the CV11, `spectralInversion-v6` on the V5 / V6,
+`none` on the V41). Firmware manifests (`firmware/*/firmware.json`)
 name the board of each program (`"board": "v41"`) and map the ports they use to its signal names; the MCU model and clock
 come from the firmware.
 

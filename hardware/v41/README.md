@@ -71,8 +71,8 @@ the decoder's slicer is the main open hardware question – see the bring-up ste
 ## Board definition
 
 [`board.json`](board.json) describes this board for the hardware emulator ([schema](../board.schema.json)):
-every wired MCU pin (physical pin, port, logical signal, direction, description), the video connections and
-the 4051 inputs. A firmware manifest (`firmware/*/firmware.json`) names the board each program runs on (`"board": "v41"`)
+every wired MCU pin (physical pin, port, logical signal, direction, description), the video connections,
+the 4051 inputs and the drivers (`videoDriver` `pal`, `audioDriver` `none`: no audio switching). A firmware manifest (`firmware/*/firmware.json`) names the board each program runs on (`"board": "v41"`)
 and maps the ports it uses to these signal names; the MCU model and clock come from the firmware. The later
 [V5](../v5/README.md) and [V6](../v6/README.md) boards keep these port functions, so V41 firmware runs on them
 too; the [CV11](../cv11/README.md) is a different design. All boards: [hardware index](../README.md).

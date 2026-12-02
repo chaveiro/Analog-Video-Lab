@@ -21,10 +21,10 @@ expects. Manifest: [`firmware.json`](firmware.json) (board `cv11`, two AT90S1200
 
 ## Manifest
 
-| Program | Board | MCU, clock | Video / audio driver | Input → output | Flash / EEPROM |
-|---|---|---|---|---|---|
-| `encoder` (Encoder) | [`cv11`](../../hardware/cv11/README.md) | AT90S1200, 10 MHz | `pal` / `spectralInversion` | `source` → `tv1` (screen *Encoded*) | `cv11-encoder.hex` from `cv11-encoder.asm` / none (erased) |
-| `decoder` (Decoder) | [`cv11`](../../hardware/cv11/README.md) | AT90S1200, 10 MHz | `pal` / `spectralInversion` | `encoder` → `tv2` (screen *Decoded*) | `CV11f.hex` (original; source `CV11f.asm`) / none (erased) |
+| Program | Board | MCU, clock | Input → output | Flash / EEPROM |
+|---|---|---|---|---|
+| `encoder` (Encoder) | [`cv11`](../../hardware/cv11/README.md) | AT90S1200, 10 MHz | `source` → `tv1` (screen *Encoded*) | `cv11-encoder.hex` from `cv11-encoder.asm` / none (erased) |
+| `decoder` (Decoder) | [`cv11`](../../hardware/cv11/README.md) | AT90S1200, 10 MHz | `encoder` → `tv2` (screen *Decoded*) | `CV11f.hex` (original; source `CV11f.asm`) / none (erased) |
 
 Ports mapped to the board's signals (both programs): PB0 `syncComparatorPlus`, PB1 `syncComparatorMinus`, PB2
 `audioInverted`, PB3 `audioNormal`, PB4 `audioVolume`, PB6 `scartSwitch`, PD2 `muxA`, PD3 `muxB`, PD4 `muxC`, PD6
@@ -123,7 +123,7 @@ fields in a row without either broad group before it drops out.
 
 ### Audio: spectral inversion
 
-This is what the manifest's audio driver `spectralInversion` models.
+This is what the CV11 board's audio driver `spectralInversion-cv11` ([`board.json`](../../hardware/cv11/board.json)) models.
 
 | | |
 |---|---|

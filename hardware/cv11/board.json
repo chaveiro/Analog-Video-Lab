@@ -3,6 +3,8 @@
   "id": "cv11",
   "name": "CV11",
   "description": "CV11 (2005), for Cabovisão (which scrambled audio as well as video): a different design from the V41 family: fixed 10 MHz crystal (no VCXO), 4051 selected from PD2-PD4, clamp switches on PD6, audio switched by the MCU (VOL, SOMN, SOMI to the 4066 / LM358 audio path). Read from schematic.png; the schematic has no net names, so the signals are traced through the circuit.",
+  "videoDriver": "pal",
+  "audioDriver": "spectralInversion-cv11",
   "video": {
     "input": "SCART (CVBS in)",
     "output": "SCART (4051 output)"

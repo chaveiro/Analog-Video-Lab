@@ -40,7 +40,8 @@ in real time, showing what each one does to the analog video signal. What runs i
 - **Documentation and About** (☰ menu): the hardware, protocol and encoder/decoder notes of this repository,
   readable in the app; About shows the credits (also opened by clicking the top-left logo).
 - The video standard and the audio scrambling are replaceable drivers (`web/src/video-driver/pal.ts`,
-  `web/src/audio-driver/`), named by each firmware, so another standard such as NTSC can be added without touching
+  `web/src/audio-driver/`), named by each board (`board.json`: `pal`; audio `spectralInversion-cv11` on the CV11,
+  `spectralInversion-v6` on the V5 / V6), so another standard such as NTSC can be added without touching
   the panels or the firmware runtime.
 
 Open the online version at <https://chaveiro.github.io/Analog-Video-Lab/>, or run it locally:

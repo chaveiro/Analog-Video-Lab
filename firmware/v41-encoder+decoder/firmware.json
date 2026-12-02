@@ -12,8 +12,6 @@
       "input": "source",
       "mcu": "AT90S1200",
       "clockHz": 10000000,
-      "videoDriver": "pal",
-      "audioDriver": "none",
       "pins": {
         "PB0": "syncComparatorPlus",
         "PB1": "syncComparatorMinus",
@@ -37,8 +35,6 @@
       "input": "encoder",
       "mcu": "AT90S1200",
       "clockHz": 10000000,
-      "videoDriver": "pal",
-      "audioDriver": "none",
       "pins": {
         "PB0": "syncComparatorPlus",
         "PB1": "syncComparatorMinus",

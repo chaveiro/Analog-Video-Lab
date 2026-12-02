@@ -43,10 +43,10 @@ decoder and relies on the same comparator input (sync) and VCXO circuit.
 
 [`firmware.json`](firmware.json) runs both programs in the lab, the encoder feeding the decoder:
 
-| Program | Board | MCU, clock | Video / audio driver | Input → output | Flash / EEPROM |
-|---|---|---|---|---|---|
-| `encoder` (Encoder) | [`v41`](../../hardware/v41/README.md) | AT90S1200, 10 MHz | `pal` / `none` | `source` → `tv1` (screen *Encoded*) | `encoder.asm` → `encoder.hex` / `encoder-eeprom.hex` |
-| `decoder` (Decoder) | [`v41`](../../hardware/v41/README.md) | AT90S1200, 10 MHz | `pal` / `none` | `encoder` → `tv2` (screen *Decoded*) | `decoder.asm` → `decoder.hex` / `decoder-eeprom.hex` |
+| Program | Board | MCU, clock | Input → output | Flash / EEPROM |
+|---|---|---|---|---|
+| `encoder` (Encoder) | [`v41`](../../hardware/v41/README.md) | AT90S1200, 10 MHz | `source` → `tv1` (screen *Encoded*) | `encoder.asm` → `encoder.hex` / `encoder-eeprom.hex` |
+| `decoder` (Decoder) | [`v41`](../../hardware/v41/README.md) | AT90S1200, 10 MHz | `encoder` → `tv2` (screen *Decoded*) | `decoder.asm` → `decoder.hex` / `decoder-eeprom.hex` |
 
 Ports mapped to the board's signals: both use PB0 `syncComparatorPlus`, PB1 `syncComparatorMinus`, PB3
 `vcxoPull`, PB4 `clamp`, PB7 `vcxoLocked`, PD3 `muxA`, PD4 `muxB`, PD5 `muxC`; the decoder also PB2

@@ -26,9 +26,9 @@ inverted video (`vi`).
 
 ## Manifest
 
-| Program | Board | MCU, clock | Video / audio driver | Input → output | Flash / EEPROM |
-|---|---|---|---|---|---|
-| `overlay` (Overlay) | [`v41`](../../hardware/v41/README.md) | AT90S1200, 10 MHz | `pal` / `none` | `source` → `tv1` (screen *Overlay*) | `overlay.asm` → `overlay.hex` / `overlay-eeprom.hex` |
+| Program | Board | MCU, clock | Input → output | Flash / EEPROM |
+|---|---|---|---|---|
+| `overlay` (Overlay) | [`v41`](../../hardware/v41/README.md) | AT90S1200, 10 MHz | `source` → `tv1` (screen *Overlay*) | `overlay.asm` → `overlay.hex` / `overlay-eeprom.hex` |
 
 Ports mapped to the board's signals: PB0 `syncComparatorPlus`, PB1 `syncComparatorMinus`, PB3 `vcxoPull`,
 PB4 `clamp`, PD3 `muxA`, PD4 `muxB`, PD5 `muxC`. The V5 and V6 boards have the same port functions (their 4051

@@ -11,7 +11,7 @@ import { boardWiring, type BoardWiring } from './wiring'
  * A firmware folder resolved for the emulator: each program (one AVR emulator, at most five) on its board (the
  * firmware's choice, or one the user picked), its signal path (input: the source, a TV screen or another
  * program; output: a TV screen), and the checks the Firmware panel shows: firmware pins against the board, board
- * pins against the MCU, and every board signal against the emulator and the program's video / audio drivers.
+ * pins against the MCU, and every board signal against the emulator and the board's video / audio drivers.
  */
 
 export const MAX_EMULATORS = 5
@@ -58,6 +58,9 @@ export type LabProgram = {
   board: BoardManifest | undefined
   /** The board is the firmware's own. */
   defaultBoard: boolean
+  /** The board's video and audio drivers (board.json; `none` = no audio switching). */
+  videoDriver: string
+  audioDriver: string
   mcu: McuProfile | undefined
   /** TV screen it drives (tv1..tv5) and that screen's title. */
   output: string
@@ -140,9 +143,9 @@ function checkPins(program: FirmwareProgram, board: BoardManifest, mcu: McuProfi
   })
 }
 
-function checkSignals(program: FirmwareProgram, board: BoardManifest): SignalCheck[] {
-  const video = videoDriverNamed(program.videoDriver)
-  const audio = program.audioDriver === NO_AUDIO_DRIVER ? undefined : audioDriverNamed(program.audioDriver)
+function checkSignals(board: BoardManifest): SignalCheck[] {
+  const video = videoDriverNamed(board.videoDriver)
+  const audio = board.audioDriver === NO_AUDIO_DRIVER ? undefined : audioDriverNamed(board.audioDriver)
   const handle = (signal: string, where: string): SignalCheck => {
     const emulator = EMULATOR_SIGNALS[signal]
     if (emulator) return { signal, where, handler: 'emulator', support: emulator, severity: 'ok', note: emulator.note }
@@ -150,10 +153,10 @@ function checkSignals(program: FirmwareProgram, board: BoardManifest): SignalChe
     if (videoSupport) return { signal, where, handler: 'video', support: videoSupport, severity: 'ok', note: videoSupport.note }
     const audioSupport = audio?.signals[signal]
     if (audioSupport) return { signal, where, handler: 'audio', support: audioSupport, severity: 'ok', note: audioSupport.note }
-    if (program.audioDriver === NO_AUDIO_DRIVER && signal.startsWith('audio')) {
-      return { signal, where, handler: null, severity: 'info', note: 'audio control; the firmware uses no audio driver' }
+    if (board.audioDriver === NO_AUDIO_DRIVER && signal.startsWith('audio')) {
+      return { signal, where, handler: null, severity: 'info', note: 'audio control; the board uses no audio driver' }
     }
-    return { signal, where, handler: null, severity: 'warning', note: `no driver handles it (video ${program.videoDriver}, audio ${program.audioDriver})` }
+    return { signal, where, handler: null, severity: 'warning', note: `no driver handles it (video ${board.videoDriver}, audio ${board.audioDriver})` }
   }
   const checks = board.pins.map((pin) => handle(pin.signal, pin.port))
   for (const input of board.mux?.inputs ?? []) {
@@ -214,11 +217,6 @@ export function resolveLab(entry: FirmwareEntry, overrides: BoardOverrides = {})
       : `${program.id}: input ${program.input} loops back to itself`))
   }
 
-  const drivers = new Set(list.map((program) => program.videoDriver))
-  if (drivers.size > 1) issues.push(issue('error', `Programs use different video drivers (${[...drivers].join(', ')}); one source feeds them all`))
-  const videoDriver = list[0]?.videoDriver ?? ''
-  if (videoDriver && !videoDriverNamed(videoDriver)) issues.push(issue('error', `Unknown video driver ${videoDriver}`))
-
   const programs = list.map((program, index): LabProgram => {
     const programIssues: Issue[] = []
     const boardId = overrides[program.id] ?? program.board
@@ -227,11 +225,12 @@ export function resolveLab(entry: FirmwareEntry, overrides: BoardOverrides = {})
     if (!board) programIssues.push(issue('error', `Board ${boardId} not found in hardware/`))
     if (!mcu) programIssues.push(issue('error', `No emulator profile for MCU ${program.mcu}`))
     if (!(program.clockHz > 0)) programIssues.push(issue('error', 'clockHz must be positive'))
-    const audio = program.audioDriver === NO_AUDIO_DRIVER ? null : audioDriverNamed(program.audioDriver)
-    if (audio === undefined) programIssues.push(issue('error', `Unknown audio driver ${program.audioDriver}`))
+    const audioDriver = board?.audioDriver ?? NO_AUDIO_DRIVER
+    const audio = audioDriver === NO_AUDIO_DRIVER ? null : audioDriverNamed(audioDriver)
+    if (audio === undefined) programIssues.push(issue('error', `${board?.name}: unknown audio driver ${audioDriver}`))
     if (board && !board.mux) programIssues.push(issue('warning', `${board.name} has no mux: no video output`))
     const pins = board ? checkPins(program, board, mcu) : []
-    const signals = board ? checkSignals(program, board) : []
+    const signals = board ? checkSignals(board) : []
     const mismatches = pins.filter((pin) => pin.severity === 'warning' || pin.severity === 'error').length
     if (mismatches) programIssues.push(issue('warning', `${mismatches} port${mismatches > 1 ? 's' : ''} differ from what the firmware expects on ${board?.name}`))
     return {
@@ -242,6 +241,8 @@ export function resolveLab(entry: FirmwareEntry, overrides: BoardOverrides = {})
       boardId,
       board,
       defaultBoard: boardId === program.board,
+      videoDriver: board?.videoDriver ?? '',
+      audioDriver,
       mcu,
       output: program.output,
       title: program.outputName ?? program.name,
@@ -252,6 +253,12 @@ export function resolveLab(entry: FirmwareEntry, overrides: BoardOverrides = {})
       issues: programIssues,
     }
   }).sort((a, b) => a.chain.length - b.chain.length || a.index - b.index)
+
+  // One source feeds every board: they must share the video driver (the standard).
+  const drivers = new Set(programs.filter((program) => program.board).map((program) => program.videoDriver))
+  if (drivers.size > 1) issues.push(issue('error', `Boards use different video drivers (${[...drivers].join(', ')}); one source feeds them all`))
+  const [videoDriver = ''] = drivers
+  if (videoDriver && !videoDriverNamed(videoDriver)) issues.push(issue('error', `Unknown video driver ${videoDriver}`))
 
   const all = [...issues, ...programs.flatMap((program) => [
     ...program.issues,

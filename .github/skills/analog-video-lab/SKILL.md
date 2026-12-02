@@ -1,6 +1,6 @@
 ---
 name: analog-video-lab
-description: "Use when recreating or extending the Analog Video Lab (web/): a browser PAL signal laboratory that runs firmware.json programs (up to five AVR emulators, e.g. the AT90S1200 V41 or CV11 encoder/decoder) on board.json boards in real time. Covers manifest discovery and validation, board wiring vs firmware pins, MCU profiles, one board worker per program, signal chains (source / tvN / program inputs, tvN outputs), PAL frame generation through a replaceable video driver, mux signals, audio driver plug-in (spectralInversion), dynamic TV screens and scope traces, the Firmware panel (load, board override, flash, EEPROM), the Firmware Emulator panel (per-program CPU stats), sources (test cards, images, files, HLS, M3U playlists via sources.json), performance throttling and Docker deployment."
+description: "Use when recreating or extending the Analog Video Lab (web/): a browser PAL signal laboratory that runs firmware.json programs (up to five AVR emulators, e.g. the AT90S1200 V41 or CV11 encoder/decoder) on board.json boards in real time. Covers manifest discovery and validation, board wiring vs firmware pins, MCU profiles, one board worker per program, signal chains (source / tvN / program inputs, tvN outputs), PAL frame generation through a replaceable video driver, mux signals, board audio drivers (spectralInversion-cv11, spectralInversion-v6; board.json videoDriver / audioDriver), dynamic TV screens and scope traces, the Firmware panel (load, board override, flash, EEPROM), the Firmware Emulator panel (per-program CPU stats), sources (test cards, images, files, HLS, M3U playlists via sources.json), performance throttling and Docker deployment."
 ---
 
 # Analog Video Lab + Encoder/Decoder
@@ -70,8 +70,8 @@ Never bypass this chain by hard-coding an encoded or decoded image.
 | `lab/signals.ts` | `SignalSupport` roles; `EMULATOR_SIGNALS` (crystalIn / crystalOut / vcxoPull). |
 | `lab/useLabRuntime.ts` | Hook: load a firmware (images from firmware.json, remembered in `analog-video-lab:firmware`), drive `labWorker.ts`, snapshots, run state, flash / EEPROM per program. |
 | `video-driver/videoDriver.ts` | Driver contract (`VideoStandardDriver`: `cyclesPerSecond`, `signals`, `signalAt(chain)`, `inputVoltageAtCycle`, `comparator`, `digitalInput`, `drawFrame(chain, key)`) and helpers: `MUX` signal ids, mux chain, timelines (`at`, `codes`, `levels`), `chainMuxAt`, line ranges. |
-| `video-driver/pal.ts`, `video-driver/videoStandard.ts` | PAL driver (timing, levels, zones, raster, board inputs, `drawFrame`) and the registry by firmware.json `videoDriver` name. |
-| `audio-driver/audioDriver.ts`, `spectralInversion.ts`, `audioDrivers.ts`, `audioStage.ts`, `audioWorklet.ts` | Audio driver contract (controls, signals, `createProcessor()` → `step(from, to, duration, ends, bits, count, out)`: control segments at exact times, out = end + mean), the CV11 / V5 / V6 spectral inversion driver (CV11: switch pulses charge the hold capacitor C23; processed path = left input on both outputs, direct path stereo), registry by `audioDriver` name (`none`); the AudioWorklet (`lab-audio-chain`, one per TV screen) running the source audio through every program on the screen's path in 4 exact-timing steps per context sample, controls laid on the audio clock by source cycle mod frame; `lab/useLabAudio.ts` builds the Web Audio graph (player → Original gain; player → chain node → TV gain) and posts each board's controls per snapshot. |
+| `video-driver/pal.ts`, `video-driver/videoStandard.ts` | PAL driver (timing, levels, zones, raster, board inputs, `drawFrame`) and the registry by board.json `videoDriver` name. |
+| `audio-driver/audioDriver.ts`, `spectralInversion-cv11.ts`, `spectralInversion-v6.ts`, `rcCharge.ts`, `audioDrivers.ts`, `audioStage.ts`, `audioWorklet.ts` | Audio driver contract (controls, signals, `createProcessor()` → `step(from, to, duration, ends, bits, count, out)`: control segments at exact times, out = end + mean), the board audio drivers (CV11: SOMN / SOMI charge the hold capacitor C23, VOL gain; V5 / V6: SOM_INV selector into the R39 / C23 low-pass, SOM_DIR direct stereo / processed mono; both take the left input into the processed path), the shared exact RC charge, registry by board.json `audioDriver` name (`none`); the AudioWorklet (`lab-audio-chain`, one per TV screen) running the source audio through every program on the screen's path in 4 exact-timing steps per context sample, controls laid on the audio clock by source cycle mod frame; `lab/useLabAudio.ts` builds the Web Audio graph (player → Original gain; player → chain node → TV gain) and posts each board's controls per snapshot. |
 | `avr-emulator/mcu.ts` | MCU profiles by firmware.json `mcu` (AT90S1200: flash 512 words, EEPROM 64, 3-level stack, ports B (8) / D (7), comparator PB0 / PB1, I/O addresses, quirks). |
 | `avr-emulator/avrBoard.ts`, `ihex.ts` | `createBoard(BoardConfig, driver)`: avr8js core with the profile's timing, wired by the board (mux switches, VCXO, audio controls, comparator / digital inputs from the driver), upstream mux replay, history, snapshots. Intel HEX parsing. |
 | `avr-emulator/labRuntime.ts` | `createLabRuntime(programs, driver)`: every board in one thread (headless parity checks); `LabSnapshot`, `RuntimeProgram`, `RunState`. |
@@ -271,7 +271,7 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
   - every MCU port (from the profile) with DDR; bits named by the board's signal (tooltip: description, the firmware's expected signal; mismatches outlined)
   - port write count and VALID / NO VALID VIDEO state
 - Runtime shows firmware frame rate, UI refresh rate selector, dropped UI frames, dropped CPU cycles and mux switches per frame per program.
-- No firmware-specific names in the UI: everything comes from firmware.json (names, outputName, mcu, clockHz) and board.json (signals, descriptions).
+- No firmware-specific names in the UI: everything comes from firmware.json (names, outputName, mcu, clockHz) and board.json (signals, descriptions, video / audio drivers).
 - Status values are snapshots, never per-instruction unless a debug mode is explicitly enabled.
 - EEPROM editors (compact hex dump by address, firmware-agnostic, size from the MCU profile; or the Intel HEX text, collapsed by default) can be applied to the running AVR; a new flash HEX reprograms and resets that board (its EEPROM is kept).
 
@@ -303,7 +303,11 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
   (`hardware/<id>/`, the folder name is the board id). Every board folder has a `README.md` (parts, MCU pin table with
   the `board.json` signal names, connections, 4051 inputs with codes and signals, clamps, files; everything in
   `board.json` must also be in it; say what was read from pictures or inferred) and a `board.json`: `id`, `name`,
-  `description`, `video` {input, output}, `audio` {input, output} (only boards that switch audio: CV11, V5,
+  `description`, `videoDriver` (registered in `web/src/video-driver/videoStandard.ts`: `pal`), `audioDriver`
+  (registered in `web/src/audio-driver/audioDrivers.ts`: `spectralInversion-cv11` on the CV11,
+  `spectralInversion-v6` on the V5 / V6, `none` on the V41) – the drivers model the board's circuits, so they
+  belong to the board, not the firmware; a firmware run on another board gets that board's drivers; all boards of
+  a firmware must share the video driver –, `video` {input, output}, `audio` {input, output} (only boards that switch audio: CV11, V5,
   V6), `pins` [{pin, port, signal (camelCase), dir in|out|clock,
   description}] for every wired MCU pin, `mux` {part, select [signals for A, B, C], inputs [{channel, code,
   signal, description, dac? {bits [pin signals, LSB first], volts [2^bits]}}]}. Boards are standalone (no inheritance) and carry no MCU model or clock. Mux signal
@@ -334,9 +338,12 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
   oversampling fixed it at 7% of a core, exact timing costs 3–4%; 1 step/sample (48 kHz) loses level and aliases.
   The processed path takes the left channel (both outputs); a direct path keeps stereo. Driver processors are
   classes (state in fields: closures over `let` numbers were slower).
-- Audio scrambling = spectral (frequency) inversion around the line frequency, 15.625 kHz (`audioDriver`
-  `spectralInversion`): the audio is switched between a normal and an inverted (LM358) copy every half line
-  (32 µs), i.e. multiplied by ±1 at the line rate, then low-pass filtered; the same switching descrambles.
+- Audio scrambling = spectral (frequency) inversion around the line frequency, 15.625 kHz (board.json `audioDriver`
+  `spectralInversion-cv11` / `spectralInversion-v6`): the audio is switched between a normal and an inverted (LM358) copy every half line
+  (32 µs), i.e. multiplied by ±1 at the line rate, then low-pass filtered; the same switching descrambles. Two
+  board drivers, because the circuits differ: the CV11 has two on/off switches (SOMN, SOMI: normal / inverted /
+  hold) and a gain switch (VOL); the V5 / V6 a selector (SOM_INV: one copy always connected) and a bypass
+  (SOM_DIR). `audioInvert` ≠ `audioInverted` and `audioDirect` ≠ `audioNormal`.
   - CV11 (`CV11f.hex`, reconstructed as `CV11f.asm`, run in the emulator): `r29` = PORTB image, reset value `0x14` (VOL PB4 +
     SOMI PB2); coded mode = `r19` bit 4 (also clears VOL and SOMI); the Timer0 ISR (every 320 cycles, reload
     `0xC3` nominal) closes SOMI (PB2) or SOMN (PB3) on alternate half lines (`r19` bit 0, flipped by the main
@@ -352,7 +359,7 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
     inverted -> RC low-pass -> IC6B -> SOM_OUT; 4053 Y / Z (B, C = SOM_DIR PD0) send the direct audio or
     SOM_OUT to the SCART outputs. R45 pulls SOM_DIR down on the V5 (marked *Retirar*) and up on the V6. With their
     Cabovisão firmware the V5 / V6 scrambled the audio like the CV11 (user's information); that firmware is not
-    available, so V5 / V6 audio is untested; `spectralInversion` already handles `audioInvert` / `audioDirect`.
+    available, so V5 / V6 audio is untested; `spectralInversion-v6` handles `audioInvert` / `audioDirect`.
     V6 schematic (hardware/v6/README.md "Audio path"): SOM_CODIF = AIL+MONO (X1 pin 6) via C21; 4053 X0 = it, X1 =
     IC6A inverted; R39 3.3K / C23 5.6 nF; R37 / R3500 10K, C20 10 nF (+ to GND), C22 10 nF to IC6B's − input;
     IC6B R33 24K / R34 1K (gain 25 at LF, ~1.65 at 10 kHz); Y0 / Z0 = AIL / AIR direct, Y1 / Z1 = SOM_OUT (mono).
@@ -360,7 +367,8 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
     model pull resistors (an undriven SOM_DIR reads 0 = direct, wrong for the V6's R45 pull-up).
   - V41 encoder / decoder / overlay on a V5 / V6: `DDRB = FC` with PB5 never set (audio never inverted),
     `DDRD = 38` (PD0 input), so R45 decides: original audio on the V5, filtered normal audio on the V6;
-    scrambled audio is not descrambled. Their `audioDriver` is `none`.
+    scrambled audio is not descrambled. On a V5 / V6 board (Firmware panel board override) they play through the
+    board's `spectralInversion-v6` driver (direct audio: pull resistors are not modelled).
 - Reading the boards and HEX-only firmware: the EAGLE 4 `.sch` / `.brd` files are binary, so read the
   schematic pictures; zoom by cropping with ffmpeg (no PIL here), e.g.
   `ffmpeg -i in.png -vf "crop=w:h:x:y,scale=2*w:2*h:flags=neighbor" /tmp/out.png`, then view the crop.
@@ -391,12 +399,11 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
   named `<board>-<name>` for board-specific firmware (`v41-encoder+decoder`, `cv11-encoder+decoder`;
   `overlay` predates the rule). Every firmware folder has a `README.md` (the only document for it: how it
   works, build, tools, tests, status, and a Manifest section with everything in `firmware.json`: per program
-  board, MCU / clock, video / audio driver, input -> output, files, mapped ports) and a `firmware.json`: `name`, `description`,
+  board, MCU / clock, input -> output, files, mapped ports; the drivers are in the board's README) and a `firmware.json`: `name`, `description`,
   `firmware` (1-5 programs, one AVR emulator and one TV screen each) [{id, name, board (default board id), input
   (`source` = the Original picture, a TV screen `tv1`..`tv5` = the program driving it, or another entry's id),
   output (its own TV screen `tv1`..`tv5`, unique; ids may not be source / tv1..tv5), outputName (the title of its
-  TV screen and scope trace, e.g. Encoded / Decoded / Overlay), mcu (== the source's `.device`, an MCU profile in `web/src/avr-emulator/mcu.ts`), clockHz, videoDriver (registered in `web/src/video-driver/videoStandard.ts`), audioDriver
-  (registered in `web/src/audio-driver/audioDrivers.ts`: `spectralInversion` / `none`), pins {port: board signal} (only
+  TV screen and scope trace, e.g. Encoded / Decoded / Overlay), mcu (== the source's `.device`, an MCU profile in `web/src/avr-emulator/mcu.ts`), clockHz, pins {port: board signal} (only
   the ports the program uses), asm (optional: omitted for HEX-only firmware), hex, eeprom (HEX or null =
   erased; the lab loads both from these paths)}]. Sources, `tools/`, `sim/`, `tests/` live inside the folder; a folder with sources has
   `tools/build.py` (reads `firmware.json`, assembles with avra, writes the flash HEX and a full EEPROM image,
@@ -417,7 +424,7 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
   uses its programs' `board`, which the user can change per program. A board always runs with its own wiring;
   a firmware whose mapped ports carry other signals on that board loads with warnings (e.g. V41 firmware runs
   unchanged on V5 / V6, not on CV11). Errors (unknown board / MCU / driver, invalid inputs / outputs, more than
-  five programs) block loading. Still planned: playing audio through the `spectralInversion` driver.
+  five programs) block loading.
 
 ## Deployment
 

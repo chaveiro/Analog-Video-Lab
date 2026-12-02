@@ -158,7 +158,7 @@ export function VideoPanel({
 }: {
   title: string
   driver: VideoStandardDriver
-  /** Video driver name for the render worker (firmware.json `videoDriver`). */
+  /** Video driver name for the render worker (board.json `videoDriver`). */
   driverName: string
   /** TV screens only; without it the panel is the Original picture. */
   screen?: TvScreen

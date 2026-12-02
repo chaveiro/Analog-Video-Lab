@@ -4,7 +4,8 @@ A board for **Cabovisão**, a Portuguese cable TV operator of the time that scra
 video. A different design from the V41 family, with its own pin mapping: a fixed 10 MHz crystal (no VCXO), the
 clamp switches on PD6, the 4051 selected from PD2–PD4 and audio switched by the MCU. V41 firmware does not run on
 it; its own firmware is in [`firmware/cv11-encoder+decoder/`](../../firmware/cv11-encoder+decoder/README.md).
-Board definition for the emulator: [`board.json`](board.json).
+Board definition for the emulator: [`board.json`](board.json) (video driver `pal`, audio driver
+`spectralInversion-cv11`).
 
 > Read from the schematic picture and the parts list, not measured on a real board. The schematic has no net
 > names: the signals are traced through the circuit.
@@ -75,7 +76,7 @@ on the board; the lab does not model it.
 So the CV11 samples the audio: each switch pulse charges C23 part of the way towards the normal or inverted copy,
 and C23 holds the value until the next pulse. The decoder firmware leaves SOMI and VOL on when the signal is not
 coded (the audio passes inverted, at the low gain) and turns VOL off in coded mode, where the short pulses
-charge C23 less: the 5.7 gain makes up for it. The lab's `spectralInversion` audio driver models this circuit.
+charge C23 less: the 5.7 gain makes up for it. The board's audio driver `spectralInversion-cv11` models this circuit.
 
 ## 4051 inputs
 
