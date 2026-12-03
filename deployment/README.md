@@ -21,8 +21,9 @@ minute or two after it turns green). To redeploy without changes, open **Actions
 workflow**.
 
 - One-time setup: **Settings → Pages → Source: GitHub Actions** (already done once the site is live).
-- Presets (`web/public/config/sources.json`), test cards and firmware HEX files under `web/public/` are published
-  with the site, so editing them and pushing updates the site too.
+- Presets (`web/public/config/sources.json`) and test cards under `web/public/` are published with the site, and
+  the firmware images, manifests and documentation of `firmware/` and `hardware/` are bundled into it at build
+  time, so editing them and pushing updates the site too.
 - Keep links inside the app relative (`media/...`, not `/media/...`): the site is served from the
   `/Analog-Video-Lab/` subpath.
 - Check a build locally before pushing with `cd web && npm run build && npx vite preview`.

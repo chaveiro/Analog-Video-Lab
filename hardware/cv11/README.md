@@ -1,7 +1,8 @@
 # Hardware – CV11 (2005)
 
 A board for **Cabovisão**, a Portuguese cable TV operator of the time that scrambled the audio as well as the
-video. A different design from the V41 family, with its own pin mapping: a fixed 10 MHz crystal (no VCXO), the
+video. Original author probably **Gremlins**, like the [V41 decoder](../../firmware/v41-encoder+decoder/README.md)
+(not confirmed). A different design from the V41 family, with its own pin mapping: a fixed 10 MHz crystal (no VCXO), the
 clamp switches on PD6, the 4051 selected from PD2–PD4 and audio switched by the MCU. V41 firmware does not run on
 it; its own firmware is in [`firmware/cv11-encoder+decoder/`](../../firmware/cv11-encoder+decoder/README.md).
 Board definition for the emulator: [`board.json`](board.json) (video driver `pal`, audio driver

@@ -5,10 +5,19 @@ ATmega88 that generates a colour PAL composite signal and four-channel music on 
 and no multiplexer: the MCU drives the video and sound DACs directly. The firmware that runs on it is in
 [`firmware/phasor/`](../../firmware/phasor/README.md).
 
+![The Phasor board ("Phasor by lft, 100302"): the ATmega88, the 17.73447 MHz crystal, the R-2R resistor ladders, the two BC547C followers and 1N4148 diodes, the Sound and Video RCA jacks, the ISP header and the +9 V input](pcb.jpg)
+
 The board description below was read from the author's ASCII schematic
 ([`firmware/phasor/schematics/schematic.txt`](../../firmware/phasor/schematics/schematic.txt), from his release
 `lft-phasor-src.tgz`; the breadboard layout is in `firmware/phasor/schematics/cad.pdf`) and from the photo of
-the board on the project page. Nothing was measured: the voltages are a model.
+the board above (from the project page). Nothing was measured: the voltages are a model.
+
+## Schematic
+
+Redrawn from the author's ASCII schematic with IEC (European) symbols; the net names are the `board.json`
+signals. The +5 V regulator and the +9 V input seen on the photo are not in the original schematic.
+
+![Phasor schematic: ATmega88, two R-2R video DACs into diode-gated BC547C followers, the R-2R sound DAC, the crystal](schematic.png)
 
 ## Parts
 
@@ -95,5 +104,8 @@ firmware writes one sample per video line (15.625 kHz).
 | File | Content |
 |---|---|
 | [`board.json`](board.json) | board definition for the lab ([schema](../board.schema.json)) |
+| [`pcb.jpg`](pcb.jpg) | photo of the author's board (project page), above |
+| [`schematic.png`](schematic.png), [`schematic.svg`](schematic.svg) | the schematic redrawn with IEC symbols, above |
+| [`tools/schematic.py`](tools/schematic.py) | draws `schematic.svg` with [schemdraw](https://schemdraw.readthedocs.io) (`pip install schemdraw` in a venv, then `python3 hardware/phasor/tools/schematic.py`; PNG on white: `ffmpeg -i hardware/phasor/schematic.svg -f lavfi -i color=white -filter_complex "[0]scale=2400:-1[s];[1][s]scale2ref[bg][s];[bg][s]overlay=shortest=1,format=rgb24" -frames:v 1 hardware/phasor/schematic.png`) |
 | [`firmware/phasor/schematics/schematic.txt`](../../firmware/phasor/schematics/schematic.txt) | the author's ASCII schematic |
 | `firmware/phasor/schematics/cad.pdf`, `cad.eps` | the author's breadboard layout |

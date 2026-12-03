@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "firmware.schema.json",
   "title": "Analog Video Lab firmware manifest",
-  "description": "firmware.json in each firmware/<folder>: what the firmware is, the board it runs on (hardware/<board>/board.json, which fixes pin descriptions, the mux and the video / audio drivers), and the AVR programs to emulate. Paths are relative to the folder holding the manifest.",
+  "description": "firmware.json in each firmware/<folder>: what the firmware is, the board it runs on (hardware/<board>/board.json, which fixes pin descriptions, the mux and the board / video / audio drivers), and the AVR programs to emulate. Paths are relative to the folder holding the manifest.",
   "type": "object",
   "required": ["name", "description", "firmware"],
   "additionalProperties": false,

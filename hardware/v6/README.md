@@ -1,6 +1,6 @@
 # Hardware – V6 (Multiplat AV processor, revision of the V5)
 
-The V6 revision of the [V5](../v5/README.md), also for **Cabovisão** and **TV Cabo** (video scrambling, and audio scrambling on Cabovisão): the same MCU wiring (V41 port functions, so V41 firmware runs
+The V6 revision of the [V5](../v5/README.md), also for **Cabovisão** and **TV Cabo** (video scrambling, and audio scrambling on Cabovisão); original design by **Casainho**, like the V5: the same MCU wiring (V41 port functions, so V41 firmware runs
 unchanged, plus audio switching and the LM393 sync line / white level comparators). Board definition for the
 emulator: [`board.json`](board.json) (video driver `pal`, audio driver `spectralInversion-v6`).
 

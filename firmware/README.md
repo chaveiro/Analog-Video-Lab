@@ -3,7 +3,9 @@
 Firmware for the boards in [`hardware/`](../hardware/README.md) (AVR + 4051 analog multiplexer, or the Phasor's
 DACs). One folder per
 firmware, each with its `README.md` (the only document for that firmware), a `firmware.json` manifest, its
-sources and tools when it has them, and its built HEX files.
+sources and tools when it has them, and its built HEX files. The lab loads every `firmware.json` at build time and
+runs any of them when its MCU model and its boards' drivers are
+[supported](../web/README.md#supported-configurations); a new firmware folder needs no code change.
 
 | Folder | Board | Firmware |
 |---|---|---|

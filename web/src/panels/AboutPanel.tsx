@@ -49,20 +49,20 @@ export function DancingLogo({ className = 'credits-logo', still = false, label =
 /** Scrolling credits: [kind, text]; `h` = heading, `p` = paragraph (wraps to the box width), `a` = link
  *  (https://text, new tab), `s` = spacer. */
 const CREDITS: readonly (readonly ['h' | 'p' | 'a' | 's', string])[] = [
-  ['h', 'ANALOG VIDEO LAB + ENCODER/DECODER'],
-  ['p', 'A Video laboratory for analog PAL video (CVBS), generates a simulated analog video signal from any source and applies it to ATMEL / Microchip AT90S1200 microcontrolers emulators running the real V41 and CV11 decoder firmware and their encoders, in real time, while processing its video signal output as a real analogic TV. It also runs an ATmega88 that makes its own colour PAL signal: the Phasor demo.'],
+  ['h', 'ANALOG VIDEO LABORATORY'],
+  ['p', 'A Video laboratory for analog video (CVBS), generates a simulated analog video signal from any source and applies it to ATMEL / Microchip microcontrolers emulator running on simulated physical electronic boards, in real time, while processing the video signal as a real analogic TV. Allow to chain  TV signals to different running emulated devices, for real analog video encoder -> decoder experience.'],
   ['s', ''],
   ['h', 'THE V41 BOX'],
-  ['p', 'Atmel AT90S1200 · 4051 analog multiplexer · 4066 analog switches · 10 MHz crystal pulled to line sync. Known in Portugal as Processador de Vídeo Multifunções, Dejav and "Box TVRabo", from about 1997 to 2007, for TV Cabo. It watched the line sync and re-inverted the video and colour burst that the operator had inverted; data lines 5 and 317 told it which parts to flip.'],
+  ['p', 'Atmel AT90S1200 (2003) · 4051 analog multiplexer · 4066 analog switches · 10 MHz crystal pulled to line sync. Known in Portugal as Processador de Vídeo Multifunções, Dejav and "Box TVRabo", from about 1997 to 2007, for TV Cabo. It watched the line sync and re-inverted the video and colour burst that the operator had inverted; data lines 5 and 317 told it which parts to flip. Designed by Gremlins.'],
   ['s', ''],
   ['h', 'V5 AND V6'],
-  ['p', 'Multiplat AV processor (2006): V41-compatible redesigns for Cabovisão and TV Cabo, with audio switching added, since Cabovisão scrambled the audio as well. The V41 firmware runs on them unchanged.'],
+  ['p', 'Multiplat AV processor (2006): V41-compatible redesigns for Cabovisão and TV Cabo, with audio switching added, since Cabovisão scrambled the audio as well. Designed by Casainho. The V41 firmware runs on them unchanged.'],
   ['s', ''],
   ['h', 'THE CV11 BOX'],
-  ['p', 'CV11 (2005), for Cabovisão: AT90S1200 · 4051 · fixed 10 MHz crystal. Its coded signal had inverted picture lines and a second group of broad pulses 16 lines after the field sync; the decoder re-inverted the picture, rebuilt the vertical sync and flipped the audio spectrum back by switching between a normal and an inverted copy every half line.'],
+  ['p', 'CV11 (2005), for Cabovisão: AT90S1200 · 4051 · fixed 10 MHz crystal. Its coded signal had inverted picture lines and a second group of broad pulses 16 lines after the field sync; the decoder re-inverted the picture, rebuilt the vertical sync and flipped the audio spectrum back by switching between a normal and an inverted copy every half line. Designed by Gremlins (not confirmed).'],
   ['s', ''],
   ['h', 'ORIGINAL DECODER FIRMWARE'],
-  ['p', 'V41: author is Luis, known as "Gremlins" in the forums (2002–2006), preserved with his original Portuguese comments. CV11: kept as its flash image, with a commented source reconstructed from it that assembles to the same bytes. V6: author was Casainho.'],
+  ['p', 'V41: author is Luis, known as "Gremlins" in the forums (2002–2006), kept its schema and pcb layout, preserved with his original Portuguese comments. CV11: probably also by Gremlins (not confirmed), kept its schema, pcb layout and compiled hex image, with a commented source reconstructed from it that assembles to the same bytes. V5/V6: Designed by Casainho, kept its schema and pcb, no firmware available.'],
   ['s', ''],
   ['h', 'PHASOR'],
   ['p', 'Linus Åkesson (lft), Breakpoint 2010: an ATmega88 at 17.73447 MHz, four times the colour subcarrier, two transistors and two diodes make a colour PAL picture and four-channel music. Run from his original images; the lab decodes it as a colour TV.'],
@@ -90,7 +90,7 @@ const RESUME_AFTER_MS = 2500
 
 /**
  * Credits roll: a scroll box moved by script, so the wheel, a mouse drag, touch and the scrollbar can scroll it
- * too. Auto-scroll pauses while hovered or held and resumes shortly after; at the end it starts again (the roll
+ * too. Auto-scroll keeps going under the pointer; it waits while dragged or touched and resumes shortly after; at the end it starts again (the roll
  * begins and ends with a box-high blank, so the jump is invisible). Off with reduced motion.
  */
 function CreditsRoll() {
@@ -102,7 +102,6 @@ function CreditsRoll() {
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
     let position = box.scrollTop
     let holdUntil = 0
-    let hovering = false
     let drag: { y: number; top: number } | null = null
     let last = performance.now()
     let frame = 0
@@ -110,7 +109,7 @@ function CreditsRoll() {
     const tick = (now: number) => {
       const seconds = Math.min(0.1, (now - last) / 1000)
       last = now
-      if (!reducedMotion && !hovering && !drag && now >= holdUntil) {
+      if (!reducedMotion && !drag && now >= holdUntil) {
         const max = box.scrollHeight - box.clientHeight
         position = position >= max ? 0 : position + SCROLL_PX_PER_S * seconds
         box.scrollTop = position
@@ -134,8 +133,6 @@ function CreditsRoll() {
       position = box.scrollTop
     }
     const onPointerUp = () => { drag = null; hold() }
-    const onEnter = (event: PointerEvent) => { if (event.pointerType === 'mouse') hovering = true }
-    const onLeave = () => { hovering = false }
 
     box.addEventListener('scroll', onScroll)
     box.addEventListener('wheel', hold, { passive: true })
@@ -143,8 +140,6 @@ function CreditsRoll() {
     box.addEventListener('pointermove', onPointerMove)
     box.addEventListener('pointerup', onPointerUp)
     box.addEventListener('pointercancel', onPointerUp)
-    box.addEventListener('pointerenter', onEnter)
-    box.addEventListener('pointerleave', onLeave)
     frame = requestAnimationFrame(tick)
     return () => {
       cancelAnimationFrame(frame)
@@ -154,12 +149,10 @@ function CreditsRoll() {
       box.removeEventListener('pointermove', onPointerMove)
       box.removeEventListener('pointerup', onPointerUp)
       box.removeEventListener('pointercancel', onPointerUp)
-      box.removeEventListener('pointerenter', onEnter)
-      box.removeEventListener('pointerleave', onLeave)
     }
   }, [])
 
-  return <div className="credits-scroll" ref={scrollRef} tabIndex={0} aria-label="Credits text" title="Scroll with the wheel or drag; hover pauses">
+  return <div className="credits-scroll" ref={scrollRef} tabIndex={0} aria-label="Credits text" title="Scroll with the wheel or drag with the mouse or a finger">
     <div className="credits-roll">
       {CREDITS.map(([kind, text], index) => kind === 'h'
         ? <h3 key={index}>{text}</h3>

@@ -1,8 +1,8 @@
 # Hardware – V5 (Multiplat AV processor, 2006)
 
 A redesign of the [V41](../v41/README.md) for **Cabovisão** and **TV Cabo**, Portuguese cable TV operators of the
-time; Cabovisão scrambled the audio as well as the video, hence the audio processing added here; it uses surface-mount parts. The MCU keeps the V41
-port functions, so V41 firmware (encoder, decoder, overlay) runs on it unchanged; the extra MCU pins switch the
+time; Cabovisão scrambled the audio as well as the video, hence the audio processing added here; it uses surface-mount parts. Original design by **Casainho**. The MCU keeps the V41
+port functions, so V41 firmware (encoder, decoder) runs on it unchanged; the extra MCU pins switch the
 audio and read two comparators. Board definition for the emulator: [`board.json`](board.json) (video driver `pal`,
 audio driver `spectralInversion-v6`).
 

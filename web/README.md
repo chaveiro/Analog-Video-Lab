@@ -1,17 +1,27 @@
 # Analog Video Lab (web)
 
-Browser laboratory of the **Analog Video Lab + Encoder/Decoder** project. It runs real firmware (Intel HEX) on
-emulated AVR boards in real time, feeds them a software PAL signal built from a picture or video, and shows the
+Browser laboratory of the **Analog Video Lab + Encoder/Decoder** project: a video laboratory for analog video
+(CVBS). It generates a simulated analog video signal from any source (a picture, a video or a stream) and applies
+it, in real time, to Atmel / Microchip microcontroller emulators running real firmware (Intel HEX) on simulated
+electronic boards, while it processes their video signal like a real analog TV. TV signals can be chained from one
+emulated device to the next (e.g. encoder → decoder). It shows the
 original picture, one TV screen per firmware program, a full-frame scope and the CPU state. What runs comes from the
-repository's manifests: a `firmware/<folder>/firmware.json` (up to five programs, the default being the V41
-encoder + decoder) on the boards described by `hardware/<board>/board.json`.
+repository's manifests: a `firmware/<folder>/firmware.json` (up to five programs) on the boards described by
+`hardware/<board>/board.json`.
+
+The lab is **board- and firmware-agnostic**: it contains no code for a particular board or firmware. It discovers
+every manifest at build time and runs any of them, as long as they use what it supports (see
+[Supported configurations](#supported-configurations)): an MCU profile, a board driver, a video driver and an audio
+driver that are registered. Adding a board or a firmware is a matter of manifests and documentation; only a new
+MCU, output stage, sound circuit or video standard needs code, as a generic profile or driver. The only firmware
+named in code is the one loaded first when nothing was chosen before (`v41-encoder+decoder`).
 
 ![Analog Video Lab](../docs/img/analog-video-lab.png)
 
 > **Emulator only.** The CPU cores are cycle-accurate for the instructions the firmware uses, but the PAL signal
-> and the 4051 / analog board are a software model. Nothing here is a hardware measurement.
+> and the analog boards are a software model. Nothing here is a hardware measurement.
 
-**Contents:** [Quick start](#quick-start) · [Features](#features) · [Simulator workflow](#simulator-workflow) ·
+**Contents:** [Quick start](#quick-start) · [Supported configurations](#supported-configurations) · [Features](#features) · [Simulator workflow](#simulator-workflow) ·
 [Architecture](#architecture) · [Firmware emulation](#firmware-emulation) · [Signal model](#signal-model-pal-driver) ·
 [Sources](#sources-and-configuration) · [Code map](#code-map) · [Development](#development) · [Deployment](#deployment) ·
 [Limitations](#limitations)
@@ -32,6 +42,28 @@ npm run test-cards    # regenerate public/media/test-cards/*.png
 
 Docker: see [deployment/README.md](../deployment/README.md) (`http://localhost:8080`).
 
+## Supported configurations
+
+A `firmware.json` / `board.json` pair runs with no code change when it only uses these (each a registry in `src/`):
+
+| Manifest field | Supported | Registry |
+|---|---|---|
+| firmware.json `mcu` | `AT90S1200`, `ATmega88` | `avr-emulator/mcu.ts` |
+| firmware.json `input` | `source` (the Source TV picture), `none` (the board makes its own video), `tv1`..`tv5` (the program driving that screen), another program's id | `lab/labConfig.ts` |
+| firmware.json `output` | `tv1`..`tv5`, one per program, 1–5 programs | `lab/labConfig.ts` |
+| board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-phasor` (PORTD nibble DACs alternated by Timer1; makes its own composite) | `board-driver/boardDrivers.ts` |
+| board.json `videoDriver` | `pal` | `video-driver/videoStandard.ts` |
+| board.json `audioDriver` | `none`, `spectralInversion-cv11`, `spectralInversion-v6`, `r2rDac-phasor` (makes its own sound) | `audio-driver/audioDrivers.ts` |
+| board.json mux input `signal` | `video`, `black`, `invertedBurst`, `invertedVideo`, `sync`, `levelDac` (+ `dac`) | `video-driver/videoDriver.ts` (`MUX`) |
+| board.json pin `signal` | any name handled by the emulator (`crystalIn`, `crystalOut`, `vcxoPull`), the board driver, the video driver (comparator, digital inputs, observed outputs) or the audio driver | `lab/signals.ts` and each driver's `signals` |
+
+The Firmware panel checks every manifest against these (pins, signals and their handlers); anything unsupported is
+shown as a warning or, for an unknown MCU / driver / input, an error that blocks loading. To support something
+new, add a generic MCU profile or driver and register it (see [Board drivers](#board-drivers),
+[AVR boards](#avr-boards), [Audio drivers](#audio-drivers), [Signal model](#signal-model-pal-driver)); the
+boards and firmware of the repository and how to add one are described in
+[hardware/README.md](../hardware/README.md) and [firmware/README.md](../firmware/README.md).
+
 ## Features
 
 ### Toolbar
@@ -48,7 +80,7 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 
 ### Video panels
 
-- **Original:** the source as loaded (still image or `<video>`), with a cross showing the point under the scope cursor (drawn inverted from the picture under it, so it shows on any background). The TV screens show the same cross: in TV view on the picture, in raw view on the full line and every line.
+- **Source TV:** the source as loaded (still image or `<video>`), with a cross showing the point under the scope cursor (drawn inverted from the picture under it, so it shows on any background). The TV screens show the same cross: in TV view on the picture, in raw view on the full line and every line.
 - **One TV screen per firmware program** (`tv1`..`tv5`, in screen order), titled from the program's `outputName`
   (e.g. *Encoded* / *Decoded* for the V41 or CV11 encoder + decoder, *Overlay*, *Phasor*). Each picture is rebuilt only from
   the mux switching of the boards on its signal path (from the source to that program), or, for a board that makes
@@ -58,19 +90,25 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   covers it (the picture keeps rendering underneath); **Ignore, show anyway** hides it until the lock returns and is
   lost again. It disappears as soon as the lock returns.
 - **Audio / Muted** (next to **Color / B&W**): when a board of the loaded firmware has an audio driver (CV11, V5,
-  V6), the Original
+  V6), the Source TV
   and every TV screen whose signal path has one get their own sound button. The source's audio follows the video
   path: a TV screen plays it through the audio driver of every board on its path (scrambled on *Encoded*,
   descrambled on *Decoded*). A board that makes its own sound (the Phasor's music) needs no source: its screen has
-  a sound button and is the one heard by default. One panel is heard at a time: the Original at first, and unmuting another panel mutes
+  a sound button and is the one heard by default. One panel is heard at a time: the Source TV at first, and unmuting another panel mutes
   the rest, so the sound is never doubled. The choice is remembered in this browser (local storage
   `analog-video-lab:audible`), so after a reload with **Auto-start emulators** the same panel (e.g. *Decoded*) is
   heard again (browsers keep audio paused until the first click on the page). ☰ **Sound** stays the master switch (switching a panel's audio on
   turns it on). Boards without audio (V41,
-  overlay) shows no button and the Original is always heard (also after an audio firmware muted it).
+  overlay) shows no button and the Source TV is always heard (also after an audio firmware muted it).
 - Per panel: **TV / Raw** (visible picture, or all 625 lines including sync, burst and VBI, interlaced) and
-  **Color / B&W**; **↗** expands a panel to the full row (4:3, fitted to the window); **⛶** (or a
-  double-click on an output screen) shows it full screen, Esc leaves.
+  **Color / B&W**; **⛶** (or a
+  double-click on an output screen) shows it full screen, Esc leaves; **×** closes it. A panel is never taller than
+  the window: in a wide cell (e.g. a single screen in a large window) it is narrowed to fit the window height and
+  centred.
+- **Showing and hiding the screens:** the TV button at the left of the toolbar (before the presets) shows or hides
+  the Source TV together with the source controls (presets, **Load Url**, **Open**); on the right of the toolbar one TV button per screen of the loaded firmware (**TV1**, **TV2**, …)
+  shows or hides that screen (a closed screen's × is undone there). A closed Source TV keeps playing hidden (its
+  player feeds the firmware); a closed TV screen stops drawing, while its emulator, scope trace and sound go on.
 - **TV** behaves like a receiver: it checks the panel's sync pulses against PAL (4.7 µs line sync, 2.35 µs
   equalizing and 27.3 µs broad pulses at their half-line positions, with receiver tolerances: 4.0–5.4, 1.8–3.4
   and 25.5–29.0 µs; a constant line-phase offset is accepted).
@@ -129,7 +167,7 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   height (its canvas resolution follows). **❐ Restore** or **Esc** brings it back.
 - CPU: the scope draws only while its trace is on screen (scrolled out of view it stops, an IntersectionObserver
   resumes it); closed (×), it computes no traces at all.
-- One continuous trace of the whole frame (625 lines × 64 µs ≈ 40 ms) for **Original** and **every TV screen**
+- One continuous trace of the whole frame (625 lines × 64 µs ≈ 40 ms) for **Source TV** and **every TV screen**
   (one checkbox each in the left menu, labelled with the screen title; a screen's trace is drawn while its program
   outputs valid video), with line zones shaded (front porch, sync tip, breezeway, burst,
   back porch, active video, right blanking) and line boundaries marked.
@@ -162,21 +200,46 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   kept), else the first preset, when the page opens, and **Auto-start emulators** starts
   the loaded firmware's emulators when the page opens. Both are on by default and remembered the same way
   (`analog-video-lab:auto-load`, `analog-video-lab:auto-start`; the last link: `analog-video-lab:source`).
-- **Documentation** is a full-height panel over the page that shows the boards and the firmware: every
-  Markdown file in a `hardware/<board>/` or `firmware/<firmware>/` folder (README first, then e.g.
-  [PROTOCOL.md](../firmware/v41-encoder+decoder/PROTOCOL.md)), found at build time, so a new board or firmware
-  folder appears without code changes. The menu on the left groups them under Hardware and Firmware (boards that
-  run the most firmware first, firmware in the order of its board) and lists the sections of the open file;
-  above the text a header from the folder's `board.json` / `firmware.json` gives the description and links
+- **Page link with a firmware:** `#firmware=<folder>` after the address (a folder name under `firmware/`, e.g.
+  `#firmware=phasor` or `#firmware=v41-encoder+decoder`) loads that firmware and starts its emulators as soon as
+  the page opens, whatever **Auto-start emulators** says (the boards chosen last for it in this browser apply). Only
+  its TV screens are shown: the Source TV (with the source controls), the Firmware panel, the Firmware Emulator and
+  the Scope start hidden and can be opened from the toolbar TV button and the ☰ menu. Nothing is stored for such a
+  visit (not the firmware, not the hidden panels) unless the user changes a setting, so a reload without the
+  parameter gets the defaults or the settings stored before. An
+  unknown name is reported in the status line and the last firmware used loads instead.
+- **Page link with panels:** `#open=<names>` (comma separated) opens panels whatever the stored settings or a
+  `#firmware=` link say: `firmware`, `emulator` (or `mcu`), `scope`, `source` (the Source TV and its controls),
+  `documentation` (or `docs`), `about`, and `all` for the first four. Nothing is stored; e.g.
+  `#firmware=phasor&open=all` starts the Phasor with every panel shown. The parameters are read when the page
+  opens (edit them, then reload).
+- **Documentation** is a full-height panel over the page that reads the repository's own Markdown files where
+  they are (bundled at build time, never copied). The menu on the left is a tree of three sections:
+  - **Analog Video Lab**: the [root README](../README.md) with its chapters, then this README and
+    [deployment/README.md](../deployment/README.md);
+  - **Firmware**: [firmware/README.md](../firmware/README.md), then every `firmware/<firmware>/` folder (in the
+    order of its board): its README, then its other Markdown files (e.g.
+    [PROTOCOL.md](../firmware/v41-encoder+decoder/PROTOCOL.md));
+  - **Hardware**: [hardware/README.md](../hardware/README.md), then every `hardware/<board>/` folder (boards
+    that run the most firmware first);
+
+  and **About** last (opens the About panel). Every document lists its chapters (`##`, with their `###`). The
+  open document, the chapter being read (followed while the text scrolls) and their parents are highlighted
+  and expanded; the rest is collapsed, and ▸ / ▾ expands or collapses a branch without opening it. Folders are
+  found at build time, so a new board or firmware appears without code changes. Above a board or firmware text
+  a header from the folder's `board.json` / `firmware.json` gives the description and links
   the board to its firmware (a board also shows its video and audio drivers; a firmware its board and emulators:
   input → output screen, MCU, clock, board). Links between these files or to their folders open in the panel; other repository files open
   on GitHub and pictures full size, in a new tab. × or Esc closes it. The files are bundled at build time
   (`import.meta.glob`), so editing them and rebuilding updates the panel.
 - **About** is a full-height panel over the page: the
-  logo's PAL line dancing, faster on hover, and the project credits scrolling in green; hover pauses the scroll, the
-  wheel, a drag or touch scroll it, links open in a new tab, × or Esc closes it. The top-left logo dances on hover
+  logo's PAL line dancing, faster on hover, and the project credits scrolling in green; the scroll keeps going
+  under the pointer, the wheel or a drag with the mouse or a finger scrolls it (it resumes shortly after), links
+  open in a new tab, × or Esc closes it. The top-left logo dances on hover
   and opens About when clicked.
-- Drag a panel header to move the video row, Firmware, Firmware Emulator or Scope above or below each other.
+- Panels start in the order Firmware, Firmware Emulator, video row, Scope. Drag a panel header to move the video row, Firmware, Firmware Emulator or Scope above or below each other: while
+  dragging, a dashed line marks every gap where it can go (below the toolbar, between panels, after the last one) and
+  a cyan line the one it will drop into (releasing it anywhere on the page, e.g. below the last gap, drops it there).
 
 ## Simulator workflow
 
@@ -205,7 +268,7 @@ flowchart TD
 
 Step by step:
 
-1. **Source → raster.** A still image is drawn once into a 720×576 canvas; a video is sampled from the Original
+1. **Source → raster.** A still image is drawn once into a 720×576 canvas; a video is sampled from the Source TV
    panel's `<video>` with `requestAnimationFrame`, at most at the PAL frame rate (25 fps) and the UI refresh rate.
    The RGBA pixels go to the firmware worker, the render workers and the scope. When the source changes, this frame
    is dropped first (`source` message with `pixels: null`, as when the page opens: the default grey picture), so
@@ -226,6 +289,19 @@ Step by step:
 7. **Display.** Snapshots carry the last frame of mux switches of each board as typed arrays. Each TV screen's render
    worker draws its chain (the boards from the source to it); the scope evaluates the same functions for its traces
    and readouts, so a readout always equals the plotted trace.
+
+A board that makes its own signal (`input: "none"`, board driver `generator`, e.g. the Phasor) has no steps 1–5:
+its board driver records the DAC levels it outputs (`levelPair`: two levels alternated by Timer1 at the colour
+subcarrier), and its TV screen is decoded from that composite by the PAL receiver model (`palReceiver.ts`: sync
+separation, burst-locked colour, PAL delay line) instead of from the source raster.
+
+```mermaid
+flowchart TD
+  PH["Phasor ATmega88<br/>flash.hex + EEPROM"] -->|"OUT PORTD · Timer1 OC1A / OC1B"| DAC["dac-phasor board driver<br/>level pairs"]
+  PH -->|"OUT PORTC"| SND["r2rDac-phasor<br/>sound"]
+  DAC -->|"composite"| RX["palReceiver.ts<br/>sync · burst · U/V · delay line"]
+  RX --> TV["Phasor picture + trace"]
+```
 
 ## Architecture
 
@@ -324,9 +400,11 @@ sequenceDiagram
 | `eeprom` | program id, bytes | Write into the running board's EEPROM (seen on its next EEPROM read). |
 | `firmware` | program id, Intel HEX | Reprogram flash and reset that board (EEPROM kept). |
 
-The worker answers with `snapshot` messages (`LabSnapshot`: per program id a `BoardSnapshot` – last-frame mux
-timeline, CPU status, port write count, valid-video flag, audio controls – plus firmware fps and dropped cycles),
-`droppedFrames` and the run state.
+The worker answers with `snapshot` messages (`LabSnapshot`: per program id a `BoardSnapshot` – last-frame output
+timeline (mux switches, DC levels, level pairs; a generator board adds its clock and the frame's seam), CPU status,
+port write count, valid-video flag, audio controls – plus firmware fps and dropped cycles), `droppedFrames` and the
+run state, or `error` (a board worker failed, e.g. a board.json naming an unknown board driver: the UI stops the lab
+and shows the message as *Firmware worker error*).
 
 | Message (UI → renderWorker) | Payload |
 |---|---|
@@ -453,10 +531,10 @@ Each board snapshot carries its audio driver's controls over the
 frame (`BoardSnapshot.audio`, one
 bit per control on the source time axis).
 
-Playback (`lab/useLabAudio.ts`): once a board of the loaded firmware has an audio driver, the Original panel's `<video>` is
+Playback (`lab/useLabAudio.ts`): once a board of the loaded firmware has an audio driver, the Source TV panel's `<video>` is
 routed into a Web Audio graph (`createMediaElementSource`, once per player); a firmware whose board makes its own
 sound (a generator driver) gets the graph without a player, its chains running from silence, and its screen is
-the one heard by default. The Original gets a gain on the
+the one heard by default. The Source TV gets a gain on the
 player; every TV screen gets one AudioWorklet node (`audio-driver/audioWorklet.ts`, loaded with `?worker&url`)
 that runs the source audio through each program on the screen's path, then a gain. Each snapshot sends every
 stage its board's controls (`off` while the board does not run: silence; `through` for a board without audio
@@ -560,7 +638,7 @@ Served from `public/`, so it can be edited (or mounted in Docker) without a rebu
 | Kind | Handling |
 |---|---|
 | Still image (`.png` `.jpg` `.gif` `.webp` `.bmp` `.svg`) | Drawn once into the raster ([sourceRaster.ts](src/sourceRaster.ts)) and repeated every frame. |
-| Video link | Played by the Original panel's `<video>` (looped, with sound unless ☰ **Sound** is off) and sampled from it. If the browser blocks autoplay with sound (no click on the page yet), it plays muted until the first click or key press on the page, which turns the sound on; every new source tries with sound again. |
+| Video link | Played by the Source TV panel's `<video>` (looped, with sound unless ☰ **Sound** is off) and sampled from it. If the browser blocks autoplay with sound (no click on the page yet), it plays muted until the first click or key press on the page, which turns the sound on; every new source tries with sound again. |
 | HLS (`.m3u8`) | hls.js on MSE, with audio. If the audio cannot be decoded (fatal media error, e.g. AAC in VS Code's Electron), that stream restarts video only, with a fragment loader that hides the audio streams in each TS segment; native HLS only without MSE. |
 | Local file | Converted with FFmpeg WASM: `scale` + `pad` to 720×576 (lanczos), `setsar` 64:45, 25 fps, H.264 ultrafast CRF 18, audio AAC 160 kbit/s (no audio where the browser cannot decode AAC). |
 
@@ -632,7 +710,7 @@ web/
    ├─ SourcePresetSelect.tsx memoized preset dropdown
    └─ panels/
       ├─ panelChrome.ts      shared props of movable / closable panels
-      ├─ VideoPanel.tsx      Original picture / TV screen panel
+      ├─ VideoPanel.tsx      Source TV / TV screen panel
       ├─ ScopePanel.tsx      frame scope, range bar, readouts
       ├─ FirmwarePanel.tsx   firmware list, details, board choice, checks, load; flash images and EEPROMs
       ├─ FirmwareConfig.tsx  flash image card, EEPROM editor
@@ -690,7 +768,9 @@ site root (Docker) and under a subpath (Pages).
 ## Limitations
 
 - Emulator only: the analog board (4051, 4066, clamps, VCXO loop) is a simplified model; calibrate the slicer
-  threshold, inversion and burst phase against real hardware before trusting it.
+  threshold, inversion and burst phase against real hardware before trusting it. The Phasor DACs use assumed
+  Vbe / diode drops and no base current; its colours were only compared with a video capture.
+- A board fed by a generator board (none today) sees its mean level: the colour carrier is not passed downstream.
 - Chroma of the source chains is visual only: no real PAL subcarrier, the burst is drawn at a reduced visual rate.
   Boards that generate their own composite (the Phasor) are decoded from their real subcarrier.
 - One 625-line frame models fields 1 and 2; the 4-field burst blanking cycle is not repeated.

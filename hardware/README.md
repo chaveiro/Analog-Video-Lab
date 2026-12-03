@@ -10,13 +10,18 @@ the board's circuits (`boardDriver`: `mux-4051` on the 4051 boards, `dac-phasor`
 name the board of each program (`"board": "v41"`) and map the ports they use to its signal names; the MCU model and clock
 come from the firmware.
 
+The lab loads every `board.json` at build time and has no code for a particular board: a new board folder runs
+with no code change when its drivers and signals are among the lab's
+[supported configurations](../web/README.md#supported-configurations); a new kind of output stage or sound circuit
+needs a new (generic) driver in `web/src/`.
+
 | Folder | Board | Content |
 |---|---|---|
-| [`v41/`](v41/README.md) | V41 / TVRabo, *Multiplatform CVBS Processor* (2003), the original, for TV Cabo: AT90S1200 + 4051, VCXO; runs the encoder, decoder and overlay firmware | notes, photo, schematic picture, EAGLE schematic and layout, [`board.json`](v41/board.json) |
-| [`v5/`](v5/README.md) | V5, *Multiplat AV processor* (2006), for Cabovisão and TV Cabo: V41-compatible (same port functions, V41 firmware runs unchanged) plus audio switching (4053) and LM393 sync line / white level comparators | notes, EAGLE schematic and layout, parts list, schematic and PCB pictures, [`board.json`](v5/board.json) |
-| [`v6/`](v6/README.md) | V6, revision of the V5 (Cabovisão and TV Cabo): same MCU wiring, solder jumpers SJ2–SJ5 to bypass the L1–L4 filters | notes, EAGLE schematic, schematic picture, [`board.json`](v6/board.json) |
-| [`cv11/`](cv11/README.md) | CV11 (2005), for Cabovisão: a different design: fixed crystal (no VCXO), 4051 on PD2–PD4, MCU-switched audio (VOL, SOMN, SOMI); runs its own firmware | notes, EAGLE schematic and two layouts, parts list (*Lista de material*), schematic and PCB pictures, [`board.json`](cv11/board.json) |
-| [`phasor/`](phasor/README.md) | Phasor (2010), Linus Åkesson's demo board: ATmega88 at 17.73447 MHz, no video input, no mux: two PORTD nibble DACs alternated by Timer1 make a colour PAL signal, a 6-bit PORTC DAC the sound | notes (the schematic and layout are in [`firmware/phasor/schematics/`](../firmware/phasor/schematics/schematic.txt)), [`board.json`](phasor/board.json) |
+| [`v41/`](v41/README.md) | V41 / TVRabo, *Multiplatform CVBS Processor* (2003), the original, by Gremlins, for TV Cabo: AT90S1200 + 4051, VCXO; runs the V41 encoder and decoder | notes, photo, schematic picture, EAGLE schematic and layout, [`board.json`](v41/board.json) |
+| [`v5/`](v5/README.md) | V5, *Multiplat AV processor* (2006), by Casainho, for Cabovisão and TV Cabo: V41-compatible (same port functions, V41 firmware runs unchanged) plus audio switching (4053) and LM393 sync line / white level comparators | notes, EAGLE schematic and layout, parts list, schematic and PCB pictures, [`board.json`](v5/board.json) |
+| [`v6/`](v6/README.md) | V6, revision of the V5 by Casainho (Cabovisão and TV Cabo): same MCU wiring, solder jumpers SJ2–SJ5 to bypass the L1–L4 filters | notes, EAGLE schematic, schematic picture, [`board.json`](v6/board.json) |
+| [`cv11/`](cv11/README.md) | CV11 (2005), for Cabovisão, probably by Gremlins (not confirmed): a different design: fixed crystal (no VCXO), 4051 on PD2–PD4, MCU-switched audio (VOL, SOMN, SOMI); runs its own firmware | notes, EAGLE schematic and two layouts, parts list (*Lista de material*), schematic and PCB pictures, [`board.json`](cv11/board.json) |
+| [`phasor/`](phasor/README.md) | Phasor (2010), Linus Åkesson's demo board: ATmega88 at 17.73447 MHz, no video input, no mux: two PORTD nibble DACs alternated by Timer1 make a colour PAL signal, a 6-bit PORTC DAC the sound | notes, board photo, schematic redrawn with IEC symbols (the author's ASCII schematic and layout are in [`firmware/phasor/schematics/`](../firmware/phasor/schematics/schematic.txt)), [`board.json`](phasor/board.json) |
 
 The V5, V6, CV11 and Phasor `board.json` files were read from schematics, not measured. V5 and V6 keep the
 V41 signal names on the same ports, except the 4051 select lines: they run in reverse order (PD5 drives A, named

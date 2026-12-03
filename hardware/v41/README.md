@@ -3,7 +3,8 @@
 The box that ran both firmwares: one small board with two SCART connectors, an **AT90S1200**
 microcontroller and a **4051** analog multiplexer that picks, many times per line, which version of
 the signal goes to the TV. Known in Portugal as *Processador de Vídeo Multifunções*, *Dejav* and
-*Box TVRabo*. Made for **TV Cabo**, a Portuguese cable TV operator of the time.
+*Box TVRabo*. Made for **TV Cabo**, a Portuguese cable TV operator of the time. Original design by **Gremlins**
+(Luis), also the author of its [decoder firmware](../../firmware/v41-encoder+decoder/README.md).
 
 ![The assembled board: SCART X1 (in) and X2 (out), the 20-pin socket of the AT90S1200, the regulators and the 10 MHz crystal](pcb.jpg)
 

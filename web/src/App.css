@@ -230,6 +230,38 @@ main h3 {
   gap: 6px;
 }
 
+/* Show / hide a video panel: the Source TV (left of the presets) and each TV screen (TV1, TV2, … on the right). */
+.tv-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 33px;
+  padding: 0 8px;
+  border: 1px solid #36444b;
+  border-radius: 6px;
+  background: #151d24;
+  color: #6f8287;
+  font: 600 11px 'IBM Plex Mono', monospace;
+  cursor: pointer;
+
+  .tv-icon {
+    width: 19px;
+    height: 19px;
+  }
+  &[aria-pressed='true'] {
+    border-color: #2f6f63;
+    color: var(--cyan);
+  }
+  &:hover {
+    border-color: var(--cyan);
+  }
+}
+
+.tv-toggles {
+  display: flex;
+  gap: 6px;
+}
+
 .run-controls .run {
   margin-left: 0;
 }
@@ -253,10 +285,11 @@ main h3 {
 
 .panels {
   display: grid;
-  /* --columns: the Original picture plus one TV screen per firmware program, at most three per row. */
+  /* --columns: the Source TV plus one TV screen per firmware program (the open ones), at most three per row. */
   grid-template-columns: repeat(var(--columns, 3), minmax(0, 1fr));
   gap: 12px;
-  padding: 16px 28px;
+  /* No padding above / below: the drop slots make the gaps. */
+  padding: 0 28px;
 
   .video-panel {
     min-width: 0;
@@ -302,29 +335,29 @@ main h3 {
     }
   }
 
-  &.expanded {
-    grid-column: 1 / -1;
-  }
-
-  &:has(.video-panel.expanded) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  &:has(.video-panel.expanded) .video-panel:not(.expanded) {
-    display: none;
-  }
-
-  .video-panel.expanded {
-    grid-column: 1 / -1;
-    /* Keep 4:3 and fit the window height. */
-    width: min(100%, calc((100vh - 200px) * 4 / 3));
-    justify-self: center;
-  }
-
   .video-panel {
     display: inherit;
     /* Panels without a format label are stretched to the row height: keep header + screen at the top. */
     align-content: start;
+    /* A wide cell (e.g. one screen in a large window) keeps the whole panel within the window height: the 4:3
+       screen is at most the window height minus the header, the format label and a margin; centred in its cell. */
+    width: min(100%, calc((100dvh - 110px) * 4 / 3));
+    justify-self: center;
+  }
+
+  /* A closed Source TV stays on the page (its player feeds the firmware), out of the layout. */
+  .video-panel.closed {
+    display: none;
+  }
+
+  .video-panel header .panel-close {
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+
+    &:hover {
+      color: #ff6b6b;
+    }
   }
 
   .panel-tools {
@@ -368,12 +401,26 @@ main h3 {
   cursor: grab;
 }
 
-.drop-before {
-  box-shadow: inset 0 3px 0 var(--cyan);
-}
+.drop-slot {
+  /* The gap between the toolbar and the sections, and between sections (no section margins). */
+  height: 16px;
+  display: flex;
+  align-items: center;
+  padding-inline: 28px;
 
-.drop-after {
-  box-shadow: inset 0 -3px 0 var(--cyan);
+  /* While a panel is dragged: a dashed line where it can go, a solid one where it will go. */
+  &::before {
+    content: '';
+    flex: 1;
+    border-top: 2px dashed transparent;
+  }
+  &.possible::before {
+    border-top-color: #36444b;
+  }
+  &.target::before {
+    border-top: 3px solid var(--cyan);
+    box-shadow: 0 0 8px rgba(80, 227, 194, 0.6);
+  }
 }
 
 /* Scope: trace toggles in the left menu, the frame trace on the right. */
@@ -713,6 +760,9 @@ main h3 {
   .panels {
     padding-inline: 12px;
   }
+  .drop-slot {
+    padding-inline: 12px;
+  }
   .page-panel {
     margin-inline: 12px;
   }
@@ -775,6 +825,10 @@ main h3 {
   .source-presets,
   .source-link {
     flex: 1 1 100%;
+  }
+  /* The Source TV button keeps its place left of the presets. */
+  .source-presets {
+    flex-basis: calc(100% - 52px);
   }
   .source-button,
   .run {
@@ -1184,7 +1238,7 @@ main h3 {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: 280px minmax(0, 1fr);
 }
 
 .docs-menu {
@@ -1198,30 +1252,29 @@ main h3 {
   scrollbar-width: thin;
 
   button {
-    width: 100%;
     border: 0;
     background: none;
     text-align: left;
     cursor: pointer;
   }
-  .docs-entry > button {
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  /* One row of the tree: expand toggle, then the label that opens the document / chapter. */
+  .docs-node {
     display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 10px 18px;
-    color: #c9d5d8;
+    align-items: flex-start;
+    padding-right: 10px;
+    color: #9fb0b4;
 
-    strong {
-      font-size: 14px;
-      font-weight: 600;
-    }
-    span {
-      color: #7f9297;
-      font-size: 11px;
-    }
     &:hover {
       background: #141e25;
       color: #fff;
+    }
+    &.current {
+      color: #dfe8ea;
     }
     &.active {
       background: #17232a;
@@ -1229,22 +1282,66 @@ main h3 {
       box-shadow: inset 3px 0 var(--cyan);
     }
   }
-  /* Group label (Hardware, Firmware) above the first entry of each kind. */
-  .docs-group {
-    display: block;
-    padding: 14px 18px 6px;
+  .docs-toggle {
+    flex: none;
+    width: 18px;
+    padding: 6px 0;
     color: #5f7378;
-    font: 600 10px var(--mono);
+    font-size: 11px;
+    line-height: 1.35;
+    text-align: center;
+
+    &:is(button):hover {
+      color: var(--cyan);
+    }
+  }
+  .docs-label {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 5px 4px;
+    color: inherit;
+    font-size: 12px;
+    line-height: 1.35;
+
+    strong {
+      font-weight: 500;
+      overflow-wrap: anywhere;
+    }
+    span {
+      color: #7f9297;
+      font-size: 11px;
+    }
+  }
+  .docs-node.active .docs-label strong {
+    color: var(--cyan);
+  }
+  /* Sections: Analog Video Lab, Firmware, Hardware. */
+  .docs-tree > li + li {
+    margin-top: 6px;
+  }
+  .docs-node.section .docs-label strong {
+    font: 600 11px var(--mono);
     letter-spacing: 0.08em;
     text-transform: uppercase;
   }
-  /* Other Markdown files of a folder (e.g. PROTOCOL.md), under its README. */
-  .docs-entry.sub > button {
-    padding-left: 30px;
-
-    strong {
-      font-size: 13px;
-    }
+  .docs-node.section .docs-label span,
+  .docs-node.chapter .docs-label span {
+    display: none;
+  }
+  .docs-node.doc .docs-label strong {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .docs-node.chapter .docs-label {
+    padding-block: 3px;
+  }
+  .docs-node.about {
+    margin-top: 8px;
+    border-top: 1px solid var(--line);
+    padding-top: 6px;
   }
   .docs-source {
     margin: auto 18px 4px;
@@ -1252,24 +1349,6 @@ main h3 {
     color: #7f9297;
     font: 11px var(--mono);
     overflow-wrap: anywhere;
-
-    &:hover {
-      color: var(--cyan);
-    }
-  }
-}
-
-.docs-toc {
-  margin: 2px 0 8px;
-  padding: 0;
-  list-style: none;
-
-  button {
-    display: block;
-    padding: 5px 18px 5px 30px;
-    color: #9fb0b4;
-    font-size: 12px;
-    line-height: 1.35;
 
     &:hover {
       color: var(--cyan);
@@ -1524,28 +1603,17 @@ main h3 {
   .page-panel.docs-panel {
     inset: 6px;
   }
-  /* The file menu becomes a row of tabs above the text; the section list is hidden. */
+  /* The menu tree goes above the text, in a short scrolling box. */
   .docs-body {
     grid-template-columns: 1fr;
     grid-template-rows: auto minmax(0, 1fr);
   }
   .docs-menu {
-    flex-direction: row;
-    overflow-x: auto;
-    padding: 0;
+    max-height: 38vh;
+    padding: 6px 0;
     border-right: 0;
     border-bottom: 1px solid var(--line);
 
-    .docs-entry > button {
-      padding: 8px 14px;
-      white-space: nowrap;
-
-      &.active {
-        box-shadow: inset 0 -3px var(--cyan);
-      }
-    }
-    .docs-toc,
-    .docs-group,
     .docs-source {
       display: none;
     }
@@ -1567,7 +1635,7 @@ main h3 {
 
 /* Page panels (MCU emulator, scope): rounded card with a header and a body. */
 .page-panel {
-  margin: 0 28px 16px;
+  margin: 0 28px;
   border: 1px solid var(--line);
   border-radius: 7px;
   background: #111820;

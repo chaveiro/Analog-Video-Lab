@@ -3,7 +3,9 @@
 The firmware of the [CV11 board](../../hardware/cv11/README.md): the board's original decoder, kept as its flash
 image [`CV11f.hex`](CV11f.hex) with a source reconstructed from it ([`CV11f.asm`](CV11f.asm), commented), and a
 new compatible encoder ([`cv11-encoder.asm`](cv11-encoder.asm)) that produces the coded signal the decoder
-expects. Manifest: [`firmware.json`](firmware.json) (board `cv11`, two AT90S1200 at 10 MHz).
+expects. Manifest: [`firmware.json`](firmware.json) (board `cv11`, two AT90S1200 at 10 MHz). The original
+decoder's author was probably **Gremlins**, also the author of the [V41 decoder](../v41-encoder+decoder/README.md)
+(not confirmed).
 
 > Status: checked in the lab emulator only, not on hardware. The decoder's source and everything below about how
 > it works were read from its disassembly, then confirmed by running the image in the emulator; the encoder was

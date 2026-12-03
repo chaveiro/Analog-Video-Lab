@@ -5,8 +5,66 @@ Two programs for the **same board** (see [the hardware notes](../../hardware/v41
 firmware, the encoder is a new program that produces the coded signal the decoder expects. The coded
 signal itself is described in [the protocol notes](PROTOCOL.md).
 
-> Both programs were checked only in emulation (the Python emulator in `sim/` and the browser lab in
-> `web/`), not on real hardware.
+
+
+## About the V41 decoder project
+
+The **V41** was a small video processor built around an Atmel AT90S1200
+microcontroller, a 4051 analog multiplexer, 4066 analog switches and a 10 MHz crystal pulled to lock onto the incoming line synchronisation.
+
+It circulated in Portugal under several names, including,
+**Processador de Vídeo Multifunções**, **Dejav** and **"Box TVRabo"** 
+from arround 1997 until arround 2007. 
+
+This repository preserves its firmware and schematic and adds a compatible encoder.
+
+![Photo](hardware/v41/pcb.jpg)
+
+Boxes like this were used in Portugal to descramble analog pay-TV channels without authorisation, until the cable
+operators moved to digital. The decoder presented here is a real source code that was shared on the internet at the time, the original autor name is Luis and used the nick name **Gremlins** in foruns at the time (2002-2006). He also designed the
+[V41 board](../../hardware/v41/README.md).
+
+The box watched the line sync and re-inverted the parts of the picture that the operator had inverted, namely the video and the colour burst. One data line per field (lines 5 and 317) told it which parts to flip.
+Other variations also scrambled audio.
+
+This repository is a technical and historical preservation of that design.
+
+It contains:
+
+- the decoder firmware, with its original (Portuguese) comments;
+- a new encoder, so the same hardware can also produce a coded signal;
+- an optional shared-key mode, so that only paired encoder and decoder boards
+  decode each other;
+- the schematic, protocol notes, and an emulator with tests;
+- the **Analog Video Lab**, a browser laboratory that runs both firmwares in real time on PAL video.
+
+It is aimed at retro-video enthusiasts, people studying analog TV and embedded
+firmware, and anyone who wants a private, self-contained scrambler / descrambler
+pair for their own signals. 
+
+
+### Known Enforcement, 2004–2007
+
+| Date | Event |
+|---|---|
+| Feb 2004 | TV Cabo files more than 50 complaints with the police about  piracy equipments (*Público* headline). |
+| 25 Mar 2004 | During the Inter Milan–Benfica match on SportTV, TV Cabo changes the code and synchronisation on illegal digital units. *Correio da Manhã* reports measures aimed at "caixas caseiras ilegais" (illegal home-made boxes) and any unit TV Cabo did not sell. A TV Cabo source calls it the first yellow card against piracy. However, the internet community was not discouraged, by the next morning, someone had already found a way around the change (a v42 closed souce, not the provided here), which was then sold at high prices on electronics stores.|
+| Sep 2005 | Three suspects are arrested in operations in Cascais, Leiria and Porto, with dozens of "boxes", computers and software CDs seized. Illegal access is said to sell for about €100 or less. The tip-offs came from FEVIP, the video publishers' anti-piracy association. |
+| Oct 2006 | The Council of Ministers approves a decree, later Decreto-Lei 176/2007, that also punishes private users of "ilegal devices", with fines of roughly €500 to €3,740. The government estimates 40,000 to 80,000 illegal connections, and Portugal Telecom reports more than 250 crime process under way. |
+| May 2007 | TV Cabo announces a €15 million card swap for its digital customers (about 800,000). |
+| Dec 2007 | The first convictions are reported: two men from a shop in Valongo receive 80 days of effective prison for altering equipment to unlock TV Cabo channels. |
+
+
+## What it does
+
+The decoder locks to the 15.625 kHz line sync, counts lines, and when it sees
+the reference pulse pairs it enters *coded mode*. In coded mode the picture is
+inverted (video and/or burst, window by window) and two **data lines** (5 and
+317) tell it, field by field, which parts are inverted; it re-inverts them with
+the 4051. The encoder does the reverse: from a clean PAL input it regenerates
+sync/burst/video windows and inserts the reference pulses and data lines.
+
+
 
 | File | What it is |
 |---|---|

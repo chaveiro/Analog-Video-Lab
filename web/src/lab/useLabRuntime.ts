@@ -151,8 +151,9 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
     setStatus('Emulators reset · firmware and EEPROM reload on the next start')
   }
 
-  /** Load a firmware folder on the given boards (flash and EEPROM from its firmware.json); `start` runs it. */
-  const loadFirmware = async (folder: string, overrides: BoardOverrides = {}, startAfter = false): Promise<boolean> => {
+  /** Load a firmware folder on the given boards (flash and EEPROM from its firmware.json); `start` runs it;
+   *  `remember` = false leaves the last firmware stored in this browser as it was (a page link's firmware). */
+  const loadFirmware = async (folder: string, overrides: BoardOverrides = {}, startAfter = false, remember = true): Promise<boolean> => {
     const entry = firmwareEntry(folder)
     if (!entry) {
       setStatus(`Firmware ${folder} not found`)
@@ -182,7 +183,7 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
         hexSource: Object.fromEntries(lab.programs.map((program) => [program.id, program.manifest.hex])),
         eeprom: Object.fromEntries(images.map((image) => [image.id, image.eeprom])),
       }))
-      storeFirmware({ folder, boards: overrides })
+      if (remember) storeFirmware({ folder, boards: overrides })
       const boards = [...new Set(lab.programs.map((program) => program.board?.name ?? program.boardId))].join(', ')
       setStatus(`${entry.manifest.name} loaded on ${boards}${lab.warnings ? ` · ${lab.warnings} warning${lab.warnings > 1 ? 's' : ''}` : ''}`)
       if (startAfter) start()

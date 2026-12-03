@@ -37,7 +37,8 @@ From the author's notes and the sources (`src/video.S`, `src/main.S`):
   through two diodes they pick which PORTD nibble DAC drives the output, so one `out PORTD` sets both halves of
   the carrier and the hardware alternates them.
 - **Line interrupt.** Timer0 in CTC mode interrupts every 227 cycles (OCR0A = 226); the handler reads TCNT0 to
-  remove the interrupt latency, serves one interrupt in five (1135 cycles = one line) and skips the others. Each
+  remove the interrupt latency (it must read 17..24, or the delay loop runs away: a useful check of an emulator's
+  interrupt timing), serves one interrupt in five (1135 cycles = one line) and skips the others. Each
   line it runs the sound routine (one sample to PORTC), writes the line sync, then the colour burst (PORTD
   `0x22` / `0x33` / `0x44` every cycle, the burst phase swapped every two lines) and jumps to the effect's line
   routine. The fields are progressive, 313 lines each (no half-line offset), with 2 µs equalizing and 30 µs broad

@@ -28,6 +28,15 @@ function SourceVideo({ onVideo, onSize }: { onVideo: (video: HTMLVideoElement | 
   return <video ref={onVideo} playsInline controls autoPlay loop onLoadedMetadata={(event) => onSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight })} />
 }
 
+/** A small TV set (antenna, screen): the toolbar buttons that show / hide the Source TV and the TV screens. */
+export function TvIcon() {
+  return <svg className="tv-icon" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M8 2.5l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    <rect x="2.5" y="6.5" width="19" height="13.5" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+    <rect x="5.5" y="9.5" width="13" height="7.5" rx="1" fill="currentColor" opacity="0.35" />
+  </svg>
+}
+
 /** Compact per-panel view toggles: raw signal ↔ TV picture, B&W ↔ colour. Each button shows the current mode. */
 function PanelViewToggles({ title, view, driver, onChange }: { title: string; view: PanelView; driver: VideoStandardDriver; onChange: (view: PanelView) => void }) {
   const raw = view.displayMode === 'raw'
@@ -143,7 +152,7 @@ function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displ
   </>
 }
 
-/** One video panel: the original source, or a TV screen showing a firmware program's output. */
+/** One video panel: the Source TV (the source picture), or a TV screen showing a firmware program's output. */
 export function VideoPanel({
   title,
   driver,
@@ -157,8 +166,8 @@ export function VideoPanel({
   view,
   onViewChange,
   audio,
-  expanded,
-  onToggleExpanded,
+  onClose,
+  closed = false,
   rasterCursor = null,
   headerProps,
   onConnectRenderer,
@@ -168,7 +177,7 @@ export function VideoPanel({
   driver: VideoStandardDriver
   /** Video driver name for the render worker (board.json `videoDriver`). */
   driverName: string
-  /** TV screens only; without it the panel is the Original picture. */
+  /** TV screens only; without it the panel is the Source TV. */
   screen?: TvScreen
   /** The program drives a valid mux output (TV screens). */
   valid?: boolean
@@ -183,8 +192,10 @@ export function VideoPanel({
   onViewChange?: (view: PanelView) => void
   /** Audio button, when the firmware handles audio on this panel's path. */
   audio?: PanelAudio
-  expanded: boolean
-  onToggleExpanded: () => void
+  /** × in the header: close the panel (reopened from its toolbar TV button). */
+  onClose?: () => void
+  /** Closed but kept on the page, hidden (the Source TV: its player keeps feeding the firmware). */
+  closed?: boolean
   rasterCursor?: { x: number; y: number } | null
   /** Drag handle props: dragging a video header moves the whole video row. */
   headerProps?: HTMLAttributes<HTMLElement>
@@ -211,8 +222,8 @@ export function VideoPanel({
     else void screenRef.current?.requestFullscreen().catch(() => undefined)
   }
 
-  return <section className={`video-panel ${isOriginal ? 'original' : 'tv'}${expanded ? ' expanded' : ''}`}>
-    <header {...headerProps}><span>{title}</span><div className="panel-tools">{view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} />}{audio && <AudioToggle title={title} audio={audio} />}<button className="panel-expand" aria-label={expanded ? `Restore ${title}` : `Expand ${title}`} title={expanded ? `Restore ${title}` : `Expand ${title}`} onClick={onToggleExpanded}>{expanded ? '↙' : '↗'}</button>{document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}</div></header>
+  return <section className={`video-panel ${isOriginal ? 'original' : 'tv'}${closed ? ' closed' : ''}`} aria-hidden={closed || undefined}>
+    <header {...headerProps}><span>{title}</span><div className="panel-tools">{view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} />}{audio && <AudioToggle title={title} audio={audio} />}{document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}{onClose && <button className="panel-close" aria-label={`Close ${title}`} title={`Close ${title} (reopen it from its TV button on the toolbar)`} onClick={onClose}>×</button>}</div></header>
     <div className="screen" ref={screenRef} onDoubleClick={isOriginal ? undefined : toggleFullscreen}>
       {isOriginal && stillUrl
         ? <div className="bitmap-source"><img src={stillUrl} alt={sourceLabel} onLoad={(event) => setMediaSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} /></div>
