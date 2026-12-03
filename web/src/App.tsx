@@ -8,7 +8,7 @@ import { DEFAULT_VIDEO_DRIVER, videoDriverFor } from './video-driver/videoStanda
 import { chainTimelines, SOURCE } from './lab/labConfig'
 import { DEFAULT_FIRMWARE, firmwareEntry } from './lab/manifests'
 import { storedFirmware, useLabRuntime } from './lab/useLabRuntime'
-import { audioPanels, defaultAudible, useLabAudio } from './lab/useLabAudio'
+import { audioPanels, defaultAudible, makesSoundPath, useLabAudio } from './lab/useLabAudio'
 import { FirmwareEmulatorPanel } from './panels/FirmwareEmulatorPanel'
 import { FirmwarePanel } from './panels/FirmwarePanel'
 import type { UiFps } from './panels/FirmwareStatus'
@@ -145,9 +145,9 @@ function App() {
   const { readAudio } = useLabAudio({ video: sourceVideo, lab: loaded?.lab, snapshot, driver, audible, sound: soundOn, scopeAudio: scopeOpen && scopeAudio })
   const withAudio = useMemo(() => audioPanels(loaded?.lab), [loaded?.lab])
   const panelAudio = (panel: string) => withAudio.has(panel) ? {
-    on: audible[panel] ?? defaultAudible(panel),
+    on: audible[panel] ?? defaultAudible(panel, loaded?.lab),
     onToggle: () => {
-      const on = !(audible[panel] ?? defaultAudible(panel))
+      const on = !(audible[panel] ?? defaultAudible(panel, loaded?.lab))
       // One panel is heard at a time: unmuting one mutes the others (no doubled sound).
       setAudible(on ? Object.fromEntries([...withAudio].map((each) => [each, each === panel])) : { ...audible, [panel]: false })
       // ☰ Sound mutes the player that feeds every panel: switching a panel on switches it on too.
@@ -400,9 +400,9 @@ function App() {
       color: TRACE_COLORS[index % TRACE_COLORS.length],
       chain: chainTimelines(snapshot, program),
       valid: snapshot?.boards[program.id]?.valid ?? false,
-      audio: sourceVideo !== null && withAudio.has(program.id),
+      audio: (sourceVideo !== null || makesSoundPath(loaded?.lab, program)) && withAudio.has(program.id),
     })),
-  ] : [], [scopeOpen, screens, snapshot, sourceVideo, withAudio])
+  ] : [], [scopeOpen, screens, snapshot, sourceVideo, withAudio, loaded?.lab])
 
   /** Header props that make a section draggable. */
   const dragHandle = (id: SectionId): HTMLAttributes<HTMLElement> => ({
@@ -462,7 +462,7 @@ function App() {
           idleHint={`Run ${program.name}${upstream.length ? ` (fed by ${upstream.join(' → ')})` : ''} to show its ${program.output.toUpperCase()} output`}
           sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels}
           view={panelViews[program.id] ?? DEFAULT_VIEW} onViewChange={(view) => setPanelViews((views) => ({ ...views, [program.id]: view }))}
-          audio={sourceVideo ? panelAudio(program.id) : undefined}
+          audio={sourceVideo || makesSoundPath(loaded?.lab, program) ? panelAudio(program.id) : undefined}
           onConnectRenderer={connectRenderer} expanded={expandedPanel === program.id} onToggleExpanded={toggleExpanded(program.id)}
           rasterCursor={scopeOpen && scopeCursor ? driver.screenPosition(scopeCursor.line, scopeCursor.u, (panelViews[program.id] ?? DEFAULT_VIEW).displayMode) : null} headerProps={dragHandle('videos')} />
       })}

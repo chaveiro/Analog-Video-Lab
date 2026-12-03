@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { NO_AUDIO_DRIVER } from '../audio-driver/audioDrivers'
+import { NO_AUDIO_DRIVER, audioDriverNamed } from '../audio-driver/audioDrivers'
 import { AUDIO_CHAIN_PROCESSOR, type AudioChainMessage, type AudioChainOptions, type AudioStageState } from '../audio-driver/audioStage'
 import workletUrl from '../audio-driver/audioWorklet.ts?worker&url'
 import type { LabSnapshot } from '../avr-emulator/labRuntime'
@@ -11,12 +11,20 @@ import { SOURCE, type LabConfig, type LabProgram } from './labConfig'
  * gets a chain node (audioWorklet.ts) that runs the source audio through each program on the screen's path
  * (source -> encoder -> decoder, as for the video), each with its audio driver on that board's recorded audio
  * controls. The Original and every TV screen have their own gain, so each can be muted on its own. The source
- * player's mute (☰ Sound) stays the master: it silences the graph's input.
+ * player's mute (☰ Sound) stays the master: it silences the graph's input. A board that makes its own sound (a
+ * generator audio driver, e.g. the Phasor's DAC) needs no player: its chains run from silence.
  */
 
 const handlesAudio = (program: LabProgram) => program.audioDriver !== NO_AUDIO_DRIVER
-/** Default when the user has not chosen: the Original is heard (as before), the TV screens are muted. */
-export const defaultAudible = (panel: string) => panel === SOURCE
+const makesSound = (program: LabProgram) => audioDriverNamed(program.audioDriver)?.generator === true
+/** Default when the user has not chosen: the screen of the first program that makes its own sound, else the
+ *  Original (as before); the other panels are muted. */
+export const defaultAudible = (panel: string, lab?: LabConfig) => panel === (lab?.programs.find(makesSound)?.id ?? SOURCE)
+/** A program on the path to `program`'s screen makes its own sound: its chain plays without a source player. */
+export function makesSoundPath(lab: LabConfig | undefined, program: Pick<LabProgram, 'chain' | 'id'>): boolean {
+  const byId = new Map(lab?.programs.map((each) => [each.id, each]))
+  return [...program.chain, program.id].some((id) => { const each = byId.get(id); return each ? makesSound(each) : false })
+}
 const RAMP_S = 0.02
 
 /** Panels with an audio button: the Original when the firmware handles audio, and each TV screen whose chain does. */
@@ -57,19 +65,24 @@ export function useLabAudio({ video, lab, snapshot, driver, audible, sound, scop
   /** Bumped when the graph is (re)built, so gains and controls are applied to the new nodes. */
   const [graph, setGraph] = useState(0)
   const firmwareAudio = lab?.programs.some(handlesAudio) ?? false
+  const generatorAudio = lab?.programs.some(makesSound) ?? false
 
   // Build the graph for the current player and firmware: the Original taps the player, each TV screen its own
   // chain node (every program on the screen's path, run in one worklet so the stages share one sample clock).
   useEffect(() => {
-    if (!video) return
+    // Without a player only a firmware that makes its own sound has anything to play.
+    if (!video && !generatorAudio) return
     const sources = sourcesRef.current
     // A firmware without audio leaves an unrouted player alone (it plays as it always did).
-    if (!firmwareAudio && !sources.has(video)) return
+    if (video && !firmwareAudio && !sources.has(video)) return
     const context = contextRef.current ??= new AudioContext()
-    let source = sources.get(video)
-    if (!source) {
-      source = context.createMediaElementSource(video)
-      sources.set(video, source)
+    let source: MediaElementAudioSourceNode | null = null
+    if (video) {
+      source = sources.get(video) ?? null
+      if (!source) {
+        source = context.createMediaElementSource(video)
+        sources.set(video, source)
+      }
     }
     const created: AudioNode[] = []
     const chains = chainsRef.current
@@ -89,7 +102,7 @@ export function useLabAudio({ video, lab, snapshot, driver, audible, sound, scop
       analysers.set(panel, analyser)
       created.push(gain, analyser)
     }
-    tap(SOURCE, source)
+    if (source) tap(SOURCE, source)
     let cancelled = false
     if (lab && firmwareAudio) {
       moduleRef.current ??= context.audioWorklet.addModule(workletUrl)
@@ -104,7 +117,7 @@ export function useLabAudio({ video, lab, snapshot, driver, audible, sound, scop
             frameCycles: driver.frameCycles,
           }
           const node = new AudioWorkletNode(context, AUDIO_CHAIN_PROCESSOR, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: options })
-          source.connect(node)
+          source?.connect(node)
           created.push(node)
           chains.set(program.id, { node, stages })
           tap(program.id, node)
@@ -115,17 +128,17 @@ export function useLabAudio({ video, lab, snapshot, driver, audible, sound, scop
     setGraph((count) => count + 1)
     return () => {
       cancelled = true
-      source.disconnect()
+      source?.disconnect()
       for (const node of created) node.disconnect()
       chains.clear()
       gains.clear()
       analysers.clear()
     }
-  }, [video, lab, firmwareAudio, driver])
+  }, [video, lab, firmwareAudio, generatorAudio, driver])
 
   /** Panel heard. A firmware without audio has no audio buttons: the Original (a player already routed into the graph
    *  by an earlier firmware) is then always heard, as an unrouted player would be. */
-  const heard = useCallback((panel: string) => firmwareAudio ? (audible[panel] ?? defaultAudible(panel)) : panel === SOURCE, [audible, firmwareAudio])
+  const heard = useCallback((panel: string) => firmwareAudio ? (audible[panel] ?? defaultAudible(panel, lab)) : panel === SOURCE, [audible, firmwareAudio, lab])
   /** A chain runs only while its screen is heard (with ☰ Sound on) or the scope shows the audio: muted chains cost no CPU. */
   const chainActive = useCallback((panel: string) => scopeAudio || (sound && heard(panel)), [scopeAudio, sound, heard])
 

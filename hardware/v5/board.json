@@ -3,6 +3,7 @@
   "id": "v5",
   "name": "V5",
   "description": "Multiplat AV processor (2006), for Cabovisão and TV Cabo (Cabovisão also scrambled the audio): the V41 video path with the same MCU pin functions, so V41 firmware runs unchanged, plus audio switching (4053, SOM_INV / SOM_DIR) and two LM393 comparators (sync line, white level). The 4051 select lines are wired in reverse order (SEL1 = PD5 on A), which keeps the V41 mux codes. Read from schematic-v5.png; the second MCU footprint IC8_V6 had another pin mapping, for a V6 Cabovisão firmware.",
+  "boardDriver": "mux-4051",
   "videoDriver": "pal",
   "audioDriver": "spectralInversion-v6",
   "video": {

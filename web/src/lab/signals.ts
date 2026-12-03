@@ -6,6 +6,7 @@
 
 /** How a signal is used: mux input / select, an input derived from the video, a clock, or an observed output. */
 export type SignalRole = 'mux input' | 'mux select' | 'comparator' | 'digital input' | 'clock' | 'audio control' | 'output'
+  | 'video DAC' | 'DAC select' | 'audio DAC'
 export type SignalSupport = { role: SignalRole; note: string }
 
 /** Signals the AVR board model itself handles: the crystal and its VCXO pull. */

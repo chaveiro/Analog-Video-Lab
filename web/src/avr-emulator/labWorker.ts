@@ -38,6 +38,7 @@ export type LabRequest =
 
 /** Firmware worker → UI. */
 export type LabReply = { type: 'snapshot'; snapshot: LabSnapshot; droppedFrames: number; running: RunState }
+  | { type: 'error'; message: string }
 
 const LOOP_INTERVAL_MS = 16
 const MAX_LOOP_ELAPSED_MS = 100
@@ -164,6 +165,11 @@ const startRuntime = () => {
   workers = new Map(programs.map((program) => {
     const worker = new Worker(new URL('./boardWorker.ts', import.meta.url), { type: 'module' })
     worker.onmessage = ({ data }: MessageEvent<BoardReply>) => { if (current === generation) onBoardMessage(program.id, data) }
+    // A board that fails (e.g. a board.json naming an unknown board driver) stops the lab with its message.
+    worker.onerror = (event) => {
+      event.preventDefault()
+      if (current === generation) scope.postMessage({ type: 'error', message: `${program.id}: ${event.message || 'board worker failure'}` } satisfies LabReply)
+    }
     const pixels = pixelsCopy()
     worker.postMessage({ type: 'start', config: program, driver: driverName, pixels } satisfies BoardRequest, pixels ? [pixels] : [])
     return [program.id, worker]

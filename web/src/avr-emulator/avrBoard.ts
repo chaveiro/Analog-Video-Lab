@@ -1,16 +1,20 @@
 import { CPU, avrInstruction } from 'avr8js'
 import { parseIntelHex } from './ihex'
-import { mcuProfile, parsePortPin, type McuProfile } from './mcu'
-import { MUX, isConnectedMux, muxTimeline, type MuxCode, type MuxEvent, type MuxTimeline, type VideoStandardDriver } from '../video-driver/videoDriver'
+import { mcuProfile, parsePortPin, type McuProfile, type TimerInterrupt } from './mcu'
+import { EventLog } from './eventLog'
+import { MUX, isConnectedMux, type MuxTimeline, type VideoStandardDriver } from '../video-driver/videoDriver'
+import { boardDriverNamed } from '../board-driver/boardDrivers'
+import { createOutputState, type BoardMcu, type PinWave } from '../board-driver/boardDriver'
 import type { BoardWiring, PortBit } from '../lab/wiring'
 import type { AudioControlTimeline } from '../audio-driver/audioDriver'
 
 /**
  * One emulated board: an AVR core (avr8js plus the timing quirks of its MCU profile) running one firmware
- * program, wired as its board.json says. The core only knows MCU ports; the wiring turns port bits into board
- * signals (mux select, VCXO pull, audio controls) and the video driver feeds the board inputs (comparator,
- * digital inputs) from the composite at the board's video input: the source, through the mux stages of the
- * boards upstream (`inputStages`, fed with `feedInput`).
+ * program, wired as its board.json says. The core only knows MCU ports; the board driver (board.json
+ * `boardDriver`: a 4051 mux, the Phasor DACs) turns port latches and timer outputs into the board's video output,
+ * the wiring turns port bits into the other board signals (VCXO pull, audio controls), and the video driver feeds
+ * the board inputs (comparator, digital inputs) from the composite at the board's video input: the source, through
+ * the stages of the boards upstream (`inputStages`, fed with `feedInput`).
  */
 
 /** Factory state: every EEPROM byte erased to 0xFF. */
@@ -59,7 +63,8 @@ export type CoreStatus = {
   muxChannel: number | null
 }
 
-/** Mux switches and their source times: what a board downstream receives at its video input. */
+/** Output switches and their source times: what a board downstream receives at its video input (a `levelPair`
+ *  output is passed on as its mean DC level: the boards downstream do not see the carrier). */
 export type MuxWrites = { cycles: Float64Array; codes: Uint8Array; levels: Float32Array }
 
 /** One board's part of a snapshot, taken at source time `time`. */
@@ -114,11 +119,13 @@ const ACO = 0x20
 /** EECR bit 0: EEPROM read enable. */
 const EERE = 0x01
 const EEPROM_ERASED = 0xff
-/** TIFR/TIMSK bit 1: Timer0 overflow. */
-const TOV0 = 0x02
-/** TCCR0 CS02..CS00 = 001: Timer0 counts every CPU clock. */
-const TIMER0_CS_MASK = 0x07
-const TIMER0_CK = 0x01
+/** Timer clock select = 001: the timer counts every CPU clock. */
+const TIMER_CK = 0x01
+/** Timer1 fast PWM modes the emulator runs: WGM 14 (TOP = ICR1) and 15 (TOP = OCR1A). */
+const WGM_FAST_PWM_ICR = 14
+const WGM_FAST_PWM_OCRA = 15
+/** STS / ST to an extended I/O register: the new value takes effect when the 2-cycle instruction ends. */
+const STORE_CYCLES = 2
 /** The mux output follows a port write once the OUT instruction has completed. */
 const MUX_SETTLE_CYCLES = 1
 /** SEI and RETI: the AVR executes one more instruction before servicing an interrupt. */
@@ -139,12 +146,9 @@ function programFlash(flash: Uint16Array, hex: string) {
   flash.set(words.subarray(0, flash.length))
 }
 
-/** Drop the leading entries older than `fromCycle`. */
-function dropOld<T extends { cycle: number }>(events: T[], fromCycle: number) {
-  let count = 0
-  while (count < events.length && events[count].cycle < fromCycle) count++
-  if (count > 0) events.splice(0, count)
-}
+/** avr8js interrupt of a timer interrupt in the profile's flag / mask registers. */
+const timerInterrupt = ({ vector, mask }: TimerInterrupt, tifr: number, timsk: number): InterruptConfig =>
+  ({ address: vector, flagRegister: tifr, flagMask: mask, enableRegister: timsk, enableMask: mask })
 
 /**
  * What runs on every instruction, in one object handed to module-level functions (as one shape for every
@@ -163,21 +167,43 @@ type Core = {
   stackOverflows: number
   watchdogResets: number
   portWrites: number
-  tccr0: number
-  tcnt0: number
+  /** Timer0: its counter (data address), mode (kept up to date by the control register writes: `TIMER0_STOPPED`,
+   *  `TIMER0_NORMAL` or `TIMER0_CTC`) and CTC top (OCR0A). */
+  t0Tcnt: number
+  t0Mode: number
+  t0Top: number
   hardwareStack: number
   interruptExtraCycles: number
   timer0Overflow: InterruptConfig
+  timer0Compare: InterruptConfig | null
   /** Watchdog / power-on reset. */
   reset: () => void
 }
 
-/** Advance Timer0 by `elapsed` CPU cycles and raise TOV0 on overflow. */
+const TIMER0_STOPPED = 0
+const TIMER0_NORMAL = 1
+const TIMER0_CTC = 2
+
+/** Advance Timer0 by `elapsed` CPU cycles: in CTC mode it counts 0..OCR0A and raises the compare interrupt as it
+ *  clears, otherwise it raises the overflow interrupt as it wraps. */
 function advanceTimer(core: Core, elapsed: number) {
+  const mode = core.t0Mode
+  if (mode === TIMER0_STOPPED) return
   const { cpu } = core
-  if ((cpu.data[core.tccr0] & TIMER0_CS_MASK) !== TIMER0_CK) return
-  const next = cpu.data[core.tcnt0] + elapsed
-  cpu.data[core.tcnt0] = next & 0xff
+  const data = cpu.data
+  const count = data[core.t0Tcnt]
+  const next = count + elapsed
+  if (mode === TIMER0_CTC) {
+    const top = core.t0Top
+    if (count <= top) {
+      if (next > top) {
+        data[core.t0Tcnt] = (next - top - 1) % (top + 1)
+        cpu.setInterruptFlag(core.timer0Compare as InterruptConfig)
+      } else data[core.t0Tcnt] = next
+      return
+    }
+  }
+  data[core.t0Tcnt] = next & 0xff
   if (next > 0xff) cpu.setInterruptFlag(core.timer0Overflow)
 }
 
@@ -244,16 +270,6 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
   }
 
   // --- Board wiring compiled to port indices and masks -------------------------------------------------------
-  const select = wiring.mux?.select.map(resolve) ?? []
-  const channels = wiring.mux?.channels.map((channel) => ({
-    code: channel.code,
-    dac: channel.dac ? { bits: channel.dac.bits.map(resolve), volts: channel.dac.volts } : null,
-  })) ?? []
-  const hasMux = select.length > 0 && select.every((bit) => bit !== null)
-  /** Ports whose writes may change the mux output (select lines, DAC bits). */
-  const muxPorts = new Uint8Array(portDefs.length)
-  for (const bit of select) if (bit) muxPorts[bit.index] = 1
-  for (const channel of channels) for (const bit of channel.dac?.bits ?? []) if (bit) muxPorts[bit.index] = 1
   const vcxo = resolve(wiring.vcxoPull)
   const audioControls = wiring.audioControls.map(resolve)
   const audioPorts = new Uint8Array(portDefs.length)
@@ -265,14 +281,15 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
   const flash = new Uint16Array(profile.flashWords)
   programFlash(flash, config.hex)
   const cpu = new CPU(flash, profile.dataBytes)
+  const data = cpu.data
   const baseScale = driver.cyclesPerSecond / config.clockHz
   const watchdogBase = (profile.watchdogBaseMs * driver.cyclesPerSecond) / 1000
-  const timer0Overflow: InterruptConfig = { address: profile.timer0OverflowVector, flagRegister: io.tifr, flagMask: TOV0, enableRegister: io.timsk, enableMask: TOV0 }
+  const { timer0, timer1 } = profile
+  const timer0Overflow = timerInterrupt(timer0.overflow, timer0.tifr, timer0.timsk)
+  const timer0Compare = timer0.ctc ? timerInterrupt(timer0.ctc.compare, timer0.tifr, timer0.timsk) : null
   let eeprom = Uint8Array.from(config.eeprom)
   let sourcePixels: Uint8ClampedArray | null = null
-  // Profile values used by the hooks.
-  const TCCR0 = io.tccr0
-  const TCNT0 = io.tcnt0
+  const TCNT0 = timer0.tcnt
 
   const bitHigh = (bit: { index: number; mask: number } | null) => bit !== null && (ports[bit.index] & bit.mask) !== 0
   const clockError = () => CRYSTAL_ERROR + (vcxo ? (bitHigh(vcxo) ? -VCXO_PULL : VCXO_PULL) : 0)
@@ -288,42 +305,99 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
     stackOverflows: 0,
     watchdogResets: 0,
     portWrites: 0,
-    tccr0: TCCR0,
-    tcnt0: TCNT0,
+    t0Tcnt: TCNT0,
+    t0Mode: TIMER0_STOPPED,
+    t0Top: 0,
     hardwareStack: profile.hardwareStack,
     interruptExtraCycles: profile.interruptExtraCycles,
     timer0Overflow,
+    timer0Compare,
     reset: () => undefined,
   }
 
-  // Mux output: the channel the select lines pick, its signal and (board DC level) volts.
-  const muxChannel = () => {
-    let channel = 0
-    for (let index = 0; index < select.length; index++) if (bitHigh(select[index])) channel |= 1 << index
-    return channel
+  /** Timer0 mode from its control registers: they only change through these hooks and at reset. */
+  const updateTimer0 = () => {
+    const running = (data[timer0.clock.register] & timer0.clock.mask) === TIMER_CK
+    const ctc = timer0.ctc !== undefined && (data[timer0.ctc.register] & timer0.ctc.mask) === timer0.ctc.value
+    st.t0Mode = !running ? TIMER0_STOPPED : ctc ? TIMER0_CTC : TIMER0_NORMAL
+    st.t0Top = timer0.ctc ? data[timer0.ctc.ocr] : 0
   }
-  const muxLevel = (channel: number) => {
-    const dac = channels[channel]?.dac
-    if (!dac) return 0
-    let value = 0
-    for (let index = 0; index < dac.bits.length; index++) if (bitHigh(dac.bits[index])) value |= 1 << index
-    return dac.volts[value] ?? 0
+  for (const register of [timer0.clock.register, timer0.ctc?.register, timer0.ctc?.ocr]) {
+    if (register !== undefined) cpu.writeHooks[register] = (value) => { data[register] = value; updateTimer0(); return true }
   }
-  const muxCode = (channel: number): MuxCode => channels[channel]?.code ?? MUX.open
 
-  /** Mux switches on the source time axis (history), and those not yet handed to the boards downstream. */
-  const events: MuxEvent[] = []
+  // --- Timer1 output waveforms (OC1A / OC1B), worked out from its registers: no per-cycle work --------------
+  /** CPU cycle at which the counter was (or would have been) 0; the count while stopped; the 16-bit TEMP. */
+  let t1Origin = 0
+  let t1Stopped = 0
+  let t1Temp = 0
+  let waveA: PinWave | null = null
+  let waveB: PinWave | null = null
+  const word = (low: number) => data[low] | (data[low + 1] << 8)
+  const t1Running = () => timer1 !== undefined && (data[timer1.tccrB] & 0x07) === TIMER_CK
+  const t1Mode = () => (timer1 ? (((data[timer1.tccrB] >> 3) & 0x03) << 2) | (data[timer1.tccrA] & 0x03) : 0)
+  const t1Period = () => {
+    if (!timer1) return 0x10000
+    const mode = t1Mode()
+    return mode === WGM_FAST_PWM_ICR ? word(timer1.icr) + 1 : mode === WGM_FAST_PWM_OCRA ? word(timer1.ocrA) + 1 : 0x10000
+  }
+  const t1Count = (cycle: number) => {
+    if (!t1Running()) return t1Stopped
+    const period = t1Period()
+    return (((cycle - t1Origin) % period) + period) % period
+  }
+  const updateWaves = () => {
+    waveA = null
+    waveB = null
+    if (!timer1 || !t1Running()) return
+    const mode = t1Mode()
+    if (mode !== WGM_FAST_PWM_ICR && mode !== WGM_FAST_PWM_OCRA) return
+    const period = t1Period()
+    const control = data[timer1.tccrA]
+    // Fast PWM, COM1x = 10: high from BOTTOM up to the compare match (OCR1x + 1 cycles); 11: the inverse.
+    const wave = (com: number, ocr: number): PinWave | null =>
+      com >= 2 ? { origin: t1Origin, period, high: Math.min(word(ocr) + 1, period), inverted: com === 3 } : null
+    waveA = mode === WGM_FAST_PWM_ICR ? wave((control >> 6) & 0x03, timer1.ocrA) : null
+    waveB = wave((control >> 4) & 0x03, timer1.ocrB)
+  }
+
+  // --- Board output (board driver) -----------------------------------------------------------------------------
+  const boardDriver = boardDriverNamed(wiring.boardDriver)
+  if (!boardDriver) throw new Error(`No board driver ${wiring.boardDriver}`)
+  const mcu: BoardMcu = {
+    resolve: (bit) => resolve(bit ?? null),
+    ports,
+    wave: (pin) => (timer1 && pin === timer1.outputA ? waveA : timer1 && pin === timer1.outputB ? waveB : null),
+  }
+  const output = boardDriver.create(wiring, mcu)
+  const outputState = createOutputState()
+  const watchedPorts = output.watchedPorts
+
+  /** Output switches on the source time axis (history), and those not yet handed to the boards downstream. */
+  const events = new EventLog()
   let outCycles: number[] = []
   let outCodes: number[] = []
   let outLevels: number[] = []
-  const recordMux = () => {
-    const channel = muxChannel()
-    const code = muxCode(channel)
-    const level = code === MUX.levelDac ? muxLevel(channel) : 0
-    events.push({ cycle: st.time, code, level })
-    outCycles.push(st.time)
-    outCodes.push(code)
-    outLevels.push(level)
+  const record = () => {
+    output.output(outputState)
+    const { code, level } = outputState
+    const time = output.writeDelayCycles === 0 ? st.time : st.time + output.writeDelayCycles * st.clockScale
+    outCycles.push(time)
+    if (code === MUX.levelPair) {
+      const { level2, duty } = outputState
+      // Period and its start on the source time axis (`origin` is a CPU cycle; this instruction started at st.time).
+      events.push(time, code, level, level2, outputState.period * st.clockScale, duty, st.time + (outputState.origin - cpu.cycles) * st.clockScale)
+      outCodes.push(MUX.levelDac)
+      outLevels.push(level * duty + level2 * (1 - duty))
+    } else {
+      events.push(time, code, level)
+      outCodes.push(code)
+      outLevels.push(level)
+    }
+  }
+  const timerChanged = () => {
+    updateWaves()
+    if (output.active && output.watchesTimers) record()
   }
 
   // Audio driver controls (one bit each), recorded when they change.
@@ -339,7 +413,7 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
 
   const onPortWrite = (index: number) => {
     st.portWrites++
-    if (hasMux && muxPorts[index]) recordMux()
+    if (output.active && watchedPorts[index]) record()
     if (vcxo && vcxo.index === index) st.clockScale = baseScale * (1 + clockError())
     if (hasAudio && audioPorts[index]) recordAudio()
   }
@@ -381,14 +455,19 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
   }
 
   const reset = () => {
-    cpu.data.fill(0, 0x20, io.sreg + 1)
+    data.fill(0, 0x20, profile.ioEnd)
     cpu.reset()
+    updateTimer0()
     ports.fill(0)
+    t1Origin = 0
+    t1Stopped = 0
+    t1Temp = 0
+    updateWaves()
     st.clockScale = baseScale * (1 + clockError())
     st.watchdogLimit = Infinity
     // Every port is written low.
     st.portWrites += ports.length
-    if (hasMux) recordMux()
+    if (output.active) record()
     if (hasAudio) recordAudio()
     st.stackDepth = 0
     st.watchdogStart = st.time
@@ -414,20 +493,63 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
     st.watchdogLimit = value & WDE ? watchdogBase * 2 ** (value & WDP_MASK) : Infinity
     return true
   }
-  cpu.writeHooks[io.eear] = (value) => { cpu.data[io.eear] = value & profile.eearMask; return true }
+  cpu.writeHooks[io.eear] = (value) => { data[io.eear] = value & profile.eearMask & 0xff; return true }
+  const EEARH = io.eearh
+  if (EEARH !== undefined) cpu.writeHooks[EEARH] = (value) => { data[EEARH] = value & (profile.eearMask >> 8); return true }
   cpu.writeHooks[io.eecr] = (value) => {
     if (value & EERE) {
-      cpu.data[io.eedr] = eeprom[cpu.data[io.eear]] ?? EEPROM_ERASED
+      const address = EEARH === undefined ? data[io.eear] : data[io.eear] | (data[EEARH] << 8)
+      data[io.eedr] = eeprom[address] ?? EEPROM_ERASED
       cpu.cycles += profile.eepromReadStallCycles
     }
     return true
   }
   // A TCNT0 write wins over the count of the writing instruction.
-  cpu.writeHooks[TCNT0] = (value) => { cpu.data[TCNT0] = value; st.timerWritten = true; return true }
-  cpu.writeHooks[io.timsk] = (value) => { cpu.data[io.timsk] = value; cpu.updateInterruptEnable(timer0Overflow, value); return true }
+  cpu.writeHooks[TCNT0] = (value) => { data[TCNT0] = value; st.timerWritten = true; return true }
+  cpu.writeHooks[timer0.timsk] = (value) => {
+    data[timer0.timsk] = value
+    cpu.updateInterruptEnable(timer0Overflow, value)
+    if (timer0Compare) cpu.updateInterruptEnable(timer0Compare, value)
+    return true
+  }
   // Writing 1 to a TIFR bit clears it.
-  cpu.writeHooks[io.tifr] = (value) => { cpu.clearInterruptByFlag(timer0Overflow, value); return true }
-  cpu.readHooks[io.acsr] = () => (cpu.data[io.acsr] & ~ACO) | (comparator && comparator(inputVoltage()) ? ACO : 0)
+  cpu.writeHooks[timer0.tifr] = (value) => {
+    cpu.clearInterruptByFlag(timer0Overflow, value)
+    if (timer0Compare) cpu.clearInterruptByFlag(timer0Compare, value)
+    return true
+  }
+  if (timer1) {
+    // 16-bit registers: the high byte goes to TEMP, the low byte write stores both.
+    for (const low of [timer1.tcnt, timer1.icr, timer1.ocrA, timer1.ocrB]) cpu.writeHooks[low + 1] = (value) => { t1Temp = value; return true }
+    for (const low of [timer1.icr, timer1.ocrA, timer1.ocrB]) {
+      cpu.writeHooks[low] = (value) => { data[low] = value; data[low + 1] = t1Temp; timerChanged(); return true }
+    }
+    cpu.writeHooks[timer1.tcnt] = (value) => {
+      const count = (t1Temp << 8) | value
+      // The count holds the new value from the end of the 2-cycle store on.
+      if (t1Running()) t1Origin = cpu.cycles + STORE_CYCLES - count
+      else t1Stopped = count
+      timerChanged()
+      return true
+    }
+    cpu.readHooks[timer1.tcnt] = () => {
+      const count = t1Count(cpu.cycles + 1)
+      t1Temp = count >> 8
+      return count & 0xff
+    }
+    cpu.readHooks[timer1.tcnt + 1] = () => t1Temp
+    cpu.writeHooks[timer1.tccrA] = (value) => { data[timer1.tccrA] = value; timerChanged(); return true }
+    cpu.writeHooks[timer1.tccrB] = (value) => {
+      const end = cpu.cycles + STORE_CYCLES
+      const count = t1Count(end)
+      data[timer1.tccrB] = value
+      if (t1Running()) t1Origin = end - count
+      else t1Stopped = count
+      timerChanged()
+      return true
+    }
+  }
+  cpu.readHooks[io.acsr] = () => (data[io.acsr] & ~ACO) | (comparator && comparator(inputVoltage()) ? ACO : 0)
   cpu.onWatchdogReset = () => { st.watchdogStart = st.time }
   st.reset = reset
 
@@ -439,17 +561,17 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
     sp: cpu.SP,
     registers: [...cpu.data.slice(0, 32)],
     ports: portDefs.map((port, index) => ({ name: port.name, value: ports[index], ddr: cpu.data[port.ddr] })),
-    timer: cpu.data[TCNT0],
-    tifr: cpu.data[io.tifr],
-    timsk: cpu.data[io.timsk],
-    eear: cpu.data[io.eear],
-    eedr: cpu.data[io.eedr],
+    timer: data[TCNT0],
+    tifr: data[timer0.tifr],
+    timsk: data[timer0.timsk],
+    eear: EEARH === undefined ? data[io.eear] : data[io.eear] | (data[EEARH] << 8),
+    eedr: data[io.eedr],
     stackDepth: st.stackDepth,
     maxStackDepth: st.maxStackDepth,
     stackOverflows: st.stackOverflows,
     watchdogResets: st.watchdogResets,
     clockErrorPpm: clockError() * 1e6,
-    muxChannel: hasMux ? muxChannel() : null,
+    muxChannel: output.channel(),
   })
 
   return {
@@ -481,9 +603,24 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
       return writes
     },
     snapshot(at = st.time, frozen = false, withStatus = true) {
-      const frame = lastFrameEvents(events, at, driver.frameCycles).events
-      const channel = muxChannel()
-      const latched = hasMux ? muxCode(channel) : MUX.open
+      let timeline: MuxTimeline
+      if (frozen) {
+        // A paused board holds its output: a level pair is shown as its mean level (the chip, timer included, is frozen).
+        output.output(outputState)
+        const latched = output.active ? outputState.code : MUX.open
+        const pair = latched === MUX.levelPair
+        const level = pair ? outputState.level * outputState.duty + outputState.level2 * (1 - outputState.duty)
+          : latched === MUX.levelDac ? outputState.level : 0
+        timeline = { at: Float64Array.of(0), codes: Uint8Array.of(pair ? MUX.levelDac : latched), levels: Float32Array.of(level) }
+      } else {
+        timeline = events.timeline(at, driver.frameCycles)
+      }
+      if (boardDriver.generator) {
+        const frame = driver.frameCycles
+        timeline.generator = true
+        timeline.clock = { period: st.clockScale, origin: ((st.time % frame) + frame) % frame }
+        timeline.seam = ((at % frame) + frame) % frame
+      }
       let audio: AudioControlTimeline | null = null
       if (hasAudio) {
         const { events: changes, before } = lastFrameEvents(audioEvents, at, driver.frameCycles)
@@ -492,19 +629,17 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
       }
       return {
         time: at,
-        timeline: frozen
-          ? { at: Float64Array.of(0), codes: Uint8Array.of(latched), levels: Float32Array.of(latched === MUX.levelDac ? muxLevel(channel) : 0) }
-          : muxTimeline(frame, driver),
+        timeline,
         writes: st.portWrites,
         cycles: cpu.cycles,
-        valid: frozen ? isConnectedMux(latched) : frame.some((event) => isConnectedMux(event.code)),
+        valid: timeline.codes.some(isConnectedMux),
         status: withStatus ? status() : null,
         audio,
       }
     },
     trim() {
       const from = st.time - EVENT_HISTORY_FRAMES * driver.frameCycles
-      dropOld(events, from)
+      events.dropBefore(from)
       // Keep the audio control in force at the start of the kept history.
       let old = 0
       while (old < audioEvents.length && audioEvents[old].cycle < from) old++

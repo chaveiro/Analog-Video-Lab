@@ -3,6 +3,7 @@
   "id": "v6",
   "name": "V6",
   "description": "Multiplat AV processor, V6 revision of the V5 (2006), for Cabovisão and TV Cabo (Cabovisão also scrambled the audio): the same MCU wiring (V41 pin functions, V41 firmware runs unchanged, plus audio switching and the LM393 sync line / white level comparators), with solder jumpers SJ2-SJ5 to bypass the L1-L4 filters and SCART_ACT_INV on the second footprint. Read from schematic-v6.png; the second MCU footprint IC8_V6 had another pin mapping, for a V6 Cabovisão firmware.",
+  "boardDriver": "mux-4051",
   "videoDriver": "pal",
   "audioDriver": "spectralInversion-v6",
   "video": {

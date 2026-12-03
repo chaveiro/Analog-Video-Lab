@@ -22,7 +22,7 @@
     "input": {
       "type": "string",
       "pattern": "^[a-z0-9-]+$",
-      "description": "Video input: source (the Original picture), a TV screen tv1..tv5 (the output of the program that drives it) or the id of another firmware entry in the same manifest."
+      "description": "Video input: source (the Original picture), none (a board that makes its own video, e.g. the Phasor), a TV screen tv1..tv5 (the output of the program that drives it) or the id of another firmware entry in the same manifest."
     },
     "output": {
       "type": "string",
@@ -34,7 +34,7 @@
       "required": ["id", "name", "board", "mcu", "clockHz", "pins", "hex", "input", "output"],
       "additionalProperties": false,
       "properties": {
-        "id": { "type": "string", "pattern": "^(?!(source|tv[1-5])$)[a-z0-9-]+$", "description": "Stable id (EEPROM editor, worker messages, screen keys); not one of the screen names source, tv1..tv5." },
+        "id": { "type": "string", "pattern": "^(?!(source|none|tv[1-5])$)[a-z0-9-]+$", "description": "Stable id (EEPROM editor, worker messages, screen keys); not one of the input names source, none, tv1..tv5." },
         "name": { "type": "string", "description": "Name of the emulated firmware shown in the UI (run buttons, CPU stats, Flash / EEPROM tabs)." },
         "board": { "type": "string", "pattern": "^[a-z0-9-]+$", "description": "Id of the board it runs on by default (hardware/<board>/board.json, which fixes pin wiring and the mux); the UI can run it on another board." },
         "input": { "$ref": "#/$defs/input" },

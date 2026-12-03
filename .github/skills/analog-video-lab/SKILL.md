@@ -1,6 +1,6 @@
 ---
 name: analog-video-lab
-description: "Use when recreating or extending the Analog Video Lab (web/): a browser PAL signal laboratory that runs firmware.json programs (up to five AVR emulators, e.g. the AT90S1200 V41 or CV11 encoder/decoder) on board.json boards in real time. Covers manifest discovery and validation, board wiring vs firmware pins, MCU profiles, one board worker per program, signal chains (source / tvN / program inputs, tvN outputs), PAL frame generation through a replaceable video driver, mux signals, board audio drivers (spectralInversion-cv11, spectralInversion-v6; board.json videoDriver / audioDriver), dynamic TV screens and scope traces, the Firmware panel (load, board override, flash, EEPROM), the Firmware Emulator panel (per-program CPU stats), sources (test cards, images, files, HLS, M3U playlists via sources.json), performance throttling and Docker deployment."
+description: "Use when recreating or extending the Analog Video Lab (web/): a browser PAL signal laboratory that runs firmware.json programs (up to five AVR emulators, e.g. the AT90S1200 V41 or CV11 encoder/decoder, or the ATmega88 Phasor demo) on board.json boards in real time. Covers manifest discovery and validation, board wiring vs firmware pins, MCU profiles (timers, EEPROM, ports), one board worker per program, board drivers (mux-4051, dac-phasor: MCU outputs -> board video output), signal chains (source / none / tvN / program inputs, tvN outputs), PAL frame generation through a replaceable video driver, mux signals, the composite PAL receiver for boards that generate their own signal, board audio drivers (spectralInversion-cv11, spectralInversion-v6, r2rDac-phasor generator; board.json boardDriver / videoDriver / audioDriver), dynamic TV screens and scope traces, the Firmware panel (load, board override, flash, EEPROM), the Firmware Emulator panel (per-program CPU stats), sources (test cards, images, files, HLS, M3U playlists via sources.json), performance throttling and Docker deployment."
 ---
 
 # Analog Video Lab + Encoder/Decoder
@@ -12,8 +12,10 @@ description: "Use when recreating or extending the Analog Video Lab (web/): a br
 - Layout: `firmware/v41-encoder+decoder/` (decoder.asm original, encoder.tpl -> generated encoder-v2.asm, encoder-v1.asm/.hex = old v1 reference, key.inc, README.md, PROTOCOL.md + `img/`
   (coded-signal protocol and its figures), `tools/` = build, keytool,
   encoder generator, figure generator, `sim/` + `tests/` = Python AT90S1200 emulator and closed-loop tests), `firmware/overlay/`,
-  `firmware/cv11-encoder+decoder/` (original decoder HEX + reconstructed source, new encoder), `hardware/` (one folder per board: `v41/` with the board photo, `v5/`,
-  `v6/`, `cv11/`), `docs/img/` (README screenshot), `web/` (the lab), `deployment/` (Docker). Folder rules: see
+  `firmware/cv11-encoder+decoder/` (original decoder HEX + reconstructed source, new encoder), `firmware/phasor/`
+  (Linus Åkesson's Phasor demo: original `firmware/` images and `src/` avr-gcc sources and `schematics/`, all
+  read-only as released; `tools/build.py` writes `phasor-eeprom.hex` from `firmware/eeprom.raw`), `hardware/` (one folder per board: `v41/` with the board photo, `v5/`,
+  `v6/`, `cv11/`, `phasor/`), `docs/img/` (README screenshot), `web/` (the lab), `deployment/` (Docker). Folder rules: see
   [Hardware and firmware folders](#hardware-and-firmware-folders).
 - Docs to keep in sync with changes: root `README.md` (project, lab features, Docker one-liner; for the firmware and
   hardware only navigation to `firmware/README.md` and `hardware/README.md`), `firmware/README.md` and
@@ -64,16 +66,18 @@ Never bypass this chain by hard-coding an encoded or decoded image.
 
 | File | Role |
 |---|---|
-| `lab/manifests.ts` | Build-time discovery (`import.meta.glob`) of `firmware/*/firmware.json`, `hardware/*/board.json` and the firmware images (`*.hex`, lazy `?raw` chunks, loaded from the paths in firmware.json; nothing under `web/public`). Manifest types. Default firmware `v41-encoder+decoder`. |
-| `lab/labConfig.ts` | `resolveLab(entry, boardOverrides)`: programs (≤ 5) with board, MCU profile, chain (upstream program ids, source first), wiring, checks (pins firmware vs board vs MCU, board signals vs emulator / video / audio driver, mux codes, ids / inputs / outputs / drivers). `runtimePrograms`, `chainTimelines`, `formatClock`. |
-| `lab/wiring.ts` | `boardWiring(board, audioControls)`: board.json → plain-data wiring (port pin → signal, input pins, mux select port bits, channel → mux signal id + DAC, VCXO pull, audio control bits). |
+| `lab/manifests.ts` | Build-time discovery (`import.meta.glob`) of `firmware/*/firmware.json`, `hardware/*/board.json` and the firmware images (`firmware/*/**/*.hex`, lazy `?raw` chunks, loaded from the paths in firmware.json, subfolders allowed; nothing under `web/public`). Manifest types. Default firmware `v41-encoder+decoder`. |
+| `lab/labConfig.ts` | `resolveLab(entry, boardOverrides)`: programs (≤ 5) with board, MCU profile, chain (upstream program ids, source first; `input` `source` or `none` = no upstream), wiring, checks (pins firmware vs board vs MCU, board signals vs emulator / board / video / audio driver, mux codes, ids / inputs / outputs / drivers). `runtimePrograms`, `chainTimelines`, `formatClock`. |
+| `lab/wiring.ts` | `boardWiring(board, audioControls)`: board.json → plain-data wiring (board driver name, port pin → signal, input pins, mux select port bits, channel → mux signal id + DAC, VCXO pull, audio control bits). |
 | `lab/signals.ts` | `SignalSupport` roles; `EMULATOR_SIGNALS` (crystalIn / crystalOut / vcxoPull). |
+| `board-driver/boardDriver.ts`, `mux4051.ts`, `dacPhasor.ts`, `boardDrivers.ts` | Board driver contract (`create(wiring, mcu)` → `BoardOutput`: `active`, `watchedPorts`, `watchesTimers`, `writeDelayCycles`, `output(state)`: code / level / level2 / period / duty / origin in CPU cycles, `channel()`; `generator` = output never depends on the video input; `signals`), the 4051 boards (`mux-4051`: select lines → channel signal / `levelDac` volts / `open`), the Phasor (`dac-phasor`: PORTD nibble R-2R DACs into diode-gated BC547 followers, Timer1 OC1B / OC1A pick DAC A / B every 2 cycles → `levelPair`; out = max(bases) − 0.65 V, pulled base ≤ 0.6 V; node = (VCC·n/16/1K + VCC/2K)/(1/1K + 1/2K + 1/442)), registry by board.json `boardDriver`. |
 | `lab/useLabRuntime.ts` | Hook: load a firmware (images from firmware.json, remembered in `analog-video-lab:firmware`), drive `labWorker.ts`, snapshots, run state, flash / EEPROM per program. |
 | `video-driver/videoDriver.ts` | Driver contract (`VideoStandardDriver`: `cyclesPerSecond`, `signals`, `signalAt(chain)`, `inputVoltageAtCycle`, `comparator`, `digitalInput`, `drawFrame(chain, key)`) and helpers: `MUX` signal ids, mux chain, timelines (`at`, `codes`, `levels`), `chainMuxAt`, line ranges. |
 | `video-driver/pal.ts`, `video-driver/videoStandard.ts` | PAL driver (timing, levels, zones, raster, board inputs, `drawFrame`) and the registry by board.json `videoDriver` name. |
-| `audio-driver/audioDriver.ts`, `spectralInversion-cv11.ts`, `spectralInversion-v6.ts`, `rcCharge.ts`, `audioDrivers.ts`, `audioStage.ts`, `audioWorklet.ts` | Audio driver contract (controls, signals, `createProcessor()` → `step(from, to, duration, ends, bits, count, out)`: control segments at exact times, out = end + mean), the board audio drivers (CV11: SOMN / SOMI charge the hold capacitor C23, VOL gain; V5 / V6: SOM_INV selector into the R39 / C23 low-pass, SOM_DIR direct stereo / processed mono; both take the left input into the processed path), the shared exact RC charge, registry by board.json `audioDriver` name (`none`); the AudioWorklet (`lab-audio-chain`, one per TV screen) running the source audio through every program on the screen's path in 4 exact-timing steps per context sample, controls laid on the audio clock by source cycle mod frame; `lab/useLabAudio.ts` builds the Web Audio graph (player → Original gain; player → chain node → TV gain) and posts each board's controls per snapshot. |
-| `avr-emulator/mcu.ts` | MCU profiles by firmware.json `mcu` (AT90S1200: flash 512 words, EEPROM 64, 3-level stack, ports B (8) / D (7), comparator PB0 / PB1, I/O addresses, quirks). |
-| `avr-emulator/avrBoard.ts`, `ihex.ts` | `createBoard(BoardConfig, driver)`: avr8js core with the profile's timing, wired by the board (mux switches, VCXO, audio controls, comparator / digital inputs from the driver), upstream mux replay, history, snapshots. Intel HEX parsing. |
+| `video-driver/palReceiver.ts` | Composite PAL receiver (`createPalReceiver(config)` → `drawFrame(ctx, chain, generatorStage, ...)`), used by `pal.ts` `drawFrame` for chains with a `generator` timeline: 4fsc sampling on the board clock, sync separation, seam-aware fields (progressive = line-doubled), burst-locked U / V, ACC / AGC, luma notch, PAL delay line. |
+| `audio-driver/audioDriver.ts`, `spectralInversion-cv11.ts`, `spectralInversion-v6.ts`, `r2rDac-phasor.ts`, `rcCharge.ts`, `audioDrivers.ts`, `audioStage.ts`, `audioWorklet.ts` | Audio driver contract (controls, signals, optional `generator`, `createProcessor()` → `step(from, to, duration, ends, bits, count, out)`: control segments at exact times, out = end + mean), the board audio drivers (CV11: SOMN / SOMI charge the hold capacitor C23, VOL gain; V5 / V6: SOM_INV selector into the R39 / C23 low-pass, SOM_DIR direct stereo / processed mono; both take the left input into the processed path; Phasor: `generator`, 6-bit PORTC DAC → 10 µF high-pass, full range = ±1, input ignored), the shared exact RC charge, registry by board.json `audioDriver` name (`none`); the AudioWorklet (`lab-audio-chain`, one per TV screen) running the source audio through every program on the screen's path in 4 exact-timing steps per context sample, controls laid on the audio clock by source cycle mod frame (a chain with a generator stage runs with no input, from silence); `lab/useLabAudio.ts` builds the Web Audio graph (player → Original gain; player → chain node → TV gain; without a player only generator chains) and posts each board's controls per snapshot; `defaultAudible(panel, lab)`: the first generator program's screen, else the Original. |
+| `avr-emulator/mcu.ts` | MCU profiles by firmware.json `mcu`: AT90S1200 (flash 512 words, EEPROM 64, 3-level stack, ports B (8) / D (7), comparator PB0 / PB1, Timer0 overflow vector 2) and ATmega88 (flash 4096 words, SRAM 1K, EEPROM 512 with EEARH, ports B / C (7) / D, comparator PD6 / PD7, Timer0 CTC compare-A vector 14 / overflow 16, Timer1 OC1A PB1 / OC1B PB2, WDTCSR 16 ms); I/O addresses, `ioEnd` cleared at reset, quirks. |
+| `avr-emulator/avrBoard.ts`, `eventLog.ts`, `ihex.ts` | `createBoard(BoardConfig, driver)`: avr8js core with the profile's timing (Timer0 overflow / CTC, Timer1 PWM waveforms from registers with TEMP 16-bit writes, TCNT1 write phase = end of the 2-cycle store), the board driver's output recorded on watched port / timer writes (`levelPair` period and origin converted to source time, written `writeDelayCycles` after the OUT), VCXO, audio controls, comparator / digital inputs from the driver, upstream mux replay (a `levelPair` passes on as its mean), history in `EventLog` typed columns (frame timeline = rotation, no sort), snapshots (generator timelines add `generator`, `clock` {period, origin}, `seam`). Intel HEX parsing. |
 | `avr-emulator/labRuntime.ts` | `createLabRuntime(programs, driver)`: every board in one thread (headless parity checks); `LabSnapshot`, `RuntimeProgram`, `RunState`. |
 | `avr-emulator/labWorker.ts` | Firmware worker: real-time loop, dispatches each step to a board once its upstream boards finished it, pairs all boards at the last completed step, feeds render ports. |
 | `avr-emulator/boardWorker.ts` | One board per worker (one per program). |
@@ -148,10 +152,14 @@ Never bypass this chain by hard-coding an encoded or decoded image.
 
 ### 4. Any firmware chain
 
-- The same rules hold for every firmware.json: 1-5 programs, each a board fed by `source`, a TV screen (`tvN` =
-  the program driving it) or another program id, each driving its own TV screen `tvN` (unique). A program's chain
+- The same rules hold for every firmware.json: 1-5 programs, each a board fed by `source`, nothing (`none`: a
+  generator board such as the Phasor), a TV screen (`tvN` = the program driving it) or another program id, each
+  driving its own TV screen `tvN` (unique). A program's chain
   is the list of programs upstream of it (source first); its screen and trace are the clean composite through
   every chain stage, then its own. Never short-cut a stage.
+- A generator board (board driver `generator`, e.g. `dac-phasor`) makes its whole composite: its screen is decoded
+  from the voltage by `palReceiver.ts` (as a colour TV), never from the source raster; stages after it apply their
+  mux on that composite.
 
 ## 4051 and analog responsibilities
 
@@ -169,23 +177,23 @@ Never bypass this chain by hard-coding an encoded or decoded image.
 - 625 lines, 25 frames / 50 fields per second, 64 µs lines; levels: sync tip 0 V, blanking = black 0.3 V, peak white 1.0 V, burst ±150 mV.
 - Horizontal timing (µs): front porch 1.5, sync 4.7, breezeway 0.6, burst 2.5, back porch 1.6, active video 52.6, right blanking 0.5.
 - Equalizing pulses 2.35 µs, broad pulses 27.3 µs; burst blanking per ITU-R BT.470; VBI lines 6–22; picture lines 23–310 and 336–622 interlaced into 576 rows.
-- Sync slicer at 0.15 V (midway sync tip / blanking), also V5 / V6 `syncLine`; `whiteLevel` comparator at 90 % white (0.93 V). Chroma is visual only (inverting stages invert the picture; an inverted burst flips a per-line hue error); the real 4.43 MHz subcarrier is not modelled.
+- Sync slicer at 0.15 V (midway sync tip / blanking), also V5 / V6 `syncLine`; `whiteLevel` comparator at 90 % white (0.93 V). Chroma of source chains is visual only (inverting stages invert the picture; an inverted burst flips a per-line hue error); the real 4.43 MHz subcarrier is not modelled for the source. Generator chains (Phasor) are decoded from their real subcarrier by `palReceiver.ts` (283.75 periods per line, 1135 samples).
 - Source time axis: `cyclesPerSecond` = 10 000 000 (10 per µs); a board runs `cyclesPerSecond / clockHz` source cycles per CPU cycle.
 - The driver declares the board signals it handles (`signals`): mux inputs and select, comparator pair (`syncComparatorPlus` / `Minus`), digital inputs (`syncLine`, `whiteLevel`), observed outputs (`clamp`, `dataWindow`, `scartSwitch`, `vcxoLocked`).
 
 ## AVR board emulation (`avr-emulator/avrBoard.ts`, `mcu.ts`)
 
-- avr8js `CPU` per program, flash (profile size, AT90S1200 512 words) programmed over erased `0xFFFF`; the MCU
-  profile (by firmware.json `mcu`) holds sizes, ports, I/O addresses, stack depth and timing quirks.
-- EEPROM (profile size, 64 bytes) via `EEAR` / `EECR` / `EEDR`, 4-cycle read stall.
-- Timer0 at CK with `TOV0` interrupt; a `TCNT0` write wins over the count of the writing instruction.
+- avr8js `CPU` per program, flash (profile size: AT90S1200 512 words, ATmega88 4096) programmed over erased `0xFFFF`; the MCU
+  profile (by firmware.json `mcu`) holds sizes, ports, I/O addresses, timers, stack depth and timing quirks.
+- EEPROM (profile size, 64 / 512 bytes) via `EEAR` (+ `EEARH`) / `EECR` / `EEDR`, 4-cycle read stall.
+- Timer0 at CK with the overflow interrupt, or CTC (count 0..OCR0A, compare-A interrupt as it clears); a `TCNT0` write wins over the count of the writing instruction. Timer1 (ATmega88) fast PWM 14 / 15: OC1A / OC1B waveforms from the registers, read by board drivers (no per-cycle work).
 - Interrupt response 4 cycles (2 added to avr8js); one more instruction after `SEI` / `RETI`.
-- 3-level hardware stack (4th push drops the oldest, counted); watchdog with 15 ms base timeout resets the core (counted).
+- AT90S1200: 3-level hardware stack (4th push drops the oldest, counted); watchdog with 15 ms (ATmega88: 16 ms) base timeout resets the core (counted).
 - `ACSR.ACO` = the driver's comparator for the board signals on AIN0 / AIN1, on the composite at the board's input at its own time; `PINx` bits of input pins come from the driver's digital inputs; every port write is counted.
 - A board always runs with its own board.json wiring; firmware.json `pins` are checked against it (Firmware panel) but never rewire it.
 - Each board has its own clock: crystal error ± 40 ppm VCXO pull (if the board wires `vcxoPull`), and a start phase per program index (123.45 / 7.77 from `firmware/v41-encoder+decoder/sim/harness.py`, then 61.3, 211.9, 33.1), so a downstream board must lock to its input. All share one source time axis; a board replays the mux switches of every upstream board up to its time (+1 cycle mux settling).
-- Mux history: four frames per board; a snapshot takes every board at the end of the last step all of them finished, as typed-array mux timelines (`at`, `codes`, `levels`), plus the audio driver controls (`audio`).
-- Boards run one per `boardWorker.ts`, coordinated by `labWorker.ts`: a step goes to a board once its upstream boards finished it; at most 2 + chain depth steps in flight. `createLabRuntime` runs all in one thread (headless checks). A paused board's snapshot is its latched mux input.
+- Output history: four frames per board in `EventLog` typed columns; a snapshot takes every board at the end of the last step all of them finished, as typed-array timelines (`at`, `codes`, `levels`, plus `pair` for `levelPair`, and `generator` / `clock` / `seam` for generator boards), plus the audio driver controls (`audio`).
+- Boards run one per `boardWorker.ts`, coordinated by `labWorker.ts`: a step goes to a board once its upstream boards finished it; at most 2 + chain depth steps in flight. `createLabRuntime` runs all in one thread (headless checks). A paused board's snapshot is its latched output (a level pair as its mean).
 - Parity check after emulator changes: run V41 encoder -> decoder headless for 30 snapshots and compare timelines, CPU status and write counts with the previous build (bit-exact).
 
 ## Scope responsibilities
@@ -313,19 +321,29 @@ Structure rules (keep them when adding, moving or renaming anything under `hardw
   (`hardware/<id>/`, the folder name is the board id). Every board folder has a `README.md` (parts, MCU pin table with
   the `board.json` signal names, connections, 4051 inputs with codes and signals, clamps, files; everything in
   `board.json` must also be in it; say what was read from pictures or inferred) and a `board.json`: `id`, `name`,
-  `description`, `videoDriver` (registered in `web/src/video-driver/videoStandard.ts`: `pal`), `audioDriver`
+  `description`, `boardDriver` (registered in `web/src/board-driver/boardDrivers.ts`: `mux-4051` on the 4051 boards,
+  `dac-phasor` on the Phasor), `videoDriver` (registered in `web/src/video-driver/videoStandard.ts`: `pal`), `audioDriver`
   (registered in `web/src/audio-driver/audioDrivers.ts`: `spectralInversion-cv11` on the CV11,
-  `spectralInversion-v6` on the V5 / V6, `none` on the V41) – the drivers model the board's circuits, so they
+  `spectralInversion-v6` on the V5 / V6, `r2rDac-phasor` on the Phasor, `none` on the V41) – the drivers model the board's circuits, so they
   belong to the board, not the firmware; a firmware run on another board gets that board's drivers; all boards of
-  a firmware must share the video driver –, `video` {input, output}, `audio` {input, output} (only boards that switch audio: CV11, V5,
-  V6), `pins` [{pin, port, signal (camelCase), dir in|out|clock,
-  description}] for every wired MCU pin, `mux` {part, select [signals for A, B, C], inputs [{channel, code,
+  a firmware must share the video driver –, `video` {input, output}, `audio` {input, output} (only boards that switch or make audio: CV11, V5,
+  V6, Phasor), `pins` [{pin, port, signal (camelCase), dir in|out|clock,
+  description}] for every wired MCU pin, `mux` (4051 boards) {part, select [signals for A, B, C], inputs [{channel, code,
   signal, description, dac? {bits [pin signals, LSB first], volts [2^bits]}}]}. Boards are standalone (no inheritance) and carry no MCU model or clock. Mux signal
   names are the video driver's `MUX` keys (video, black, invertedBurst, invertedVideo, sync, levelDac = a board
   DC level described by `dac`, V5 / V6 X3); `code` is the
   port value that selects the channel through the board's select wiring. Every board pin and mux signal must be
-  handled by the emulator (crystal, `vcxoPull`), a video driver (`signals`) or an audio driver; the Firmware panel
+  handled by the emulator (crystal, `vcxoPull`), the board driver (mux select, DAC bits), a video driver (`signals`) or an audio driver; the Firmware panel
   shows the handler of each.
+- `phasor` (Linus Åkesson's Phasor demo board, read from his ASCII schematic `firmware/phasor/schematics/schematic.txt`):
+  ATmega88 at 17.73447 MHz (4 × fsc), no video input, no mux: PD0-3 `videoDacA0..3`, PD4-7 `videoDacB0..3`, PB2
+  OC1B `videoEnableA`, PB1 OC1A `videoEnableB`, PC0-5 `audioDac0..5`. Its firmware folder `firmware/phasor/` keeps
+  the author's name (not `<board>-<name>`), with `input: "none"`, `hex: "firmware/flash.hex"` (no `asm`: avr-gcc
+  sources) and the generated `phasor-eeprom.hex`. The firmware: Timer0 CTC every 227 cycles (one interrupt in five
+  served = 1135-cycle lines, TCNT0 read removes the latency: must read 17..24), Timer1 mode 14 TOP 3, OCR1A/B 1,
+  TCNT1 rewritten once per field; progressive 313-line fields (2 µs equalizing, 30 µs broad); burst = PORTD
+  `0x22`/`0x33`/`0x44` every cycle; sound one PORTC sample per line. Emulated hues within ~25° of the YouTube capture
+  (`sFCxV5PsusQ`); ~30 ms of CPU per 40 ms frame on the dev VM (about 22 fps in the browser there).
 - Boards today: `v41` (original), `v5` and `v6` (V41-compatible: same port -> signal names except the 4051 select,
   wired in reverse order and named after the 4051 pin it drives (PD5 `muxA` = SEL1 -> A, PD3 `muxC`) but with the
   same mux codes, so the pin check accepts V41 firmware's PD3 `muxA` / PD5 `muxC` there (mux select lines are

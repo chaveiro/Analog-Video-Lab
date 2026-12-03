@@ -50,7 +50,7 @@ export function DancingLogo({ className = 'credits-logo', still = false, label =
  *  (https://text, new tab), `s` = spacer. */
 const CREDITS: readonly (readonly ['h' | 'p' | 'a' | 's', string])[] = [
   ['h', 'ANALOG VIDEO LAB + ENCODER/DECODER'],
-  ['p', 'A Video laboratory for analog PAL video (CVBS), generates a simulated analog video signal from any source and applies it to ATMEL / Microchip AT90S1200 microcontrolers emulators running the real V41 and CV11 decoder firmware and their encoders, in real time, while processing its video signal output as a real analogic TV.'],
+  ['p', 'A Video laboratory for analog PAL video (CVBS), generates a simulated analog video signal from any source and applies it to ATMEL / Microchip AT90S1200 microcontrolers emulators running the real V41 and CV11 decoder firmware and their encoders, in real time, while processing its video signal output as a real analogic TV. It also runs an ATmega88 that makes its own colour PAL signal: the Phasor demo.'],
   ['s', ''],
   ['h', 'THE V41 BOX'],
   ['p', 'Atmel AT90S1200 · 4051 analog multiplexer · 4066 analog switches · 10 MHz crystal pulled to line sync. Known in Portugal as Processador de Vídeo Multifunções, Dejav and "Box TVRabo", from about 1997 to 2007, for TV Cabo. It watched the line sync and re-inverted the video and colour burst that the operator had inverted; data lines 5 and 317 told it which parts to flip.'],
@@ -63,6 +63,10 @@ const CREDITS: readonly (readonly ['h' | 'p' | 'a' | 's', string])[] = [
   ['s', ''],
   ['h', 'ORIGINAL DECODER FIRMWARE'],
   ['p', 'V41: author is Luis, known as "Gremlins" in the forums (2002–2006), preserved with his original Portuguese comments. CV11: kept as its flash image, with a commented source reconstructed from it that assembles to the same bytes. V6: author was Casainho.'],
+  ['s', ''],
+  ['h', 'PHASOR'],
+  ['p', 'Linus Åkesson (lft), Breakpoint 2010: an ATmega88 at 17.73447 MHz, four times the colour subcarrier, two transistors and two diodes make a colour PAL picture and four-channel music. Run from his original images; the lab decodes it as a colour TV.'],
+  ['a', 'www.linusakesson.net/scene/phasor'],
   ['s', ''],
   ['h', 'THIS PROJECT'],
   ['p', 'New compatible encoders for the V41 and the CV11, an optional shared-key mode for paired V41 boards, a text overlay, the schematics and board definitions, protocol notes, a Python emulator and tests. The lab: PAL signal model, 4051 mux routing, up to five firmware emulators per signal chain, frame scope, TV receiver model, CPU state, and the audio through each board\'s audio driver.'],

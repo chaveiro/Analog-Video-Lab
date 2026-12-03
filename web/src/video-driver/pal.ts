@@ -25,6 +25,7 @@ import {
   type VideoStandardDriver,
 } from './videoDriver'
 import type { SignalSupport } from '../lab/signals'
+import { createPalReceiver, lastGeneratorStage } from './palReceiver'
 
 // ---------------------------------------------------------------------------
 // PAL B/G parameters. Every PAL-specific number lives in this block.
@@ -99,6 +100,9 @@ const DEFAULT_LUMINANCE = 0.46
  * (283.75 cycles/line) would alias on the scope canvas.
  */
 const SUBCARRIER_RAD_PER_LINE = 980
+/** The real subcarrier: 283.75 periods per line (4.43361875 MHz without the 25 Hz offset), for the composite
+ *  receiver of generator boards. */
+const SUBCARRIER_PER_LINE = 283.75
 /** Strength of the visual hue error from PAL phase alternation / inverted burst. */
 const CHROMA_ERROR_GAIN = 0.18
 /** Sync slicer level: midway between sync tip and blanking (comparator threshold). */
@@ -385,9 +389,6 @@ const SIGNALS: Record<string, SignalSupport> = {
   invertedVideo: { role: 'mux input', note: 'inverting path (black ↔ peak white)' },
   sync: { role: 'mux input', note: 'sync tip level' },
   levelDac: { role: 'mux input', note: 'board DC level (board.json mux input `dac`)' },
-  muxA: { role: 'mux select', note: 'mux select A' },
-  muxB: { role: 'mux select', note: 'mux select B' },
-  muxC: { role: 'mux select', note: 'mux select C' },
   syncComparatorPlus: { role: 'comparator', note: 'sync slicer, comparator + (high above the slice level)' },
   syncComparatorMinus: { role: 'comparator', note: 'sync slicer, comparator − (slice level)' },
   syncLine: { role: 'digital input', note: 'sync comparator: high above the slice level' },
@@ -750,7 +751,52 @@ function writeIndex(at: Float64Array, target: number): number {
   return found
 }
 
+/**
+ * Composite receiver for chains with a board that generates its whole signal (e.g. the Phasor): PAL decoded from
+ * the voltage (sync separation, burst-locked U / V, delay line) instead of from the source raster.
+ */
+const receiver = createPalReceiver({
+  lines: LINES,
+  lineCycles: LINE_CYCLES,
+  frameCycles: FRAME_CYCLES,
+  cyclesPerUs: CPU_CYCLES_PER_US,
+  hSyncUs: H_SYNC_US,
+  activeStart: ACTIVE.start,
+  activeEnd: ACTIVE.end,
+  pictureFirstLine: FIELDS[0][0],
+  pictureLastLine: FIELDS[0][1],
+  syncTip: VOLTAGE.syncTip,
+  black: VOLTAGE.black,
+  peakWhite: VOLTAGE.peakWhite,
+  burstAmplitude: VOLTAGE.burstAmplitude,
+  syncSlice: SYNC_SLICE_VOLTAGE,
+  subcarrierPerLine: SUBCARRIER_PER_LINE,
+})
+
 function drawFrame(
+  ctx: FrameContext,
+  timelines: SignalChain,
+  pixels: Uint8ClampedArray | null,
+  displayMode: DisplayMode,
+  colorMode: ColorMode,
+  key: string,
+): ReceiverLock | null {
+  const generator = lastGeneratorStage(timelines)
+  if (generator >= 0) {
+    // Without vertical lock the TV view shows the frame's lines rolling, as for the mux chains.
+    let roll: number | null = null
+    const lock = receiver.drawFrame(ctx, timelines, generator, displayMode, colorMode, key, {
+      raw: RAW_ROWS,
+      unlockedTv: (row) => RAW_ROWS[(TV_RAW_INDEX[row] + (roll ??= verticalRoll(key, false))) % LINES],
+    })
+    if (lock?.vertical) verticalRoll(key, true)
+    return lock
+  }
+  return drawMuxFrame(ctx, timelines, pixels, displayMode, colorMode, key)
+}
+
+/** Mux chains on the source: the source raster through each board's 4051 stages. */
+function drawMuxFrame(
   ctx: FrameContext,
   timelines: SignalChain,
   pixels: Uint8ClampedArray | null,

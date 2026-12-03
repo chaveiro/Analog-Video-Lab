@@ -23,6 +23,7 @@ function ProgramCard({ program, onBoardChange }: { program: LabProgram; onBoardC
     <dl className="fw-facts">
       <div><dt>MCU</dt><dd>{manifest.mcu}{!program.mcu && ' (no emulator profile)'}</dd></div>
       <div><dt>Clock</dt><dd>{formatClock(manifest.clockHz)}</dd></div>
+      <div><dt>Board driver</dt><dd>{program.boardDriver || '—'}</dd></div>
       <div><dt>Video driver</dt><dd>{program.videoDriver || '—'}</dd></div>
       <div><dt>Audio driver</dt><dd>{program.audioDriver}</dd></div>
       <div><dt>Flash</dt><dd>{manifest.hex}</dd></div>

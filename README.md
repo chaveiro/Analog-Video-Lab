@@ -14,7 +14,8 @@ in real time, showing what each one does to the analog video signal. What runs i
 (`hardware/<board>/board.json`), its video input and the TV screen it drives:
 
 - **Original** picture and **one TV screen per program** (e.g. *Encoded* / *Decoded* for the V41 encoder + decoder),
-  titled from `outputName`. The TV pictures are rebuilt only from the firmware's mux switching, never from the
+  titled from `outputName`. The TV pictures are rebuilt only from the firmware's output (its mux switching, or the
+  DAC levels of a board that makes its own signal, such as the Phasor, decoded like a colour TV), never from the
   source picture. Each panel can show the TV picture or the raw signal (all 625 lines), in colour or B&W, and can be expanded.
 - **Sources:** video links, live HLS (`.m3u8`) streams, M3U playlists, test cards still images, local video files (converted in the browser with FFmpeg WASM),
   http(s). Presets come from
@@ -36,13 +37,16 @@ in real time, showing what each one does to the analog video signal. What runs i
   picture roll (and, after 10 s, shows NO SIGNAL), a non-standard line sync shifts lines sideways.
 - **Audio:** with a firmware that scrambles audio (CV11), the source's sound follows the video through every
   board's audio driver: each panel has an Audio / Muted button, so you can hear the original, the scrambled
-  (spectrum-inverted) and the descrambled sound.
+  (spectrum-inverted) and the descrambled sound. A board that makes its own sound (the Phasor's music) plays it
+  with no source.
 - **Documentation and About** (☰ menu): the hardware, protocol and encoder/decoder notes of this repository,
   readable in the app; About shows the credits (also opened by clicking the top-left logo).
-- The video standard and the audio scrambling are replaceable drivers (`web/src/video-driver/pal.ts`,
-  `web/src/audio-driver/`), named by each board (`board.json`: `pal`; audio `spectralInversion-cv11` on the CV11,
-  `spectralInversion-v6` on the V5 / V6), so another standard such as NTSC can be added without touching
-  the panels or the firmware runtime.
+- The board output stage, the video standard and the audio path are replaceable drivers
+  (`web/src/board-driver/`, `web/src/video-driver/pal.ts`, `web/src/audio-driver/`), named by each board
+  (`board.json`: board `mux-4051` or `dac-phasor`; video `pal`; audio `spectralInversion-cv11` on the CV11,
+  `spectralInversion-v6` on the V5 / V6, `r2rDac-phasor` on the Phasor), and the MCU models are profiles
+  (AT90S1200, ATmega88), so another standard such as NTSC, another board or another AVR can be added without
+  touching the panels or the firmware runtime.
 
 Open the online version at <https://chaveiro.github.io/Analog-Video-Lab/>, or run it locally:
 
@@ -134,8 +138,8 @@ sync/burst/video windows and inserts the reference pulses and data lines.
 
 | | |
 |---|---|
-| `firmware/` | Firmware, one folder per firmware (V41 encoder + decoder, overlay, CV11), each with a README and a `firmware.json`: see [firmware/README.md](firmware/README.md). |
-| `hardware/` | Boards, one folder per board (V41, V5, V6, CV11), each with a README, its design files and a `board.json` for the hardware emulator: see [hardware/README.md](hardware/README.md). |
+| `firmware/` | Firmware, one folder per firmware (V41 encoder + decoder, overlay, CV11, Phasor), each with a README and a `firmware.json`: see [firmware/README.md](firmware/README.md). |
+| `hardware/` | Boards, one folder per board (V41, V5, V6, CV11, Phasor), each with a README, its design files and a `board.json` for the hardware emulator: see [hardware/README.md](hardware/README.md). |
 | `web/` | **Analog Video Lab** – browser app (React, TypeScript, avr8js) running both firmwares on PAL video. |
 | `web/public/config/sources.json` | Lab source presets: test cards, links and M3U playlists. |
 | `deployment/` | Docker image, compose file, run and publish scripts for the lab. |
@@ -153,6 +157,8 @@ The boards ([hardware/README.md](hardware/README.md)) can run several firmwares,
 * **[CV11 encoder + decoder](firmware/cv11-encoder+decoder/README.md)** – the CV11 board's original decoder
   (HEX image, with a commented source reconstructed from it) and a new compatible encoder: the coded signal, what
   the decoder uses, build and tests.
+* **[Phasor](firmware/phasor/README.md)** – Linus Åkesson's demo (Breakpoint 2010): an ATmega88 that makes a
+  colour PAL picture and music by itself, with no video input, on its own [board](hardware/phasor/README.md).
 
 ## Status – read this
 

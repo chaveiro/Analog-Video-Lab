@@ -98,7 +98,12 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
       setStatus(`Firmware worker error: ${event.message || 'unknown worker failure'}`)
     }
     worker.onmessage = ({ data: message }: MessageEvent<LabReply>) => {
-      if (message.type !== 'snapshot' || workerRef.current !== worker) return
+      if (workerRef.current !== worker) return
+      if (message.type === 'error') {
+        stopWorker()
+        setStatus(`Firmware worker error: ${message.message}`)
+        return
+      }
       setSnapshot(message.snapshot)
       setDroppedFrames(message.droppedFrames)
       setRunning(message.running)

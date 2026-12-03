@@ -83,11 +83,15 @@ class AudioChain extends AudioWorkletProcessor {
   private means = [new Float64Array(0), new Float64Array(0)]
   /** Off while nobody hears the chain or shows it on the scope: silence, no processing. */
   private active = true
+  /** A stage makes its own sound (a generator driver): the chain runs without an input, from silence. */
+  private readonly generator: boolean
+  private silence = new Float32Array(0)
 
   constructor({ processorOptions }: { processorOptions: AudioChainOptions }) {
     super()
     this.frameCycles = processorOptions.frameCycles
     this.stepCycles = processorOptions.cyclesPerSecond / (sampleRate * STEPS)
+    this.generator = processorOptions.stages.some((stage) => AUDIO_DRIVERS[stage.driver]?.generator === true)
     this.stages = processorOptions.stages.map((stage) => ({
       driver: stage.driver,
       mode: 'off',
@@ -130,8 +134,12 @@ class AudioChain extends AudioWorkletProcessor {
   }
 
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
-    const input = inputs[0]
     const channels = outputs[0]
+    let input = inputs[0] ?? []
+    if (!input[0] && this.generator) {
+      if (this.silence.length !== channels[0].length) this.silence = new Float32Array(channels[0].length)
+      input = [this.silence]
+    }
     if (!this.active || this.stages.some((stage) => stage.mode === 'off') || !input[0]) {
       for (const output of channels) output.fill(0)
       return true

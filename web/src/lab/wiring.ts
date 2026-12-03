@@ -18,6 +18,8 @@ export type MuxChannelWiring = {
 }
 export type BoardWiring = {
   board: string
+  /** Board driver (board.json `boardDriver`): how the MCU outputs become the board's video output. */
+  boardDriver: string
   /** Wired MCU port pins: 'PB3' -> board signal. */
   pins: Record<string, string>
   /** Input pins ('PD2' -> signal), driven by the video driver where it models the signal. */
@@ -64,6 +66,7 @@ export function boardWiring(board: BoardManifest, audioControls: readonly string
 
   return {
     board: board.id,
+    boardDriver: board.boardDriver,
     pins,
     inputs,
     mux,

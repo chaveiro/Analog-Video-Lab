@@ -3,6 +3,7 @@
   "id": "v41",
   "name": "V41",
   "description": "Multiplatform CVBS Processor, for TV Cabo: a 20-pin AVR (crystal pulled as a VCXO) switching a 4051 analog multiplexer between versions of the video, many times per line. See hardware/v41/README.md.",
+  "boardDriver": "mux-4051",
   "videoDriver": "pal",
   "audioDriver": "none",
   "video": {

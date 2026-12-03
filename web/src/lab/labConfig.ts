@@ -1,4 +1,5 @@
 import { NO_AUDIO_DRIVER, audioDriverNamed } from '../audio-driver/audioDrivers'
+import { boardDriverNamed } from '../board-driver/boardDrivers'
 import { mcuPortPins, mcuProfile, parsePortPin, type McuProfile } from '../avr-emulator/mcu'
 import type { LabSnapshot, RuntimeProgram } from '../avr-emulator/labRuntime'
 import { EMPTY_TIMELINE, type SignalChain } from '../video-driver/videoDriver'
@@ -17,6 +18,8 @@ import { boardWiring, type BoardWiring } from './wiring'
 export const MAX_EMULATORS = 5
 /** The Original picture, as a firmware input. */
 export const SOURCE = 'source'
+/** No video input: the board generates its own signal (e.g. the Phasor). */
+export const NO_INPUT = 'none'
 const TV = /^tv[1-5]$/
 /** Board phase at power-up per program (source cycles), so boards really have to lock to their input
  *  (firmware/v41-encoder+decoder/sim/harness.py offs_e / offs_d for the first two). */
@@ -42,7 +45,7 @@ export type PinCheck = {
 export type SignalCheck = {
   signal: string
   where: string
-  handler: 'emulator' | 'video' | 'audio' | null
+  handler: 'emulator' | 'board' | 'video' | 'audio' | null
   support?: SignalSupport
   severity: Severity
   note: string
@@ -58,7 +61,8 @@ export type LabProgram = {
   board: BoardManifest | undefined
   /** The board is the firmware's own. */
   defaultBoard: boolean
-  /** The board's video and audio drivers (board.json; `none` = no audio switching). */
+  /** The board's output stage, video and audio drivers (board.json; `none` = no audio switching). */
+  boardDriver: string
   videoDriver: string
   audioDriver: string
   mcu: McuProfile | undefined
@@ -144,11 +148,14 @@ function checkPins(program: FirmwareProgram, board: BoardManifest, mcu: McuProfi
 }
 
 function checkSignals(board: BoardManifest): SignalCheck[] {
+  const output = boardDriverNamed(board.boardDriver)
   const video = videoDriverNamed(board.videoDriver)
   const audio = board.audioDriver === NO_AUDIO_DRIVER ? undefined : audioDriverNamed(board.audioDriver)
   const handle = (signal: string, where: string): SignalCheck => {
     const emulator = EMULATOR_SIGNALS[signal]
     if (emulator) return { signal, where, handler: 'emulator', support: emulator, severity: 'ok', note: emulator.note }
+    const boardSupport = output?.signals[signal]
+    if (boardSupport) return { signal, where, handler: 'board', support: boardSupport, severity: 'ok', note: boardSupport.note }
     const videoSupport = video?.signals[signal]
     if (videoSupport) return { signal, where, handler: 'video', support: videoSupport, severity: 'ok', note: videoSupport.note }
     const audioSupport = audio?.signals[signal]
@@ -156,7 +163,7 @@ function checkSignals(board: BoardManifest): SignalCheck[] {
     if (board.audioDriver === NO_AUDIO_DRIVER && signal.startsWith('audio')) {
       return { signal, where, handler: null, severity: 'info', note: 'audio control; the board uses no audio driver' }
     }
-    return { signal, where, handler: null, severity: 'warning', note: `no driver handles it (video ${board.videoDriver}, audio ${board.audioDriver})` }
+    return { signal, where, handler: null, severity: 'warning', note: `no driver handles it (board ${board.boardDriver}, video ${board.videoDriver}, audio ${board.audioDriver})` }
   }
   const checks = board.pins.map((pin) => handle(pin.signal, pin.port))
   for (const input of board.mux?.inputs ?? []) {
@@ -183,16 +190,16 @@ export function resolveLab(entry: FirmwareEntry, overrides: BoardOverrides = {})
   const outputs = new Map<string, FirmwareProgram>()
   for (const program of list) {
     if (ids.has(program.id)) issues.push(issue('error', `Duplicate id ${program.id}`))
-    if (program.id === SOURCE || TV.test(program.id)) issues.push(issue('error', `Id ${program.id} is a screen name`))
+    if (program.id === SOURCE || program.id === NO_INPUT || TV.test(program.id)) issues.push(issue('error', `Id ${program.id} is a screen name`))
     ids.add(program.id)
     if (!TV.test(program.output)) issues.push(issue('error', `${program.id}: output ${program.output} is not a TV screen (tv1..tv5)`))
     else if (outputs.has(program.output)) issues.push(issue('error', `${program.id}: ${program.output} is already the output of ${outputs.get(program.output)?.id}`))
     else outputs.set(program.output, program)
   }
 
-  /** Program feeding `program`, or null for the source; undefined when the input is not valid. */
+  /** Program feeding `program`, or null for the source (or no input); undefined when the input is not valid. */
   const parentOf = (program: FirmwareProgram): FirmwareProgram | null | undefined => {
-    if (program.input === SOURCE) return null
+    if (program.input === SOURCE || program.input === NO_INPUT) return null
     if (TV.test(program.input)) return outputs.get(program.input)
     return list.find((other) => other.id === program.input)
   }
@@ -213,7 +220,7 @@ export function resolveLab(entry: FirmwareEntry, overrides: BoardOverrides = {})
     if (chainOf(program) !== null) continue
     const parent = parentOf(program)
     issues.push(issue('error', parent === undefined
-      ? `${program.id}: input ${program.input} is not source, a TV screen with a program, or a program id`
+      ? `${program.id}: input ${program.input} is not source, none, a TV screen with a program, or a program id`
       : `${program.id}: input ${program.input} loops back to itself`))
   }
 
@@ -228,7 +235,10 @@ export function resolveLab(entry: FirmwareEntry, overrides: BoardOverrides = {})
     const audioDriver = board?.audioDriver ?? NO_AUDIO_DRIVER
     const audio = audioDriver === NO_AUDIO_DRIVER ? null : audioDriverNamed(audioDriver)
     if (audio === undefined) programIssues.push(issue('error', `${board?.name}: unknown audio driver ${audioDriver}`))
-    if (board && !board.mux) programIssues.push(issue('warning', `${board.name} has no mux: no video output`))
+    const output = board ? boardDriverNamed(board.boardDriver) : undefined
+    if (board && !output) programIssues.push(issue('error', `${board.name}: unknown board driver ${board.boardDriver}`))
+    if (board && output && output.name === 'mux-4051' && !board.mux) programIssues.push(issue('warning', `${board.name} has no mux: no video output`))
+    if (output?.generator && program.input !== NO_INPUT) programIssues.push(issue('info', `${board?.name} makes its own video: input ${program.input} is not used`))
     const pins = board ? checkPins(program, board, mcu) : []
     const signals = board ? checkSignals(board) : []
     const mismatches = pins.filter((pin) => pin.severity === 'warning' || pin.severity === 'error').length
@@ -241,6 +251,7 @@ export function resolveLab(entry: FirmwareEntry, overrides: BoardOverrides = {})
       boardId,
       board,
       defaultBoard: boardId === program.board,
+      boardDriver: board?.boardDriver ?? '',
       videoDriver: board?.videoDriver ?? '',
       audioDriver,
       mcu,

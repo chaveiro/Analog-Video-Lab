@@ -17,6 +17,9 @@ export interface AudioDriver {
   readonly controls: readonly string[]
   /** Board signals this driver handles (validation and the UI). */
   readonly signals: Readonly<Record<string, SignalSupport>>
+  /** The board makes its own sound (e.g. a DAC the firmware writes): the stage ignores its audio input, and the
+   *  lab runs its chain without a source player. */
+  readonly generator?: boolean
   /** A processor with its own filter state, for the board's audio path. */
   createProcessor(): AudioProcessor
 }

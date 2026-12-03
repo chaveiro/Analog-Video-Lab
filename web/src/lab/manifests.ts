@@ -13,7 +13,9 @@ export type BoardManifest = {
   id: string
   name: string
   description: string
-  /** Drivers that model the board's video path (and standard) and its audio path (`none`: no audio switching). */
+  /** Drivers that model the board's output stage (`boardDriver`: mux-4051, dac-phasor), its video path and
+   *  standard, and its audio path (`none`: no audio). */
+  boardDriver: string
   videoDriver: string
   audioDriver: string
   video?: { input: string; output: string }
@@ -47,8 +49,9 @@ const naturalOrder = (a: string, b: string) => a.localeCompare(b, undefined, { n
 
 const BOARD_FILES = import.meta.glob<BoardManifest>('../../../hardware/*/board.json', { import: 'default', eager: true })
 const FIRMWARE_FILES = import.meta.glob<FirmwareManifest>('../../../firmware/*/firmware.json', { import: 'default', eager: true })
-/** Flash and EEPROM images, loaded on demand (one small chunk each). */
-const IMAGE_FILES = import.meta.glob<string>('../../../firmware/*/*.{hex,eep}', { query: '?raw', import: 'default' })
+/** Flash and EEPROM images (anywhere in a firmware folder, e.g. firmware/phasor/firmware/flash.hex), loaded on
+ *  demand (one small chunk each). */
+const IMAGE_FILES = import.meta.glob<string>('../../../firmware/*/**/*.{hex,eep}', { query: '?raw', import: 'default' })
 
 /** Boards by id (the folder name), sorted by name. */
 export const BOARDS: ReadonlyMap<string, BoardManifest> = new Map(Object.entries(BOARD_FILES)

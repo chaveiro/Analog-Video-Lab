@@ -1,0 +1,859 @@
+%!PS-Adobe-2.0 EPSF-3.0
+%%BoundingBox: 55 43 250 315
+
+/skipx 0 def
+/skipy 3 def
+/width 24 def
+/height 28 def
+/stuff {
+	11 8 4 14 dil_up_x
+	10.6 22 (ATmega88) text
+
+	10 12 14 cap
+	9 13 14 cap
+	8 12 13 xtal
+	%8.2 13 (xtal) vtext
+	8 15 (2x22pF) text
+
+	% audio dac
+	21 15 18 (2K) hres_txt
+	20 15 18 (2K) hres_txt
+	19 15 18 (2K) hres_txt
+	18 15 18 (2K) hres_txt
+	17 15 18 (2K) hres_txt
+	16 15 18 (2K) hres_txt
+	15 21 cut
+	15 20 cut
+	15 19 cut
+	15 18 cut
+	15 17 cut
+	15 16 cut
+	19 15 16 vres
+	20 16 17 vres
+	19 17 18 vres
+	20 18 19 vres
+	19 19 20 vres
+	20 20 21 vres
+	19 21 24 pmcap
+	17 23 (10uF) text
+	19 22 (5x1K) text
+	17.9 15.8 (2K) vtext
+
+	% video dacs
+	20 7 10 (2K) hres_txt
+	19 7 10 (2K) hres_txt
+	18 7 10 (2K) hres_txt
+	17 7 10 (2K) hres_txt
+	9 20 cut
+	9 19 cut
+	9 18 cut
+	9 17 cut
+	6 14 20 (2K) vres_txt
+	5 19 20 vres
+	4 18 19 vres
+	5 17 18 vres
+	3.5 21 (3x1K) text
+
+	4 15 17 (2K) vres_txt
+	1 17 22 (442) vres_txt
+	2 5 17 (442) vres_txt
+	19 5 9 diode
+	12 6 dot
+	12 5 dot
+	12 3 dot
+	11.5 6 (C) rtext
+	11.5 5 (B) rtext
+	11.5 3 (E) rtext
+
+	7 12 16 (2K) vres_txt
+	11 7 10 (2K) hres_txt
+	10 7 10 (2K) hres_txt
+	9 7 10 (2K) hres_txt
+	7 12 cut
+	9 11 cut
+	9 10 cut
+	9 9 cut
+	5 12 14 (2K) vres_txt
+	6 11 12 vres
+	5 10 11 vres
+	6 9 10 vres
+	6.2 13.5 (3x1K) vtext
+
+	0 6 9 (2K) vres_txt
+	4 9 14 (442) vres_txt
+	5 4 9 (442) vres_txt
+	20 4 8 diode
+	14 6 dot
+	14 4 dot
+	14 3 dot
+	14.3 6 (C) text
+	14.3 4 (B) text
+	14.3 3 (E) text
+
+	12.6 6.4 (2xBC547C) vtext
+	17.6 8.8 (2x1N4148) vtext
+
+	3 3 24 line
+
+	% isp
+	16 13 cut
+	17 11 cut
+	16 14 cut
+	19 11 2 3 dil_up_x
+	18.8 10 (ISP) text
+	18.3 13.7 (1) text
+	17 11 13 line
+	21 10 12 line
+
+	18 11 14 line
+	22 14 23 line
+	10 21 23 line
+
+	% gnd
+	0 14 22 line
+	15 7 15 line
+	21 15 22 line
+	22 7 11 line
+	9 22 24 line
+	15.5 15 (Gnd) text
+	7 22 (Gnd) text
+
+	% vcc
+	1 6 15 line
+	16 6 13 line
+	23 6 13 line
+	20.5 13 (Vcc) text
+
+	% power
+	9 6 7 pmcap
+	9.5 7 (10uF) text
+	6 6 3 sil
+	5.5 5 (78L05) text
+	9 8 cut
+	3 8 (1N4148) vtext
+	4 4 8 diode
+	4 4 cut
+	2 4 dot
+	1.3 4 (+9V) rtext
+	7 7 dot
+	7.2 7 (Gnd) text
+	7.2 6 (Vcc) text
+	20 4 cut
+	21 4 7 (220) vres_txt
+	22 4 6 led_dn
+	22.7 5.4 (Power) vtext
+
+	% connectors
+	16 24 rca
+	2 24 rca
+	6.7 26 (Video) text
+	15 26 (Sound) rtext
+
+	22.7 22 (Phasor by lft, 100302) vtext
+} def
+
+/rca {
+	10 dict begin
+		/y rdef
+		/x rdef
+		x y dot
+		x 2 add y dot
+		x 4 add y dot
+		x 2 add y 2 add dot
+		x y cut
+		x 3 add y cut
+		x .5 sub y .5 sub x 4.5 add y 2.5 add box
+	end
+} def
+
+
+/rdef { exch def } bind def
+72 100 translate
+7.20 7.20 scale
+/Helvetica findfont 0.7 scalefont setfont
+
+/rows height array def
+0 1 height 1 sub {
+	/a width array def
+	rows exch a put
+	0 1 width 1 sub {
+		a exch false put
+	} for
+} for
+/cutright height array def
+0 1 height 1 sub {
+	/a width array def
+	cutright exch a put
+	0 1 width 1 sub {
+		a exch false put
+	} for
+} for
+
+skipx 1 width 1 sub {
+	/x rdef
+	skipy 1 height 1 sub {
+		/y rdef
+		newpath x y 0.02 0 360 arc fill
+	} for
+} for
+
+/bwidth 0.6 def
+/bheight 0.7 def
+0.02 setlinewidth newpath
+	skipx bwidth sub skipy bheight sub moveto
+	width 1 sub bwidth add skipy bheight sub lineto
+	width 1 sub bwidth add height 1 sub bheight add lineto
+	skipx bwidth sub height 1 sub bheight add lineto
+	skipx bwidth sub skipy bheight sub lineto
+stroke
+
+/dot {
+	10 dict begin
+		/y rdef
+		/x rdef
+		rows y get x true put
+	end
+} bind def
+
+/cut {
+	10 dict begin
+		/y rdef
+		/x rdef
+		cutright y get x true put
+	end
+} bind def
+
+/line {
+	10 dict begin
+		/y2 rdef
+		/y1 rdef
+		/x rdef
+		x y1 dot
+		x y2 dot
+		0.05 setlinewidth newpath
+			x y1 moveto
+			x y2 lineto
+		stroke
+	end
+} bind def
+
+/box {
+	10 dict begin
+		/y2 rdef
+		/x2 rdef
+		/y1 rdef
+		/x1 rdef
+		0.05 setlinewidth newpath
+			x1 y1 moveto
+			x2 y1 lineto
+			x2 y2 lineto
+			x1 y2 lineto
+			x1 y1 lineto
+		stroke
+	end
+} bind def
+
+/lamp {
+	10 dict begin
+		/y2 rdef
+		/y1 rdef
+		/x rdef
+		x y1 dot
+		x y2 dot
+		/mid y1 y2 add 2 div def
+		/sz 1 def
+		newpath
+			x mid sz 0 360 arc
+			x y1 moveto x mid sz sub lineto
+			x y2 moveto x mid sz add lineto
+		stroke
+		gsave
+			x mid translate
+			45 rotate
+			newpath
+				0 1 moveto 0 -1 lineto
+				1 0 moveto -1 0 lineto
+			stroke
+		grestore
+	end
+} bind def
+
+/xtal {
+	10 dict begin
+		/y2 rdef
+		/y1 rdef
+		/x rdef
+		x y1 dot
+		x y2 dot
+		/mid y1 y2 add 2 div def
+		/sz 0.15 def
+		x sz sub mid sz sub x sz add mid sz add box
+		newpath
+			x sz sub mid sz sub .1 sub moveto sz sz add 0 rlineto
+			x sz sub mid sz add .1 add moveto sz sz add 0 rlineto
+		stroke
+	end
+} bind def
+
+/vres {
+	10 dict begin
+		/y2 rdef
+		/y1 rdef
+		/x rdef
+		x y1 y2 line
+		/mid y1 y2 add 2 div def
+		y1 1 add y2 eq {
+			/hsize 0.15 def
+			/vsize 0.30 def
+		} {
+			/hsize 0.25 def
+			/vsize 0.65 def
+		} ifelse
+		1 setgray
+		newpath
+			x hsize sub mid vsize sub moveto
+			x hsize sub mid vsize add lineto
+			x hsize add mid vsize add lineto
+			x hsize add mid vsize sub lineto
+		fill
+		0 setgray
+		x hsize sub mid vsize sub x hsize add mid vsize add box
+	end
+} bind def
+
+/hres {
+	10 dict begin
+		/x2 rdef
+		/x1 rdef
+		/y rdef
+		x1 y dot
+		x2 y dot
+		0.05 setlinewidth newpath
+			x1 y moveto
+			x2 y lineto
+		stroke
+		/mid x1 x2 add 2 div def
+		/vsize 0.25 def
+		/hsize 0.65 def
+		1 setgray
+		newpath
+			mid hsize sub y vsize sub moveto
+			mid hsize sub y vsize add lineto
+			mid hsize add y vsize add lineto
+			mid hsize add y vsize sub lineto
+		fill
+		0 setgray
+		mid hsize sub y vsize sub mid hsize add y vsize add box
+	end
+} bind def
+
+/hres_txt {
+	10 dict begin
+		/txt rdef
+		/x2 rdef
+		/x1 rdef
+		/y rdef
+		y x1 x2 hres
+		gsave
+			x1 x2 add 2 div y translate
+			.7 .7 scale
+			txt stringwidth pop 2 div neg -.25 moveto txt show
+		grestore
+	end
+} bind def
+
+/vrestext {
+	10 dict begin
+		/txt rdef
+		/y2 rdef
+		/y1 rdef
+		/x rdef
+		/mid y1 y2 add 2 div def
+		y1 1 add y2 eq {
+			/hsize 0.15 def
+			/vsize 0.30 def
+		} {
+			/hsize 0.25 def
+			/vsize 0.65 def
+			gsave
+				x hsize sub mid translate
+				270 rotate
+				0.65 0.65 scale
+				txt stringwidth pop 2 div neg 0.13 moveto txt show
+			grestore
+		} ifelse
+	end
+} bind def
+
+/vres_txt {
+	10 dict begin
+		/txt rdef
+		/y2 rdef
+		/y1 rdef
+		/x rdef
+		x y1 y2 vres
+		/mid y1 y2 add 2 div def
+		y1 1 add y2 eq {
+			/hsize 0.15 def
+			/vsize 0.30 def
+		} {
+			/hsize 0.25 def
+			/vsize 0.65 def
+			gsave
+				x hsize sub mid translate
+				270 rotate
+				0.7 0.7 scale
+				txt stringwidth pop 2 div neg 0.1 moveto txt show
+			grestore
+		} ifelse
+	end
+} bind def
+
+/mpcap {
+	10 dict begin
+		/y2 rdef
+		/y1 rdef
+		/x rdef
+		x y1 dot
+		x y2 dot
+		/mid y1 y2 add 2 div def
+		/hsize1 0.25 def
+		/hsize2 0.45 def
+		/vsize 0.10 def
+		newpath
+			x y1 moveto x mid vsize sub lineto
+			x y2 moveto x mid vsize add lineto
+
+			x hsize1 sub mid vsize add moveto
+			x hsize1 add mid vsize add lineto
+
+			x hsize2 sub mid vsize add moveto
+			x hsize2 sub mid vsize sub
+			x hsize2 sub mid vsize sub
+			x hsize1 sub mid vsize sub curveto
+
+			x hsize1 add mid vsize sub lineto
+
+			x hsize2 add mid vsize sub
+			x hsize2 add mid vsize sub
+			x hsize2 add mid vsize add curveto
+		stroke
+	end
+} bind def
+
+/pmcap {
+	10 dict begin
+		/y2 rdef
+		/y1 rdef
+		/x rdef
+		x y1 dot
+		x y2 dot
+		/mid y1 y2 add 2 div def
+		/hsize1 0.25 def
+		/hsize2 0.45 def
+		/vsize 0.10 def
+		newpath
+			x y1 moveto x mid vsize sub lineto
+			x y2 moveto x mid vsize add lineto
+
+			x hsize1 sub mid vsize sub moveto
+			x hsize1 add mid vsize sub lineto
+
+			x hsize2 sub mid vsize sub moveto
+			x hsize2 sub mid vsize add
+			x hsize2 sub mid vsize add
+			x hsize1 sub mid vsize add curveto
+
+			x hsize1 add mid vsize add lineto
+
+			x hsize2 add mid vsize add
+			x hsize2 add mid vsize add
+			x hsize2 add mid vsize sub curveto
+		stroke
+	end
+} bind def
+
+/cap {
+	10 dict begin
+		/y2 rdef
+		/y1 rdef
+		/x rdef
+		x y1 dot
+		x y2 dot
+		/mid y1 y2 add 2 div def
+		/hsize 0.35 def
+		/vsize 0.08 def
+		newpath
+			x y1 moveto x mid vsize sub lineto
+			x y2 moveto x mid vsize add lineto
+
+			x hsize sub mid vsize add moveto
+			x hsize add mid vsize add lineto
+			x hsize sub mid vsize sub moveto
+			x hsize add mid vsize sub lineto
+		stroke
+	end
+} bind def
+
+/diode {
+	10 dict begin
+		/y2 rdef
+		/y1 rdef
+		/x rdef
+		x y1 dot
+		x y2 dot
+		/hsize 0.22 def
+		/vsize -0.18 def
+		/bar y1 y2 add 2 div vsize sub def
+		/top y1 y2 add 2 div vsize add def
+		0.05 setlinewidth newpath
+			x y1 moveto x y2 lineto
+			x hsize sub bar moveto x hsize add bar lineto
+		stroke
+		1 setgray
+		newpath
+			x bar moveto x hsize sub top lineto x hsize add top lineto
+		fill
+		0 setgray
+		newpath
+			x bar moveto x hsize sub top lineto x hsize add top lineto x bar lineto
+		stroke
+	end
+} bind def
+
+/diode_dn {
+	10 dict begin
+		/y2 rdef
+		/y1 rdef
+		/x rdef
+		x y1 dot
+		x y2 dot
+		/hsize 0.22 def
+		/vsize -0.18 def
+		/bar y1 y2 add 2 div vsize add def
+		/top y1 y2 add 2 div vsize sub def
+		0.05 setlinewidth newpath
+			x y1 moveto x y2 lineto
+			x hsize sub bar moveto x hsize add bar lineto
+		stroke
+		1 setgray
+		newpath
+			x bar moveto x hsize sub top lineto x hsize add top lineto
+		fill
+		0 setgray
+		newpath
+			x bar moveto x hsize sub top lineto x hsize add top lineto x bar lineto
+		stroke
+	end
+} bind def
+
+/led {
+	10 dict begin
+		/y2 rdef
+		/y1 rdef
+		/x rdef
+		x y1 y2 diode
+		/y y1 y2 add 2 div def
+		0.02 setlinewidth newpath
+			x .35 sub y .05 add moveto
+			-.15 -.15 rlineto 0 .1 rlineto 0 -.1 rmoveto .1 0 rlineto
+			x .27 sub y .07 sub moveto
+			-.15 -.15 rlineto 0 .1 rlineto 0 -.1 rmoveto .1 0 rlineto
+		stroke
+	end
+} bind def
+
+/led_dn {
+	10 dict begin
+		/y2 rdef
+		/y1 rdef
+		/x rdef
+		x y1 y2 diode_dn
+		/y y1 y2 add 2 div def
+		0.02 setlinewidth newpath
+			x .35 sub y .05 add moveto
+			-.15 -.15 rlineto 0 .1 rlineto 0 -.1 rmoveto .1 0 rlineto
+			x .27 sub y .07 sub moveto
+			-.15 -.15 rlineto 0 .1 rlineto 0 -.1 rmoveto .1 0 rlineto
+		stroke
+	end
+} bind def
+
+/sil {
+	10 dict begin
+		/size rdef
+		/y rdef
+		/x rdef
+		0 1 size 1 sub {
+			x exch y add dot
+		} for
+		x 0.3 sub y 0.4 sub x 0.3 add y size add 1 sub 0.4 add box
+	end
+} bind def
+
+/widesil {
+	10 dict begin
+		/size rdef
+		/y rdef
+		/x rdef
+		0 1 size 1 sub {
+			x exch y add dot
+		} for
+		x 1.3 sub y 0.4 sub x 1.3 add y size add 1 sub 0.4 add box
+	end
+} bind def
+
+/text {
+	10 dict begin
+		/txt rdef
+		/y rdef
+		/x rdef
+		x 0.1 add y 0.25 sub moveto txt show
+	end
+} bind def
+
+/rtext {
+	10 dict begin
+		/txt rdef
+		/y rdef
+		/x rdef
+		x 0.1 add y 0.25 sub moveto txt stringwidth pop neg 0 rmoveto txt show
+	end
+} bind def
+
+/vtext {
+	10 dict begin
+		/txt rdef
+		/y rdef
+		/x rdef
+		gsave
+			x 0.1 add y 0.25 sub translate
+			270 rotate
+			txt stringwidth pop /w rdef
+			/h 0.6 def
+			1 setgray
+			newpath
+				0 0 moveto w 0 lineto w h lineto 0 h lineto
+			fill
+			0 setgray
+			0 0 moveto txt show
+		grestore
+	end
+} bind def
+
+/pnp_vl_cbe {
+	10 dict begin
+		/y rdef
+		/x rdef
+		x y dot
+		x y 1 add dot
+		x y 2 add dot
+		0.08 setlinewidth newpath
+			x 0.2 sub y 0.6 add moveto
+			x 0.2 sub y 1.4 add lineto
+		stroke
+		0.05 setlinewidth newpath
+			x 0.2 sub y 1.1 add moveto
+			-0.5 0.2
+			-0.5 0.8
+			0.2 0.9 rcurveto
+		stroke
+		newpath
+			x 0.2 sub y 0.9 add moveto
+			-0.5 -0.2
+			-0.5 -0.8
+			0.2 -0.9 rcurveto
+		stroke
+		newpath
+			x 0.35 sub y 1.4 add moveto
+			0.15 -0.3 rlineto
+			-0.3 0 rlineto
+		stroke
+	end
+} bind def
+
+/dil_up {
+	10 dict begin
+		/h rdef
+		/w rdef
+		/y rdef
+		/x rdef
+		0 1 h 1 sub {
+			/i rdef
+			x y i add dot
+			x w add 1 sub y i add dot
+		} for
+		w 2 gt {
+			0.05 setlinewidth newpath
+				x 0.3 sub y h add 1 sub 0.4 add moveto
+				x 0.3 sub y 0.3 sub lineto
+				x w add 1 sub 0.3 add y 0.3 sub lineto
+				x w add 1 sub 0.3 add y h add 1 sub 0.4 add lineto
+
+				x w add 2.2 sub y h add 1 sub 0.4 add lineto
+				x w add 2.4 sub y h add 0.8 sub
+				x 1.4 add y h add 0.8 sub
+				x 1.2 add y h add 1 sub 0.4 add curveto
+				x 0.3 sub y h add 1 sub 0.4 add lineto
+			stroke
+		} {
+			0.05 setlinewidth newpath
+				x 0.3 sub y h add .7 sub moveto
+				x 0.3 sub y 0.3 sub lineto
+				x w add 1 sub 0.3 add y 0.3 sub lineto
+				x w add 1 sub 0.3 add y h add 0.7 sub lineto
+				x 0.3 sub y h add .7 sub lineto
+			stroke
+		} ifelse
+	end
+} bind def
+
+/dil_dn {
+	10 dict begin
+		/h rdef
+		/w rdef
+		/y rdef
+		/x rdef
+		0 1 h 1 sub {
+			/i rdef
+			x y i add dot
+			x w add 1 sub y i add dot
+		} for
+		/y y h add .4 sub def
+		/h h neg .6 add def
+		0.05 setlinewidth newpath
+			x 0.3 sub y h add 1 sub 0.4 add moveto
+			x 0.3 sub y 0.3 sub lineto
+			x w add 1 sub 0.3 add y 0.3 sub lineto
+			x w add 1 sub 0.3 add y h add 1 sub 0.4 add lineto
+
+			x w add 2.2 sub y h add 1 sub 0.4 add lineto
+			x w add 2.4 sub y h add 0.4 sub
+			x 1.4 add y h add 0.4 sub
+			x 1.2 add y h add 1 sub 0.4 add curveto
+			x 0.3 sub y h add 1 sub 0.4 add lineto
+		stroke
+	end
+} bind def
+
+/dil_up_x {
+	10 dict begin
+		/h rdef
+		/w rdef
+		/y rdef
+		/x rdef
+		x y w h dil_up
+		0 1 h 1 sub {
+			x 1 sub w 2 idiv add exch y add cut
+		} for
+	end
+} bind def
+
+/dil_dn_x {
+	10 dict begin
+		/h rdef
+		/w rdef
+		/y rdef
+		/x rdef
+		x y w h dil_dn
+		0 1 h 1 sub {
+			x 1 sub w 2 idiv add exch y add cut
+		} for
+	end
+} bind def
+
+/trimpot5 {
+	10 dict begin
+		/y rdef
+		/x rdef
+		x y dot
+		x y 2 add dot
+		x 4 add y 1 add dot
+		x 0.4 sub y 0.4 sub x 4 add 0.4 add y 2 add 0.4 add box
+	end
+} bind def
+
+/trimpot3 {
+	10 dict begin
+		/y rdef
+		/x rdef
+		x y dot
+		x y 2 add dot
+		x 2 add y 1 add dot
+		x 0.4 sub y 0.4 sub x 2 add 0.4 add y 2 add 0.4 add box
+	end
+} bind def
+
+/button {
+	10 dict begin
+		/y rdef
+		/x rdef
+		x y dot
+		x 2 add y dot
+		x 2 add y 3 add dot
+		x y 3 add dot
+		x .4 sub y .4 sub x 2.4 add y 3.4 add box
+	end
+} bind def
+
+stuff
+
+/horizlines {
+	0 1 height 1 sub {
+		/y rdef
+		newpath
+			/drawing false def
+			0 1 width 1 sub {
+				/x rdef
+				rows y get x get {
+					x y
+					drawing {
+						lineto
+					} {
+						moveto
+					} ifelse
+					/drawing true def
+				} if
+				cutright y get x get {
+					/drawing false def
+				} if
+			} for
+		stroke
+	} for
+} bind def
+1 setlinecap 0.85 setlinewidth 0.90 setgray horizlines
+0 setlinecap 0.05 setlinewidth 0 setgray %horizlines
+
+0 1 height 1 sub {
+	/y rdef
+	0 1 width 1 sub {
+		/x rdef
+		rows y get x get {
+			newpath x y 0.1 0 360 arc fill
+		} if
+	} for
+} for
+
+/cutsize 0.15 def
+0 1 height 1 sub {
+	/y rdef
+	0 1 width 1 sub {
+		/x rdef
+		cutright y get x get {
+			/x x 0.5 add def
+			0.05 setlinewidth newpath
+				x cutsize sub y cutsize sub moveto
+				x y lineto
+				x cutsize add y cutsize sub lineto
+				x cutsize sub y cutsize add moveto
+				x y lineto
+				x cutsize add y cutsize add lineto
+			stroke
+		} if
+	} for
+} for
+
+
+stuff
+
+showpage

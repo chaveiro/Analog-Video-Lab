@@ -129,7 +129,7 @@ function DocHeader({ doc, onOpen }: { doc: Doc; onOpen: (path: string) => void }
     {(board ?? firmware) && <p>{(board ?? firmware)?.description}</p>}
     <dl>
       {board && <>
-        <dt>Drivers</dt><dd>video {board.videoDriver}, audio {board.audioDriver}</dd>
+        <dt>Drivers</dt><dd>board {board.boardDriver}, video {board.videoDriver}, audio {board.audioDriver}</dd>
         <dt>Firmware</dt><dd>{runs.length ? <FolderLinks folders={runs} onOpen={onOpen} /> : 'none yet'}</dd>
       </>}
       {firmware && <>

@@ -1,0 +1,11 @@
+import type { BoardDriver } from './boardDriver'
+import { dacPhasorDriver } from './dacPhasor'
+import { mux4051Driver } from './mux4051'
+
+/** Board drivers by the name a board.json gives in `boardDriver`. Register new drivers here. */
+export const BOARD_DRIVERS: Readonly<Record<string, BoardDriver>> = {
+  'mux-4051': mux4051Driver,
+  'dac-phasor': dacPhasorDriver,
+}
+
+export const boardDriverNamed = (name: string): BoardDriver | undefined => BOARD_DRIVERS[name]

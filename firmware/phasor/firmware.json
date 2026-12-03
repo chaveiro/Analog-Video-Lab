@@ -1,0 +1,37 @@
+{
+  "$schema": "../firmware.schema.json",
+  "name": "Phasor",
+  "description": "Linus Åkesson's (lft) demo for Breakpoint 2010 (2nd in the Console / Real Wild compo): an ATmega88 at 17.73447 MHz generates a colour PAL picture and four-channel music on its own, with no video input. Original flash and EEPROM images, kept as released; the GNU assembler sources are in src/.",
+  "firmware": [
+    {
+      "id": "demo",
+      "name": "Phasor",
+      "board": "phasor",
+      "input": "none",
+      "output": "tv1",
+      "outputName": "Phasor",
+      "mcu": "ATmega88",
+      "clockHz": 17734470,
+      "pins": {
+        "PB1": "videoEnableB",
+        "PB2": "videoEnableA",
+        "PC0": "audioDac0",
+        "PC1": "audioDac1",
+        "PC2": "audioDac2",
+        "PC3": "audioDac3",
+        "PC4": "audioDac4",
+        "PC5": "audioDac5",
+        "PD0": "videoDacA0",
+        "PD1": "videoDacA1",
+        "PD2": "videoDacA2",
+        "PD3": "videoDacA3",
+        "PD4": "videoDacB0",
+        "PD5": "videoDacB1",
+        "PD6": "videoDacB2",
+        "PD7": "videoDacB3"
+      },
+      "hex": "firmware/flash.hex",
+      "eeprom": "phasor-eeprom.hex"
+    }
+  ]
+}

@@ -19,10 +19,8 @@
 
 import type { SignalSupport } from '../lab/signals'
 
-/** Mux signal id (a `MUX` value): which 4051 input the board's select lines pick. */
+/** Mux signal id (a `MUX` value): which 4051 input the board's select lines pick, or a board-generated level. */
 export type MuxCode = number
-/** One 4051 switch: source time, selected signal and, for a board DC level (`levelDac`), its volts. */
-export type MuxEvent = { cycle: number; code: MuxCode; level: number }
 /**
  * Firmware 4051 mux timelines along a signal path, source first: `[]` is the source itself, `[a]` the output
  * of board a fed by the source, `[a, b]` the output of board b fed by board a. Typed arrays, built once per
@@ -70,8 +68,14 @@ export const MUX = {
   /** A DC level set by the board (e.g. V5 / V6 X3, a 2-bit resistor DAC); its volts travel with the timeline. */
   levelDac: 5,
   open: 6,
+  /**
+   * Two board DAC levels alternated by a timer output (board driver `dac-phasor`: Timer1 OC1A / OC1B pick the
+   * PORTD high or low nibble DAC every 2 cycles): the timeline's `pair` holds the second level, the period, the
+   * fraction of it the first level lasts and where a period starts. Not a board.json mux input.
+   */
+  levelPair: 7,
 } as const
-export type MuxSignalName = Exclude<keyof typeof MUX, 'open'>
+export type MuxSignalName = Exclude<keyof typeof MUX, 'open' | 'levelPair'>
 /** Mux signals a board may wire (board.json names). */
 export const MUX_SIGNALS: readonly MuxSignalName[] = ['video', 'black', 'invertedBurst', 'invertedVideo', 'sync', 'levelDac']
 export const isMuxSignal = (name: string): name is MuxSignalName => (MUX_SIGNALS as readonly string[]).includes(name)
@@ -181,20 +185,33 @@ export function createMuxChain(levels: MuxLevels, sample: SampleFactory, lineZon
 
 /**
  * Mux switches of one board in a frame, sorted by position in the frame (driver cycles from line 1):
- * selected signal id and, for `levelDac`, its volts (0 otherwise).
+ * selected signal id and, for `levelDac`, its volts (0 otherwise). Boards that generate their own signal add:
+ * - `pair`: per switch, for `levelPair`: the second level, the period (source cycles), the fraction of the period
+ *   at the first level (`duties`) and the frame position where a period starts (`origins`); zeros otherwise;
+ * - `clock`: the board's CPU clock (source cycles per CPU cycle and the frame position of a cycle start), which a
+ *   receiver can sample the signal on;
+ * - `generator`: the output never depends on the board's video input (it makes the whole composite);
+ * - `seam`: the frame position where the snapshot ends (the frame is a circular buffer of the last frame of
+ *   signal: just before the seam is the newest data, just after it the oldest).
  */
-export type MuxTimeline = { at: Float64Array; codes: Uint8Array; levels: Float32Array }
+export type MuxTimeline = {
+  at: Float64Array
+  codes: Uint8Array
+  levels: Float32Array
+  pair?: { levels: Float32Array; periods: Float64Array; duties: Float32Array; origins: Float64Array }
+  clock?: { period: number; origin: number }
+  generator?: boolean
+  seam?: number
+}
 export const EMPTY_TIMELINE: MuxTimeline = { at: new Float64Array(0), codes: new Uint8Array(0), levels: new Float32Array(0) }
 
-export function muxTimeline(events: readonly MuxEvent[], { frameCycles }: CycleGeometry): MuxTimeline {
-  const writes = events
-    .map((event) => ({ at: ((event.cycle % frameCycles) + frameCycles) % frameCycles, cycle: event.cycle, code: event.code, level: event.level }))
-    .sort((a, b) => a.at - b.at || a.cycle - b.cycle)
-  return {
-    at: Float64Array.from(writes, (write) => write.at),
-    codes: Uint8Array.from(writes, (write) => write.code),
-    levels: Float32Array.from(writes, (write) => write.level),
-  }
+/** Level of a `levelPair` switch `index` at frame position `cycle` (at or after the switch). */
+export function pairLevelAt(timeline: MuxTimeline, index: number, cycle: number): number {
+  const pair = timeline.pair
+  const period = pair ? pair.periods[index] : 0
+  if (!pair || !(period > 0)) return timeline.levels[index]
+  const phase = (cycle - pair.origins[index]) / period
+  return phase - Math.floor(phase) < pair.duties[index] ? timeline.levels[index] : pair.levels[index]
 }
 
 /** Index of the switch in force at (line, u): the last one at or before that point of the frame; -1 = no switch. */
@@ -217,14 +234,21 @@ export function timelineIndexAt({ at }: MuxTimeline, line: number, u: number, { 
   return found >= 0 ? found : at.length - 1
 }
 
-/** Mux codes and levels of every stage of a chain at (line, u), source side first. */
+/** Mux codes and levels of every stage of a chain at (line, u), source side first; a `levelPair` stage reads as the
+ *  board DC level it has at that instant (`levelDac`). */
 export function chainMuxAt(chain: SignalChain, line: number, u: number, geometry: CycleGeometry): { codes: MuxCode[]; levels: number[] } {
   const codes: MuxCode[] = []
   const levels: number[] = []
   for (const timeline of chain) {
     const index = timelineIndexAt(timeline, line, u, geometry)
-    codes.push(index < 0 ? MUX.video : timeline.codes[index])
-    levels.push(index < 0 ? 0 : timeline.levels[index])
+    const code = index < 0 ? MUX.video : timeline.codes[index]
+    if (code === MUX.levelPair) {
+      codes.push(MUX.levelDac)
+      levels.push(pairLevelAt(timeline, index, (line - 1 + u) * geometry.lineCycles))
+    } else {
+      codes.push(code)
+      levels.push(index < 0 ? 0 : timeline.levels[index])
+    }
   }
   return { codes, levels }
 }
