@@ -1,0 +1,92 @@
+import type { VideoLevels } from '../../board-driver/boardOutput'
+import type { LineClass, LineZone, LineZoneSpan } from '../videoDriver'
+import { inRanges, lineInSequence, type CompositeStandard } from './compositeStandard'
+
+/**
+ * Timing of a composite standard on the lab's source time axis: line / frame lengths in ticks, the horizontal zones,
+ * what each line is (field sync, VBI, picture), where the composite sits at sync level, and the levels.
+ */
+export type CompositeTiming = ReturnType<typeof createCompositeTiming>
+
+export function createCompositeTiming(standard: CompositeStandard) {
+  const { lines, lineUs, ticksPerUs, equalizingPulseUs, broadPulseUs } = standard
+  const halfLineUs = lineUs / 2
+  const lineCycles = lineUs * ticksPerUs
+  const frameCycles = lineCycles * lines
+
+  const lineZones: readonly LineZoneSpan[] = (() => {
+    let startUs = 0
+    return standard.lineTiming.map(([zone, durationUs]) => {
+      const span = { zone, start: startUs / lineUs, end: (startUs + durationUs) / lineUs }
+      startUs += durationUs
+      return span
+    })
+  })()
+  const zoneSpan = (zone: LineZone) => lineZones.find((span) => span.zone === zone) as LineZoneSpan
+  const active = zoneSpan('active-video')
+  /** 0H: leading edge of horizontal sync, in µs from the line start. */
+  const hSyncUs = zoneSpan('sync-tip').start * lineUs
+  const { syncTip, blanking, black, peakWhite } = standard.levels
+  /** The levels board circuits and receivers refer to; the sync slice is midway between sync tip and blanking. */
+  const levels: VideoLevels = { syncTip, blanking, black, peakWhite, syncSlice: (syncTip + blanking) / 2 }
+  const lastZone = lineZones[lineZones.length - 1].zone
+
+  function lineZone(u: number): LineZone {
+    for (let index = 0; index < lineZones.length; index++) {
+      const span = lineZones[index]
+      if (u >= span.start && u < span.end) return span.zone
+    }
+    return lastZone
+  }
+
+  function classifyLine(line: number): LineClass {
+    if (lineInSequence(line, standard.equalizingSequence) || lineInSequence(line, standard.fieldSyncSequence)) return 'field-sync'
+    if (inRanges(line, standard.vbiLines)) return 'vbi'
+    if (inRanges(line, standard.fields)) return 'visible'
+    return 'field-blanking'
+  }
+
+  // Per-line / per-half-line lookups of the range tables (the signal is evaluated per pixel).
+  const lineClasses: LineClass[] = []
+  const burstBlanked = new Uint8Array(lines + 2)
+  /** Indexed by `2 * line + half` (half = 1 from 0H + half a line). */
+  const equalizingHalfLines = new Uint8Array(2 * (lines + 2))
+  const fieldSyncHalfLines = new Uint8Array(2 * (lines + 2))
+  for (let line = 1; line <= lines; line++) {
+    lineClasses[line] = classifyLine(line)
+    burstBlanked[line] = inRanges(line, standard.burstBlanking) ? 1 : 0
+    for (let half = 0; half < 2; half++) {
+      equalizingHalfLines[2 * line + half] = inRanges(line + half / 2, standard.equalizingSequence) ? 1 : 0
+      fieldSyncHalfLines[2 * line + half] = inRanges(line + half / 2, standard.fieldSyncSequence) ? 1 : 0
+    }
+  }
+
+  const lineClass = (line: number): LineClass => lineClasses[line] ?? classifyLine(line)
+
+  /** True while the composite sits at sync tip (horizontal or vertical sync). */
+  function inSync(line: number, u: number): boolean {
+    const half = 2 * line + (u * lineUs - hSyncUs >= halfLineUs ? 1 : 0)
+    const equalizing = equalizingHalfLines[half] === 1
+    if (!equalizing && fieldSyncHalfLines[half] !== 1) return lineZone(u) === 'sync-tip'
+    const sinceSyncUs = u * lineUs - hSyncUs
+    if (sinceSyncUs < 0) return false
+    return sinceSyncUs % halfLineUs < (equalizing ? equalizingPulseUs : broadPulseUs)
+  }
+
+  /** What the scope cursor is on: the vertical sync pulses, the picture, VBI data or a horizontal zone. */
+  function lineZoneName(line: number, u: number): string {
+    const position = u * lineUs - hSyncUs >= halfLineUs ? line + 0.5 : line
+    if (inRanges(position, standard.equalizingSequence)) return `Field Vertical Equalizing pulses`
+    if (inRanges(position, standard.fieldSyncSequence)) return `Field Vertical Synch pulses`
+    const type = lineClass(line)
+    if (type === 'visible') return 'Visible Image'
+    if (type === 'vbi') return 'VBI Data'
+    return lineZone(u).replaceAll('-', ' ')
+  }
+
+  return {
+    standard, lines, lineUs, halfLineUs, ticksPerUs, lineCycles, frameCycles,
+    lineZones, active, hSyncUs, levels, lineZone, lineClass, inSync, lineZoneName,
+    burstBlanked, equalizingHalfLines, fieldSyncHalfLines,
+  }
+}

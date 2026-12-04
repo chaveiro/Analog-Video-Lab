@@ -2,9 +2,11 @@ import { CPU, avrInstruction } from 'avr8js'
 import { parseIntelHex } from './ihex'
 import { mcuProfile, parsePortPin, type McuProfile, type TimerInterrupt } from './mcu'
 import { EventLog } from './eventLog'
-import { MUX, isConnectedMux, type MuxTimeline, type VideoStandardDriver } from '../video-driver/videoDriver'
+import { OUTPUT, isConnectedOutput } from '../board-driver/boardOutput'
+import type { OutputTimeline } from '../board-driver/outputTimeline'
+import type { VideoStandardDriver } from '../video-driver/videoDriver'
 import { boardDriverNamed } from '../board-driver/boardDrivers'
-import { createOutputState, type BoardMcu, type PinWave } from '../board-driver/boardDriver'
+import { createOutputState, type BoardMcu, type InputSlicer, type PinWave } from '../board-driver/boardDriver'
 import type { BoardWiring, PortBit } from '../lab/wiring'
 import type { AudioControlTimeline } from '../audio-driver/audioDriver'
 import { AUDIO_HISTORY_FRAMES } from '../audio-driver/audioStage'
@@ -13,9 +15,9 @@ import { AUDIO_HISTORY_FRAMES } from '../audio-driver/audioStage'
  * One emulated board: an AVR core (avr8js plus the timing quirks of its MCU profile) running one firmware
  * program, wired as its board.json says. The core only knows MCU ports; the board driver (board.json
  * `boardDriver`: a 4051 mux, the Phasor DACs) turns port latches and timer outputs into the board's video output,
- * the wiring turns port bits into the other board signals (VCXO pull, audio controls), and the video driver feeds
- * the board inputs (comparator, digital inputs) from the composite at the board's video input: the source, through
- * the stages of the boards upstream (`inputStages`, fed with `feedInput`).
+ * the wiring turns port bits into the other board signals (VCXO pull, audio controls), and the board driver makes
+ * the board inputs (comparator, digital inputs) from the voltage the video driver gives at the board's video input:
+ * the source, through the stages of the boards upstream (`inputStages`, fed with `feedInput`).
  */
 
 /** Factory state: every EEPROM byte erased to 0xFF. */
@@ -72,7 +74,7 @@ export type MuxWrites = { cycles: Float64Array; codes: Uint8Array; levels: Float
 export type BoardSnapshot = {
   time: number
   /** Mux timeline of the frame ending at `time`. */
-  timeline: MuxTimeline
+  timeline: OutputTimeline
   /** Port writes since reset. */
   writes: number
   cycles: number
@@ -164,7 +166,7 @@ class VideoInput {
     this.codes = Array.from({ length: stages }, () => [])
     this.levels = Array.from({ length: stages }, () => [])
     this.next = new Int32Array(stages)
-    this.stageCodes = new Uint8Array(stages).fill(MUX.video)
+    this.stageCodes = new Uint8Array(stages).fill(OUTPUT.video)
     this.stageLevels = new Float32Array(stages)
   }
 
@@ -456,11 +458,11 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
     const { code, level } = outputState
     const time = output.writeDelayCycles === 0 ? st.time : st.time + output.writeDelayCycles * st.clockScale
     outCycles.push(time)
-    if (code === MUX.levelPair) {
+    if (code === OUTPUT.levelPair) {
       const { level2, duty } = outputState
       // Period and its start on the source time axis (`origin` is a CPU cycle; this instruction started at st.time).
       events.push(time, code, level, level2, outputState.period * st.clockScale, duty, st.time + (outputState.origin - cpu.cycles) * st.clockScale)
-      outCodes.push(MUX.levelDac)
+      outCodes.push(OUTPUT.levelDac)
       outLevels.push(level * duty + level2 * (1 - duty))
     } else {
       events.push(time, code, level)
@@ -498,16 +500,16 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
     return driver.inputVoltageAtCycle(sourcePixels, st.time, input.stageCodes, input.stageLevels, input.count)
   }
 
-  // Board inputs from the video driver: the analog comparator and digital input pins.
+  // Board inputs (board driver) from the voltage at the video input: the analog comparator and digital input pins.
   const plus = wiring.pins[profile.comparator.plus]
   const minus = wiring.pins[profile.comparator.minus]
-  const comparator = plus && minus ? driver.comparator(plus, minus) : null
+  const comparator = plus && minus ? boardDriver.comparator?.(plus, minus, driver.levels) ?? null : null
   const comparatorPins = new Set([profile.comparator.plus, profile.comparator.minus])
-  const digitalInputs = portDefs.map(() => [] as { mask: number; slicer: (voltage: number) => boolean }[])
+  const digitalInputs = portDefs.map(() => [] as { mask: number; slicer: InputSlicer }[])
   for (const [pin, signal] of Object.entries(wiring.inputs)) {
     if (comparatorPins.has(pin)) continue
     const bit = resolve(parsePortPin(pin))
-    const slicer = driver.digitalInput(signal)
+    const slicer = boardDriver.digitalInput?.(signal, driver.levels)
     if (bit && slicer) digitalInputs[bit.index].push({ mask: bit.mask, slicer })
   }
 
@@ -654,15 +656,15 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
       return writes
     },
     snapshot(at = st.time, frozen = false, withStatus = true) {
-      let timeline: MuxTimeline
+      let timeline: OutputTimeline
       if (frozen) {
         // A paused board holds its output: a level pair is shown as its mean level (the chip, timer included, is frozen).
         output.output(outputState)
-        const latched = output.active ? outputState.code : MUX.open
-        const pair = latched === MUX.levelPair
+        const latched = output.active ? outputState.code : OUTPUT.open
+        const pair = latched === OUTPUT.levelPair
         const level = pair ? outputState.level * outputState.duty + outputState.level2 * (1 - outputState.duty)
-          : latched === MUX.levelDac ? outputState.level : 0
-        timeline = { at: Float64Array.of(0), codes: Uint8Array.of(pair ? MUX.levelDac : latched), levels: Float32Array.of(level) }
+          : latched === OUTPUT.levelDac ? outputState.level : 0
+        timeline = { at: Float64Array.of(0), codes: Uint8Array.of(pair ? OUTPUT.levelDac : latched), levels: Float32Array.of(level) }
       } else {
         timeline = events.timeline(at, driver.frameCycles)
       }
@@ -683,7 +685,7 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
         timeline,
         writes: st.portWrites,
         cycles: cpu.cycles,
-        valid: timeline.codes.some(isConnectedMux),
+        valid: timeline.codes.some(isConnectedOutput),
         status: withStatus ? status() : null,
         audio,
       }

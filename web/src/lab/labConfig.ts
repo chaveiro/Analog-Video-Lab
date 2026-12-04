@@ -2,8 +2,8 @@ import { NO_AUDIO_DRIVER, audioDriverNamed } from '../audio-driver/audioDrivers'
 import { boardDriverNamed } from '../board-driver/boardDrivers'
 import { mcuPortPins, mcuProfile, parsePortPin, type McuProfile } from '../avr-emulator/mcu'
 import type { LabSnapshot, RuntimeProgram } from '../avr-emulator/labRuntime'
-import { EMPTY_TIMELINE, type SignalChain } from '../video-driver/videoDriver'
-import { videoDriverNamed } from '../video-driver/videoStandard'
+import { EMPTY_TIMELINE, type OutputChain } from '../board-driver/outputTimeline'
+import { PLANNED_VIDEO_DRIVERS, videoDriverNamed } from '../video-driver/videoDrivers'
 import { BOARDS, firmwareEntry, type BoardManifest, type FirmwareEntry, type FirmwareProgram } from './manifests'
 import { EMULATOR_SIGNALS, type SignalSupport } from './signals'
 import { boardWiring, type BoardWiring } from './wiring'
@@ -156,7 +156,7 @@ export type PinCheck = {
 export type SignalCheck = {
   signal: string
   where: string
-  handler: 'emulator' | 'board' | 'video' | 'audio' | null
+  handler: 'emulator' | 'board' | 'audio' | null
   support?: SignalSupport
   severity: Severity
   note: string
@@ -262,21 +262,18 @@ function checkPins(program: FirmwareProgram, board: BoardManifest, mcu: McuProfi
 
 function checkSignals(board: BoardManifest): SignalCheck[] {
   const output = boardDriverNamed(board.boardDriver)
-  const video = videoDriverNamed(board.videoDriver)
   const audio = board.audioDriver === NO_AUDIO_DRIVER ? undefined : audioDriverNamed(board.audioDriver)
   const handle = (signal: string, where: string): SignalCheck => {
     const emulator = EMULATOR_SIGNALS[signal]
     if (emulator) return { signal, where, handler: 'emulator', support: emulator, severity: 'ok', note: emulator.note }
     const boardSupport = output?.signals[signal]
     if (boardSupport) return { signal, where, handler: 'board', support: boardSupport, severity: 'ok', note: boardSupport.note }
-    const videoSupport = video?.signals[signal]
-    if (videoSupport) return { signal, where, handler: 'video', support: videoSupport, severity: 'ok', note: videoSupport.note }
     const audioSupport = audio?.signals[signal]
     if (audioSupport) return { signal, where, handler: 'audio', support: audioSupport, severity: 'ok', note: audioSupport.note }
     if (board.audioDriver === NO_AUDIO_DRIVER && signal.startsWith('audio')) {
       return { signal, where, handler: null, severity: 'info', note: 'audio control; the board uses no audio driver' }
     }
-    return { signal, where, handler: null, severity: 'warning', note: `no driver handles it (board ${board.boardDriver}, video ${board.videoDriver}, audio ${board.audioDriver})` }
+    return { signal, where, handler: null, severity: 'warning', note: `no driver handles it (board ${board.boardDriver}, audio ${board.audioDriver})` }
   }
   const checks = board.pins.map((pin) => handle(pin.signal, pin.port))
   for (const input of board.mux?.inputs ?? []) {
@@ -383,7 +380,9 @@ export function resolveLab(entry: FirmwareEntry, overrides: BoardOverrides = {})
   const drivers = new Set(programs.filter((program) => program.board).map((program) => program.videoDriver))
   if (drivers.size > 1) issues.push(issue('error', `Boards use different video drivers (${[...drivers].join(', ')}); one source feeds them all`))
   const [videoDriver = ''] = drivers
-  if (videoDriver && !videoDriverNamed(videoDriver)) issues.push(issue('error', `Unknown video driver ${videoDriver}`))
+  const planned = PLANNED_VIDEO_DRIVERS[videoDriver]
+  if (planned) issues.push(issue('error', `Video driver ${videoDriver} (${planned.description}) is not implemented yet`))
+  else if (videoDriver && !videoDriverNamed(videoDriver)) issues.push(issue('error', `Unknown video driver ${videoDriver}`))
 
   const all = [...issues, ...programs.flatMap((program) => [
     ...program.issues,
@@ -416,6 +415,6 @@ export function runtimePrograms(lab: LabConfig, hex: Record<string, string>, eep
 }
 
 /** Mux timelines from the source to a program's output (its TV screen). */
-export function chainTimelines(snapshot: LabSnapshot | null, program: Pick<LabProgram, 'chain' | 'id'>): SignalChain {
+export function chainTimelines(snapshot: LabSnapshot | null, program: Pick<LabProgram, 'chain' | 'id'>): OutputChain {
   return [...program.chain, program.id].map((id) => snapshot?.boards[id]?.timeline ?? EMPTY_TIMELINE)
 }

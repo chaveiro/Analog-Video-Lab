@@ -52,10 +52,10 @@ A `firmware.json` / `board.json` pair runs with no code change when it only uses
 | firmware.json `input` | `source` (the Source TV picture), `none` (the board makes its own video), `tv1`..`tv5` (the program driving that screen), another program's id | `lab/labConfig.ts` |
 | firmware.json `output` | `tv1`..`tv5`, one per program, 1–5 programs | `lab/labConfig.ts` |
 | board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-phasor` (PORTD nibble DACs alternated by Timer1; makes its own composite) | `board-driver/boardDrivers.ts` |
-| board.json `videoDriver` | `pal` | `video-driver/videoStandard.ts` |
+| board.json `videoDriver` | `pal`; `ntsc` and `vga` are named but not implemented yet (a board naming them cannot load) | `video-driver/videoDrivers.ts` |
 | board.json `audioDriver` | `none`, `spectralInversion-cv11`, `spectralInversion-v6`, `r2rDac-phasor` (makes its own sound) | `audio-driver/audioDrivers.ts` |
-| board.json mux input `signal` | `video`, `black`, `invertedBurst`, `invertedVideo`, `sync`, `levelDac` (+ `dac`) | `video-driver/videoDriver.ts` (`MUX`) |
-| board.json pin `signal` | any name handled by the emulator (`crystalIn`, `crystalOut`, `vcxoPull`), the board driver, the video driver (comparator, digital inputs, observed outputs) or the audio driver | `lab/signals.ts` and each driver's `signals` |
+| board.json mux input `signal` | `video`, `black`, `invertedBurst`, `invertedVideo`, `sync`, `levelDac` (+ `dac`) | `board-driver/mux4051.ts` (output codes: `board-driver/boardOutput.ts`) |
+| board.json pin `signal` | any name handled by the emulator (`crystalIn`, `crystalOut`, `vcxoPull`), the board driver (mux selects, comparators, digital inputs, observed outputs) or the audio driver | `lab/signals.ts` and each driver's `signals` |
 
 The Firmware Loader panel checks every manifest against these (pins, signals and their handlers); anything unsupported is
 shown as a warning or, for an unknown MCU / driver / input, an error that blocks loading. To support something
@@ -119,15 +119,20 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   no TV screen). Loading the firmware again from the
   Firmware Loader restores a removed one; the removal is
   not stored (**☰ Copy link** keeps it, `removed=`). The Source TV's × only hides it.
-- **TV** behaves like a receiver: it checks the panel's sync pulses against PAL (4.7 µs line sync, 2.35 µs
-  equalizing and 27.3 µs broad pulses at their half-line positions, with receiver tolerances: 4.0–5.4, 1.8–3.4
-  and 25.5–29.0 µs; a constant line-phase offset is accepted).
-  Non-standard V sync (e.g. the V41 encoded signal, which has no equalizing/broad pulses, or the CV11 encoded
-  signal, whose equalizing pulses are removed) makes the picture roll at a
-  random, wandering speed; lines without a standard H sync are shifted left/right by a random walk, while a
-  standard line sync that comes early or late (within 8 µs, e.g. the V41 encoder v2's blocks 2.4 µs early) is
+- **TV** behaves like a receiver, with a real TV's tolerances (one sync separator for every TV screen,
+  `video-driver/composite/syncSeparator.ts`; the numbers are the standard's `receiver` block): line syncs 3.5–6.5 µs,
+  any sync-level pulse of 20 µs or more counts as a broad pulse (the vertical integrator), field syncs (groups of broad
+  pulses) 310–315 lines apart hold the picture, interlaced or progressive; a constant line-phase offset is accepted.
+  Without that (e.g. the V41 encoded signal, which has no field sync, or the CV11 encoded signal, whose extra
+  broad pulses come 16 lines after each field sync) the picture rolls at a
+  random, wandering speed; lines without a line sync are shifted left/right by a random walk, while a
+  line sync that comes early or late (within 8 µs, e.g. the V41 encoder v2's blocks 2.4 µs early) is
   followed like a TV's horizontal AFC does: those lines shift by that offset, steadily. **Raw** is
   never moved.
+- **Non-standard PAL** chip (TV view, top left): the signal departs from the norm (the standard's `norm` block:
+  4.7 ± 0.2 µs line syncs, 2.35 ± 0.1 µs equalizing and 27.3 ± 0.2 µs broad pulses, 5 broad pulses per field,
+  interlaced 312.5-line fields); its tooltip lists how (e.g. the Phasor: progressive 312-line fields, 30 µs broad
+  pulses). The TV still shows what it can lock to.
 - The label under each picture gives the source (preset, kind, host, raster) or the output format (PAL 625 / 50i · 720×576).
 
 ### Firmware Loader panel
@@ -289,7 +294,7 @@ output. It is not the 4051 input X1 (`pr`, black level) in the mux table below.
 ```mermaid
 flowchart TD
   SRC["Source<br/>test card · image · file · link · HLS"] --> RASTER["720×576 RGBA raster<br/>(sampled at ≤ 25 fps)"]
-  RASTER --> CLEAN["Clean PAL composite<br/>pal.ts cleanSignalAt(line, u)"]
+  RASTER --> CLEAN["Clean PAL composite<br/>compositeSignal.ts cleanSignalAt(line, u)"]
   CLEAN -->|"X1 pin 20 · sync slicer → ACO"| ENC["Encoder AT90S1200<br/>encoder-v2.hex + EEPROM"]
   ENC -->|"OUT PORTD (PD3–PD5)"| ENCMUX["Encoder 4051<br/>vn · pr · bi · vi · sy"]
   CLEAN --> ENCMUX
@@ -326,14 +331,14 @@ Step by step:
 
 A board that makes its own signal (`input: "none"`, board driver `generator`, e.g. the Phasor) has no steps 1–5:
 its board driver records the DAC levels it outputs (`levelPair`: two levels alternated by Timer1 at the colour
-subcarrier), and its TV screen is decoded from that composite by the PAL receiver model (`palReceiver.ts`: sync
+subcarrier), and its TV screen is decoded from that composite by the composite receiver (`compositeReceiver.ts`: sync
 separation, burst-locked colour, PAL delay line) instead of from the source raster.
 
 ```mermaid
 flowchart TD
   PH["Phasor ATmega88<br/>flash.hex + EEPROM"] -->|"OUT PORTD · Timer1 OC1A / OC1B"| DAC["dac-phasor board driver<br/>level pairs"]
   PH -->|"OUT PORTC"| SND["r2rDac-phasor<br/>sound"]
-  DAC -->|"composite"| RX["palReceiver.ts<br/>sync · burst · U/V · delay line"]
+  DAC -->|"composite"| RX["compositeReceiver.ts<br/>sync · burst · U/V · delay line"]
   RX --> TV["Phasor picture + trace"]
 ```
 
@@ -494,14 +499,19 @@ flash / EEPROM images named in `firmware.json` (bundled as lazy chunks; there is
 
 ### Board drivers
 
-`src/board-driver/boardDriver.ts` defines `BoardDriver`: the board's output stage between the MCU and the video
+`src/board-driver/boardDriver.ts` defines `BoardDriver`: the board's video circuitry between the MCU and the video
 driver. `create(wiring, mcu)` gets the board wiring and what it may read of the MCU (port latches, timer output
-waveforms) and returns the output at any instant as a board output code (`MUX`) and level; the board runtime records
-it whenever a watched port (or the timers) change. `boardDrivers.ts` registers them by the board.json `boardDriver`
-name:
+waveforms) and returns the output at any instant as a board output code and level (`OUTPUT` in `boardOutput.ts`, the
+board vocabulary the video driver reads; `outputTimeline.ts` holds the recorded timelines and their lookups); the
+board runtime records it whenever a watched port (or the timers) change. Its optional `comparator` / `digitalInput`
+make the board inputs from the voltage at the board's video input against the video standard's `levels` (sync slice,
+black, peak white). `boardDrivers.ts` registers them by the board.json `boardDriver` name:
 
 - `mux4051.ts` (`mux-4051`; V41, V5, V6, CV11): the select lines pick one of eight inputs: their board signal
-  (`video`, `black`, ...), a board DC level for a `levelDac` input, or `open`.
+  (`video`, `black`, ...; it maps the board.json mux input names to output codes), a board DC level for a `levelDac`
+  input, or `open`. Board inputs: the sync slicer on the MCU comparator (V41, CV11), `syncLine` / `whiteLevel` LM393
+  outputs (V5 / V6, white at 90 % of black → peak white); observed outputs `clamp`, `dataWindow`, `scartSwitch`,
+  `vcxoLocked`.
 - `dacPhasor.ts` (`dac-phasor`; Phasor): two 4-bit R-2R DACs on PORTD into diode-gated emitter followers, Timer1
   OC1A / OC1B picking one every two cycles: a `levelPair` (the two levels, the timer period and duty, where a
   period starts), or a DC level when both DACs agree. A *generator*: its output never depends on a video input.
@@ -593,9 +603,28 @@ decoder path (32× oversampling cost 7%; rounding the switch times to 4× sample
 
 ## Signal model (PAL driver)
 
-Everything standard-specific lives in [src/video-driver/pal.ts](src/video-driver/pal.ts), behind the `VideoStandardDriver` interface in
-[src/video-driver/videoDriver.ts](src/video-driver/videoDriver.ts). [src/video-driver/videoStandard.ts](src/video-driver/videoStandard.ts) registers the drivers by the
-name a board.json gives in `videoDriver` (`pal`).
+A video driver implements `VideoStandardDriver` ([src/video-driver/videoDriver.ts](src/video-driver/videoDriver.ts));
+[src/video-driver/videoDrivers.ts](src/video-driver/videoDrivers.ts) registers them by the name a board.json gives in
+`videoDriver`. Composite standards are data: every PAL number lives in
+[src/video-driver/pal/palStandard.ts](src/video-driver/pal/palStandard.ts) (a `CompositeStandard`), and
+`pal/palDriver.ts` is `createCompositeDriver(PAL)`. The composite machinery in `src/video-driver/composite/` reads
+only the standard:
+
+| Module | Role |
+|---|---|
+| `compositeStandard.ts` | the `CompositeStandard` type, line ranges |
+| `compositeTiming.ts` | source time axis, line zones, line classes, sync tips, the levels (sync slice) |
+| `compositeRaster.ts` | raster rows of the picture lines, raw / TV screen rows |
+| `compositeSignal.ts` | the composite of the source and through board stages: scope (`signalAt`), board inputs (`inputVoltageAtCycle`) |
+| `syncSeparator.ts` | the TV screens' sync separator (real-TV tolerances) and the compliance check (the norm) |
+| `muxSync.ts`, `muxRenderer.ts` | TV screen of board chains on the source |
+| `compositeReceiver.ts` | TV screen of chains with a generator board (decoded from the voltage) |
+| `verticalHold.ts` | the TV's vertical oscillator (picture roll), shared by both screens |
+| `compositeDriver.ts` | builds the driver from a standard |
+
+`ntsc/ntscDriver.ts` and `vga/vgaDriver.ts` are placeholders (named, not implemented): NTSC will be another
+`CompositeStandard` (on its own time base, 4 × its subcarrier = 910 ticks a line); VGA (RGB + H / V sync) needs a
+board output with several channels, its own renderer and scope channels.
 
 | Item | Value |
 |---|---|
@@ -604,10 +633,12 @@ name a board.json gives in `videoDriver` (`pal`).
 | Horizontal timing (µs) | front porch 1.5, sync 4.7, breezeway 0.6, burst 2.5, back porch 1.6, active video 52.6, right blanking 0.5 |
 | Vertical | equalizing pulses 2.35 µs, broad pulses 27.3 µs; burst blanking per ITU-R BT.470; VBI lines 6–22 |
 | Raster | 720×576 over the 52.6 µs active line, fields 23–310 and 336–622 interlaced |
-| Sync slicer | midway between sync tip and blanking (0.15 V); also the V5 / V6 `syncLine` input |
-| White comparator | V5 / V6 `whiteLevel` input: high above 90 % of black → peak white (0.93 V) |
+| Sync slice | midway between sync tip and blanking (0.15 V): the boards' sync slicers and the TV's sync separator |
+| Receiver (real TV) | line syncs 3.5–6.5 µs, equalizing 1.5–3.5 µs, broad ≥ 20 µs, field syncs 310–315 lines apart, line syncs followed within 8 µs |
+| Norm (compliance chip only) | line sync 4.7 ± 0.2 µs, equalizing 2.35 ± 0.1 µs, broad 27.3 ± 0.2 µs, 5 broad pulses per field, interlaced 312.5-line fields |
 
-Mux signals (board.json `mux.inputs[].signal`, the ids stored in mux timelines; board level, shared by all drivers).
+Board output codes (`board-driver/boardOutput.ts`; board.json `mux.inputs[].signal` names, mapped by `mux4051.ts`,
+are the ids stored in output timelines; board level, shared by all video drivers).
 The board wiring maps every channel to one, so the select port and codes are the board's business (X0–X7 are the
 4051 inputs, not the SCART connector X1):
 
@@ -627,11 +658,11 @@ encoder, then decoder). Colour in the pictures is a visual model: an odd number 
 picture, an inverted burst flips a PAL-style hue error that alternates per line. The real 4.43 MHz subcarrier is
 not modelled for the source (it would alias on the canvases).
 
-**Composite receiver** (`video-driver/palReceiver.ts`): a chain with a generator stage (a board that makes its whole
+**Composite receiver** (`video-driver/composite/compositeReceiver.ts`): a chain with a generator stage (a board that makes its whole
 signal, e.g. the Phasor) is decoded from the voltage, as a colour TV does, instead. The frame is sampled at 4 ×
-the subcarrier (1135 samples a line) on the board's clock (in the middle of its cycles); sync separation finds the
-line syncs (3.5–6.5 µs) and the field syncs (groups of broad pulses, > 20 µs): a field sync half a line off the
-line syncs is a second (interlaced) field, fields that all start on a line (the Phasor's 313-line fields) are shown
+the subcarrier (1135 samples a line) on the board's clock (in the middle of its cycles); the shared sync separator
+finds the line syncs and the field syncs (groups of broad pulses): a field sync half a line off the
+line syncs is a second (interlaced) field, fields that all start on a line (the Phasor's 312-line fields) are shown
 line-doubled. The snapshot is a circular buffer: the samples are taken in time order from its seam (the oldest
 data) to the seam again (the newest), one per board clock cycle, so the 4-sample subcarrier grid runs unbroken
 through the frame, and a field cut by the seam (at either end) is avoided. In the TV view the luma and chroma are
@@ -645,11 +676,10 @@ shows picture lines 23–310 of the fields from their field syncs and each line 
 shows the frame as recorded (B&W: the composite, colour: the decoded picture). About 20 ms to decode a frame and
 5 ms to draw it (cached for redraws of the same frame).
 
-**Adding a standard (e.g. NTSC):** implement `VideoStandardDriver` (timing, zones, levels, raster mapping, the source
-time axis `cyclesPerSecond`, the board `signals` it handles, `signalAt`, `inputVoltageAtCycle`, `comparator`,
-`digitalInput`, `drawFrame`) using the shared helpers in `video-driver/videoDriver.ts` (`createMuxChain`,
-`chainMuxAt`, `pairLevelAt`, line ranges), and register it in `video-driver/videoStandard.ts` under the name a
-board.json uses. The panels, scope, workers and board runtime only talk to the driver.
+**Adding a standard:** a composite one (e.g. NTSC) is a `CompositeStandard` (`<name>/<name>Standard.ts`: timing,
+levels, field sync, colour, receiver and norm blocks) and `createCompositeDriver(<standard>)`, registered in
+`video-driver/videoDrivers.ts` under the name a board.json uses; another kind of signal implements
+`VideoStandardDriver`. The panels, scope, workers and board runtime only talk to the driver.
 
 ## Sources and configuration
 
@@ -718,15 +748,19 @@ web/
    │  ├─ signals.ts          signal roles; the signals the emulator handles itself
    │  ├─ useLabRuntime.ts    hook: load firmware, drive the firmware worker, snapshots
    │  └─ useLabAudio.ts      hook: source audio through the audio drivers per TV screen (Web Audio graph)
+   ├─ math.ts               clamp
    ├─ video-driver/
-   │  ├─ videoDriver.ts      driver interface + standard-independent helpers (board output codes, mux chain, timelines)
-   │  ├─ pal.ts              PAL driver (signal model, board inputs, sync check, frame renderer)
-   │  ├─ palReceiver.ts      composite PAL receiver for generator boards (sync separation, colour decoding)
-   │  ├─ videoStandard.ts    drivers by board.json name
+   │  ├─ videoDriver.ts      video driver contract (+ view and sample types)
+   │  ├─ videoDrivers.ts     drivers by board.json name (+ planned ones)
+   │  ├─ composite/          composite TV machinery on a CompositeStandard (signal, sync separator, receivers, renderer)
+   │  ├─ pal/                palStandard.ts (every PAL number), palDriver.ts
+   │  ├─ ntsc/, vga/         placeholders (not implemented)
    │  └─ renderWorker.ts     OffscreenCanvas renderer for one TV screen
    ├─ board-driver/
-   │  ├─ boardDriver.ts      board driver interface (MCU outputs → board video output)
-   │  ├─ mux4051.ts          4051 boards: select lines → mux input signal / DC level
+   │  ├─ boardDriver.ts      board driver interface (MCU outputs → board video output; board inputs)
+   │  ├─ boardOutput.ts      output codes, stage voltage, level pairs, the standard levels boards use
+   │  ├─ outputTimeline.ts   output timelines / chains and their lookups
+   │  ├─ mux4051.ts          4051 boards: mux input names, select lines → output code / DC level, board inputs
    │  ├─ dacPhasor.ts        Phasor: PORTD nibble DACs alternated by Timer1 OC1A / OC1B
    │  └─ boardDrivers.ts     drivers by board.json name
    ├─ audio-driver/

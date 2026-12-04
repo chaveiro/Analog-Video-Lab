@@ -1,7 +1,7 @@
 /**
  * Board signal names (board.json `pins[].signal`, `mux.inputs[].signal`) and who handles them in the lab.
- * Every signal a board uses must be handled by the emulator itself (clock), the firmware's video driver or its
- * audio driver; `validate` in labConfig.ts reports the ones nobody handles.
+ * Every signal a board uses must be handled by the emulator itself (clock), the board's board driver (outputs, mux,
+ * board inputs) or its audio driver; `validate` in labConfig.ts reports the ones nobody handles.
  */
 
 /** How a signal is used: mux input / select, an input derived from the video, a clock, or an observed output. */

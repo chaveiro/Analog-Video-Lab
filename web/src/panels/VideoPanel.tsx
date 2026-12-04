@@ -84,6 +84,8 @@ function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displ
   const [now, setNow] = useState(0)
   /** `lostSince` of the loss the user chose to ignore ("show anyway"); a new loss shows the overlay again. */
   const [ignoredLoss, setIgnoredLoss] = useState<number | null>(null)
+  /** Where the signal departs from the standard's norm (TV view; empty: standard). */
+  const [notes, setNotes] = useState<readonly string[]>([])
 
   // The canvas is created here, not in JSX: control of a canvas can be transferred only once.
   useEffect(() => {
@@ -101,6 +103,7 @@ function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displ
       const time = performance.now()
       setLostSince((since) => data.vertical === false ? since ?? time : null)
       setNow(time)
+      setNotes(data.notes)
     }
     const offscreen = canvas.transferControlToOffscreen()
     worker.postMessage({ type: 'canvas', canvas: offscreen } satisfies RenderMessage, [offscreen])
@@ -145,6 +148,8 @@ function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displ
 
   return <>
     <div ref={hostRef} className="firmware-output-host" />
+    {notes.length > 0 && <div className="standard-chip" tabIndex={0} title={`Not standard ${driver.name} (the TV still shows what it can lock to):\n• ${notes.join('\n• ')}`}>
+      Non-standard {driver.name}</div>}
     {remaining !== null && (remaining > 0
       ? <div className="vsync-countdown" role="status">Lost Sync {Math.ceil(remaining / 1000)} s</div>
       : <div className="no-signal screen-overlay"><b>NO SIGNAL</b><span>TV cannot lock to this signal</span>

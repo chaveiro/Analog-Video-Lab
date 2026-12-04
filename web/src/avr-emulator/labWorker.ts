@@ -2,8 +2,8 @@ import type { BoardReply, BoardRequest } from './boardWorker'
 import type { BoardSnapshot, MuxWrites } from './avrBoard'
 import type { LabSnapshot, RunState, RuntimeProgram } from './labRuntime'
 import type { RenderTimelinesMessage } from '../video-driver/renderWorker'
-import type { MuxTimeline } from '../video-driver/videoDriver'
-import { DEFAULT_VIDEO_DRIVER, videoDriverFor } from '../video-driver/videoStandard'
+import type { OutputTimeline } from '../board-driver/outputTimeline'
+import { DEFAULT_VIDEO_DRIVER, videoDriverFor } from '../video-driver/videoDrivers'
 
 /**
  * Firmware worker: the real-time loop and the signal path between the boards of the loaded firmware. Every
@@ -113,7 +113,7 @@ const postSnapshot = (parts: Map<string, BoardSnapshot>) => {
   const snapshot: LabSnapshot = { boards, firmwareFps, droppedCycles }
 
   // Render workers get copies (structured clone); the UI then takes the buffers without a copy.
-  const timelines: Record<string, MuxTimeline> = Object.fromEntries([...parts].map(([id, part]) => [id, part.timeline]))
+  const timelines: Record<string, OutputTimeline> = Object.fromEntries([...parts].map(([id, part]) => [id, part.timeline]))
   for (const port of renderers.values()) port.postMessage({ type: 'timelines', timelines } satisfies RenderTimelinesMessage)
   const transfer = [...parts.values()].flatMap(({ timeline, audio }) => [
     timeline.at.buffer, timeline.codes.buffer, timeline.levels.buffer, ...(audio ? [audio.at.buffer, audio.values.buffer] : []),

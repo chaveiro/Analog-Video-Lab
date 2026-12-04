@@ -1047,6 +1047,22 @@ main h3 {
   pointer-events: none;
 }
 
+/* The TV's signal departs from the standard's norm (reasons in the tooltip). */
+.standard-chip {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  padding: 2px 7px;
+  border: 1px solid #8a7a3b;
+  border-radius: 4px;
+  background: rgba(9, 13, 18, 0.8);
+  color: #e0c060;
+  font: 600 9px 'IBM Plex Mono', monospace;
+  white-space: nowrap;
+  cursor: help;
+}
+
 /* Format label, centred below the video screen, inside the panel's rounded border. */
 .format-overlay {
   padding: 6px 10px;

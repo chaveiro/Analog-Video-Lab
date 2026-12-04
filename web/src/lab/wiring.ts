@@ -1,4 +1,5 @@
-import { MUX, isMuxSignal, type MuxCode } from '../video-driver/videoDriver'
+import { OUTPUT, type OutputCode } from '../board-driver/boardOutput'
+import { muxInputCode } from '../board-driver/mux4051'
 import { parsePortPin } from '../avr-emulator/mcu'
 import type { BoardManifest } from './manifests'
 
@@ -11,8 +12,8 @@ import type { BoardManifest } from './manifests'
 
 export type PortBit = { port: string; bit: number }
 export type MuxChannelWiring = {
-  /** Mux signal id (`MUX`), `MUX.open` for an unconnected channel or a signal no driver models. */
-  code: MuxCode
+  /** Output code of the channel's signal, `OUTPUT.open` for an unconnected channel or a signal no driver models. */
+  code: OutputCode
   /** Board DC level (`levelDac`): `bits` select one of `volts`. */
   dac: { bits: PortBit[]; volts: number[] } | null
 }
@@ -49,14 +50,15 @@ export function boardWiring(board: BoardManifest, audioControls: readonly string
   let mux: BoardWiring['mux'] = null
   if (board.mux) {
     const select = board.mux.select.map((signal) => portOf.get(signal)).filter((port): port is PortBit => port !== undefined)
-    const channels: MuxChannelWiring[] = Array.from({ length: 1 << select.length }, () => ({ code: MUX.open, dac: NO_DAC }))
+    const channels: MuxChannelWiring[] = Array.from({ length: 1 << select.length }, () => ({ code: OUTPUT.open, dac: NO_DAC }))
     if (select.length === board.mux.select.length) {
       for (const input of board.mux.inputs) {
         const channel = Number(input.channel.slice(1))
-        if (!(channel < channels.length) || !isMuxSignal(input.signal)) continue
+        const code = muxInputCode(input.signal)
+        if (!(channel < channels.length) || code === null) continue
         const bits = input.dac?.bits.map((signal) => portOf.get(signal)).filter((port): port is PortBit => port !== undefined) ?? []
         channels[channel] = {
-          code: MUX[input.signal],
+          code,
           dac: input.dac && bits.length === input.dac.bits.length ? { bits, volts: input.dac.volts } : NO_DAC,
         }
       }

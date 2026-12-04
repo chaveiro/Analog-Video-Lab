@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import type { ScopeAudio } from '../lab/useLabAudio'
-import { clamp, type LineZone, type SignalChain, type VideoStandardDriver } from '../video-driver/videoDriver'
+import type { OutputChain } from '../board-driver/outputTimeline'
+import { clamp } from '../math'
+import type { LineZone, VideoStandardDriver } from '../video-driver/videoDriver'
 import type { PanelChrome } from './panelChrome'
 
 /** Point of the frame under the scope cursor. */
@@ -8,7 +10,7 @@ export type ScopeCursor = { line: number; u: number }
 
 /** One trace: the source (`chain` = []) or a TV screen's signal (the mux timelines from the source to it);
  *  `audio`: the panel has sound (a firmware audio driver on its path). */
-export type ScopeTrace = { id: string; label: string; color: string; chain: SignalChain; valid: boolean; audio?: boolean }
+export type ScopeTrace = { id: string; label: string; color: string; chain: OutputChain; valid: boolean; audio?: boolean }
 
 /** The latest audio of a trace's panel, or null (no audio graph, or the audio context is suspended). */
 export type ReadAudio = (id: string) => ScopeAudio | null

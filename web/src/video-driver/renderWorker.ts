@@ -1,5 +1,6 @@
-import { videoDriverFor } from './videoStandard'
-import { EMPTY_TIMELINE, type ColorMode, type DisplayMode, type MuxTimeline } from './videoDriver'
+import { EMPTY_TIMELINE, type OutputTimeline } from '../board-driver/outputTimeline'
+import { videoDriverFor } from './videoDrivers'
+import type { ColorMode, DisplayMode } from './videoDriver'
 
 /**
  * Renders one TV screen (the output of one firmware program) on an OffscreenCanvas, off the UI thread.
@@ -32,19 +33,20 @@ export type RenderMessage =
   | ({ type: 'view' } & RenderView)
 
 /** Firmware worker → render worker (over the channel port): every board's timeline, by program id. */
-export type RenderTimelinesMessage = { type: 'timelines'; timelines: Record<string, MuxTimeline> }
+export type RenderTimelinesMessage = { type: 'timelines'; timelines: Record<string, OutputTimeline> }
 
-/** Render worker → UI, when it changes: TV vertical lock (null in raw view, where no receiver is modelled). */
-export type RenderLockMessage = { type: 'lock'; vertical: boolean | null }
+/** Render worker → UI, when it changes: TV vertical lock (null in raw view, where no receiver is modelled) and where
+ *  the signal departs from the standard's norm (TV view; empty: standard). */
+export type RenderLockMessage = { type: 'lock'; vertical: boolean | null; notes: readonly string[] }
 
 const scope = globalThis as unknown as WorkerScope
 let context: OffscreenCanvasRenderingContext2D | null = null
 let pixels: Uint8ClampedArray | null = null
 let view: RenderView | null = null
-let timelines: Record<string, MuxTimeline> | null = null
+let timelines: Record<string, OutputTimeline> | null = null
 let scheduled = false
 let visible = true
-let lastVertical: boolean | null | undefined
+let lastLock: string | undefined
 
 // Messages only store the latest state; a draw that runs late renders the newest frame, never a backlog.
 // Off screen nothing is drawn; coming back on screen draws the latest frame at once.
@@ -55,9 +57,11 @@ const scheduleDraw = () => {
     scheduled = false
     if (!context || !view || !timelines) return
     const chain = view.chain.map((id) => timelines?.[id] ?? EMPTY_TIMELINE)
-    const vertical = videoDriverFor(view.driver).drawFrame(context, chain, pixels, view.displayMode, view.colorMode, view.screen)?.vertical ?? null
-    if (vertical !== lastVertical) scope.postMessage({ type: 'lock', vertical })
-    lastVertical = vertical
+    const lock = videoDriverFor(view.driver).drawFrame(context, chain, pixels, view.displayMode, view.colorMode, view.screen)
+    const message: RenderLockMessage = { type: 'lock', vertical: lock?.vertical ?? null, notes: lock?.notes ?? [] }
+    const key = `${message.vertical}|${message.notes.join('|')}`
+    if (key !== lastLock) scope.postMessage(message)
+    lastLock = key
   }, 0)
 }
 

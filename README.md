@@ -57,7 +57,7 @@ appears in the lab with no code change:
 - **Documentation and About** (☰ menu): this README, the lab, firmware and hardware notes of the repository,
   readable in the app in a chapter tree; About shows the credits (also opened by clicking the top-left logo).
 - The board output stage, the video standard and the audio path are replaceable drivers
-  (`web/src/board-driver/`, `web/src/video-driver/pal.ts`, `web/src/audio-driver/`), named by each board
+  (`web/src/board-driver/`, `web/src/video-driver/` with `pal/palStandard.ts`, `web/src/audio-driver/`), named by each board
   (`board.json`: board `mux-4051` or `dac-phasor`; video `pal`; audio `spectralInversion-cv11` on the CV11,
   `spectralInversion-v6` on the V5 / V6, `r2rDac-phasor` on the Phasor), and the MCU models are profiles
   (AT90S1200, ATmega88), so another standard such as NTSC, another board or another AVR can be added without

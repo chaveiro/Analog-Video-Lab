@@ -1,5 +1,5 @@
 import { createBoard, type Board, type BoardConfig, type BoardSnapshot, type MuxWrites } from './avrBoard'
-import { videoDriverFor } from '../video-driver/videoStandard'
+import { videoDriverFor } from '../video-driver/videoDrivers'
 
 /**
  * One board (one firmware program) in its own worker, driven by the firmware worker (labWorker.ts). Each `step`

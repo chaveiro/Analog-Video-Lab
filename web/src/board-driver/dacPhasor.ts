@@ -1,5 +1,5 @@
 import { parsePortPin } from '../avr-emulator/mcu'
-import { MUX } from '../video-driver/videoDriver'
+import { OUTPUT } from './boardOutput'
 import type { BoardDriver, BoardOutput, PinWave } from './boardDriver'
 
 /**
@@ -111,7 +111,7 @@ export const dacPhasorDriver: BoardDriver = {
         const staticB = enablePinB ? bitHigh(enableB) : true
         const waveA = enablePinA ? mcu.wave(enablePinA) : null
         const waveB = enablePinB ? mcu.wave(enablePinB) : null
-        out.code = MUX.levelDac
+        out.code = OUTPUT.levelDac
         out.level = LEVELS[enables(staticA, staticB) + dacs]
         out.level2 = 0
         out.period = 0
@@ -150,7 +150,7 @@ export const dacPhasorDriver: BoardDriver = {
           out.level = sum / period
           return
         }
-        out.code = MUX.levelPair
+        out.code = OUTPUT.levelPair
         out.level = slots[first]
         out.level2 = slots[second % period]
         out.period = period

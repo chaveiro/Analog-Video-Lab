@@ -1,16 +1,17 @@
 import type { SignalSupport } from '../lab/signals'
 import type { BoardWiring, PortBit } from '../lab/wiring'
-import type { MuxCode } from '../video-driver/videoDriver'
+import type { OutputCode, VideoLevels } from './boardOutput'
 
 /**
  * Board driver contract.
  *
- * A board's video output stage, between the MCU and the video driver: board.json `boardDriver` names it. It turns
+ * A board's video circuitry between the MCU and the video driver: board.json `boardDriver` names it. It turns
  * what the MCU drives (port latches, timer output waveforms) into the board's video output at one instant, as a
- * board output code (`MUX`: a 4051 channel's signal, a board DC level, two levels alternated by a timer) that the
- * board runtime (avrBoard.ts) records on the source time axis whenever a watched port or the timers change. The
- * video driver (the standard: PAL) then turns those timelines into voltages, pictures and the comparator inputs
- * of boards downstream. Pure code: it runs in the board workers.
+ * board output code (`OUTPUT` in boardOutput.ts: a 4051 channel's signal, a board DC level, two levels alternated by a
+ * timer) that the board runtime (avrBoard.ts) records on the source time axis whenever a watched port or the timers
+ * change (output timelines, outputTimeline.ts). The video driver (the standard: PAL) then turns those timelines into
+ * voltages, pictures and the inputs of boards downstream. It also makes the board's inputs from the voltage at its
+ * video input (comparators, digital inputs), against the standard's levels. Pure code: it runs in the board workers.
  */
 export interface BoardDriver {
   readonly name: string
@@ -20,7 +21,14 @@ export interface BoardDriver {
   /** The board makes its whole composite itself: its output never depends on its video input. */
   readonly generator: boolean
   create(wiring: BoardWiring, mcu: BoardMcu): BoardOutput
+  /** The MCU's analog comparator on board signals `plus` / `minus` (e.g. a sync slicer); null if not modelled. */
+  comparator?(plus: string, minus: string, levels: VideoLevels): InputSlicer | null
+  /** A digital board input on a port pin (e.g. an LM393 comparator output); null if not modelled. */
+  digitalInput?(signal: string, levels: VideoLevels): InputSlicer | null
 }
+
+/** A board input derived from the voltage at the board's video input (true = high). */
+export type InputSlicer = (voltage: number) => boolean
 
 /** A timer output on a pin, in CPU cycles: high while (cycle - origin) mod period < high, or the other way round
  *  when `inverted`. */
@@ -41,7 +49,7 @@ export type BoardMcu = {
  * `levelPair` the second level, the period and the fraction of it at `level`, and a cycle where a period starts
  * (CPU cycles: the board runtime puts period and origin on the source time axis).
  */
-export type BoardOutputState = { code: MuxCode; level: number; level2: number; period: number; duty: number; origin: number }
+export type BoardOutputState = { code: OutputCode; level: number; level2: number; period: number; duty: number; origin: number }
 
 export interface BoardOutput {
   /** The board has an output at all (e.g. its mux select lines are wired); without one nothing is recorded. */

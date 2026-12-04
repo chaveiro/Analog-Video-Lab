@@ -41,7 +41,7 @@ From the author's notes and the sources (`src/video.S`, `src/main.S`):
   interrupt timing), serves one interrupt in five (1135 cycles = one line) and skips the others. Each
   line it runs the sound routine (one sample to PORTC), writes the line sync, then the colour burst (PORTD
   `0x22` / `0x33` / `0x44` every cycle, the burst phase swapped every two lines) and jumps to the effect's line
-  routine. The fields are progressive, 313 lines each (no half-line offset), with 2 µs equalizing and 30 µs broad
+  routine. The fields are progressive, 312 lines each (no half-line offset: 624-line frames), with 2 µs equalizing and 30 µs broad
   pulses.
 - **Music.** Four channels (triangle, filtered and plain pulse, noise) mixed into the 6-bit PORTC DAC at the line
   rate (15.625 kHz); the play routine runs once per frame in the vertical blanking.
@@ -55,7 +55,7 @@ From the author's notes and the sources (`src/video.S`, `src/main.S`):
 - **Board:** `dac-phasor` turns PORTD and the Timer1 waveforms into the video output: one *level pair* (two DAC
   levels, the period, the duty and the timer phase) per PORTD write.
 - **TV screen:** the PAL driver decodes the composite as a colour TV does: sampled at 4 × the subcarrier on the
-  board's clock, sync separation (the 313-line fields are shown line-doubled), burst-locked U / V demodulation,
+  board's clock, sync separation (the 312-line fields are shown line-doubled), burst-locked U / V demodulation,
   the PAL delay line, ACC on the burst and AGC on the sync depth.
 - **Sound:** `r2rDac-phasor` plays the PORTC DAC through the coupling capacitor; the Phasor screen is heard by
   default (☰ Sound must be on, and the browser needs a click first).

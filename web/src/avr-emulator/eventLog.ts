@@ -1,4 +1,5 @@
-import { MUX, type MuxCode, type MuxTimeline } from '../video-driver/videoDriver'
+import { OUTPUT, type OutputCode } from '../board-driver/boardOutput'
+import type { OutputTimeline } from '../board-driver/outputTimeline'
 
 /**
  * A board's output switches on the source time axis, in growable typed columns (a generator board such as the
@@ -19,7 +20,7 @@ export class EventLog {
 
   get length() { return this.end - this.start }
 
-  push(cycle: number, code: MuxCode, level: number, level2 = 0, period = 0, duty = 0, origin = 0) {
+  push(cycle: number, code: OutputCode, level: number, level2 = 0, period = 0, duty = 0, origin = 0) {
     if (this.end === this.cycles.length) this.grow()
     const index = this.end++
     this.cycles[index] = cycle
@@ -47,7 +48,7 @@ export class EventLog {
 
   /** Frame ending at `at` as a timeline: frame positions (cycle mod frame), sorted (`clock` / `generator` added by
    *  the caller). The pair columns are included when the frame has a `levelPair` switch. */
-  timeline(at: number, frameCycles: number): MuxTimeline {
+  timeline(at: number, frameCycles: number): OutputTimeline {
     const { from, to } = this.frameRange(at, frameCycles)
     const count = to - from
     const positions = new Float64Array(count)
@@ -59,7 +60,7 @@ export class EventLog {
     const boundary = (Math.floor(this.cycles[from] / frameCycles) + 1) * frameCycles
     const split = this.lowerBound(boundary, to, from)
     let hasPair = false
-    for (let index = from; index < to && !hasPair; index++) hasPair = this.codes[index] === MUX.levelPair
+    for (let index = from; index < to && !hasPair; index++) hasPair = this.codes[index] === OUTPUT.levelPair
     const pair = hasPair
       ? { levels: new Float32Array(count), periods: new Float64Array(count), duties: new Float32Array(count), origins: new Float64Array(count) }
       : undefined
