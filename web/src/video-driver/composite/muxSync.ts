@@ -1,8 +1,8 @@
 import { OUTPUT, fixedVoltage, isFixedOutput, isInvertingOutput } from '../../board-driver/boardOutput'
-import type { OutputChain } from '../../board-driver/outputTimeline'
+import { switchIndexAt, type OutputChain } from '../../board-driver/outputTimeline'
 import { clamp } from '../../math'
 import type { CompositeTiming } from './compositeTiming'
-import type { SyncPulse, SyncSeparator } from './syncSeparator'
+import { median, type MeasuredZones, type SyncPulse, type SyncSeparator } from './syncSeparator'
 
 /**
  * Sync of a board chain on the source (mux chains), for its TV screen: the chain's sync tips over one frame, the
@@ -21,6 +21,17 @@ const H_RECAPTURE = 0.6
 /** A recaptured offset below this (about a tenth of a TV pixel) is zero: the line uses the cached column tables
  *  again instead of recomputing them (the geometric recapture never reaches 0 by itself). */
 const H_LOCKED_US = 0.005
+/** Line timing measurement: every this many lines of the picture, from this long before 0H to this long after it. */
+const MEASURE_EVERY_LINES = 24
+const MEASURE_BEFORE_US = 6
+const MEASURE_AFTER_US = 16
+/** What the chain's output carries at a point of a picture line (`partAt`). */
+const SYNC = 0
+const BLANKING = 1
+const BURST = 2
+const PICTURE = 3
+/** A DC level this close to blanking (volts) is blanking (outside the picture). */
+const BLANKING_MARGIN_V = 0.05
 
 /** Sync of one frame: vertical hold, per line the horizontal hold (`LINE_LOST` / `LINE_LOCKED` / `LINE_DISPLACED`)
  *  and, for displaced lines, the sync's offset from where it was expected (µs); and where it departs from the standard's tolerances. */
@@ -122,6 +133,74 @@ export function createMuxSync(timing: CompositeTiming, separator: SyncSeparator)
   const expectedPulse = (line: number, half: number) =>
     fieldSyncHalfLines[2 * line + half] || equalizingHalfLines[2 * line + half] ? 'vertical' : half === 0 ? 'h' : 'none'
 
+  /** Line syncs this many lines apart, picture lines: where the line timing is measured. */
+  const measureLines = Array.from({ length: LINES }, (_, index) => index + 1)
+    .filter((line) => line % MEASURE_EVERY_LINES === 0 && timing.lineClass(line) === 'visible' && timing.lineClass(line - 1) === 'visible')
+  const measureBefore = usToCycles(MEASURE_BEFORE_US)
+  const measureParts = new Uint8Array(measureBefore + usToCycles(MEASURE_AFTER_US))
+
+  /**
+   * What the chain's output carries at a frame cycle (of a picture line): the source's zone through every stage. A
+   * fixed stage sets sync below the slice, else a DC level (blanking outside the picture near blanking level, picture
+   * otherwise); the inverting path mirrors blanking and sync above black (picture) and keeps a burst a burst.
+   */
+  function partAt(chain: OutputChain, cycle: number): number {
+    const line = Math.floor(cycle / lineCycles)
+    const u = (cycle - line * lineCycles) / lineCycles
+    const zone = timing.lineZone(u)
+    let part = zone === 'sync-tip' ? SYNC
+      : zone === 'color-burst' && timing.burstBlanked[line + 1] !== 1 ? BURST
+        : zone === 'active-video' ? PICTURE : BLANKING
+    for (const { at, codes, levels: switchLevels } of chain) {
+      if (codes.length === 0) continue
+      const index = switchIndexAt(at, cycle)
+      const current = index >= 0 ? index : codes.length - 1
+      const code = codes[current]
+      if (isFixedOutput(code)) {
+        const volts = fixedVoltage(code, switchLevels[current], levels)
+        part = volts < levels.syncSlice ? SYNC
+          : part !== PICTURE && Math.abs(volts - levels.blanking) < BLANKING_MARGIN_V ? BLANKING : PICTURE
+      } else if (isInvertingOutput(code) && part !== BURST) part = PICTURE
+    }
+    return part
+  }
+
+  /**
+   * Line zones of a chain, measured on picture lines (medians): the front porch (picture end to the line sync), the
+   * burst after the sync, and the active line (the line less the blanking from picture end to picture start).
+   */
+  function measureLineTiming(chain: OutputChain): MeasuredZones {
+    const porches: number[] = []
+    const bursts: number[] = []
+    const blankings: number[] = []
+    const parts = measureParts
+    const count = parts.length
+    for (const line of measureLines) {
+      const from = (line - 1) * lineCycles + hSyncCycles - measureBefore
+      for (let k = 0; k < count; k++) parts[k] = partAt(chain, from + k)
+      const sync = parts.indexOf(SYNC)
+      if (sync < 0) continue
+      let syncEnd = sync
+      while (syncEnd < count && parts[syncEnd] === SYNC) syncEnd++
+      let pictureEnd = sync
+      while (pictureEnd > 0 && parts[pictureEnd - 1] !== PICTURE) pictureEnd--
+      let pictureStart = syncEnd
+      while (pictureStart < count && parts[pictureStart] !== PICTURE) pictureStart++
+      if (pictureEnd === 0 || pictureStart === count) continue
+      let burst = 0
+      for (let k = syncEnd; k < pictureStart; k++) if (parts[k] === BURST) burst++
+      porches.push(sync - pictureEnd)
+      bursts.push(burst)
+      blankings.push(pictureStart - pictureEnd)
+    }
+    if (porches.length === 0) return {}
+    return {
+      'front-porch': median(porches) / ticksPerUs,
+      'color-burst': median(bursts) / ticksPerUs,
+      'active-video': lineUs - median(blankings) / ticksPerUs,
+    }
+  }
+
   /**
    * Sync of a chain's frame. Vertical: field syncs at field spacing (the shared separator). Horizontal: the line phase
    * is the median leading-edge offset from 0H (a constant offset only moves the picture); a line holds with a line
@@ -134,7 +213,7 @@ export function createMuxSync(timing: CompositeTiming, separator: SyncSeparator)
     const fields = separator.fieldSyncs(pulses, lineUs)
     const spacings = fields.map((field, index) => ((fields[(index + 1) % fields.length].start - field.start + frameUs) % frameUs || frameUs) / lineUs)
     const vertical = fields.length > 0 && spacings.every(separator.fieldSpacingHolds)
-    const notes = separator.compliance(pulses, fields, spacings)
+    const notes = separator.compliance(pulses, fields, spacings, measureLineTiming(chain))
 
     const lines = new Uint8Array(LINES + 1)
     const offsets = new Float32Array(LINES + 1)

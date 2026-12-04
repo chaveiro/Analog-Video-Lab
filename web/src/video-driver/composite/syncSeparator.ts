@@ -1,3 +1,4 @@
+import type { LineZone } from '../videoDriver'
 import type { CompositeTiming } from './compositeTiming'
 import type { Duration, Range } from './compositeStandard'
 
@@ -9,6 +10,9 @@ import type { Duration, Range } from './compositeStandard'
  * sequences make), reported on the TV screen, not used to lock.
  * Pulse widths are in µs; positions in the caller's unit (cycles, samples, µs), with the line length in that unit.
  */
+
+/** Line zone durations (µs) a receiver measured on the signal's picture lines (zones it cannot tell are left out). */
+export type MeasuredZones = Partial<Record<LineZone, number>>
 
 export type PulseClass = 'h' | 'equalizing' | 'broad' | 'other'
 /** A sync pulse: leading edge (caller's unit) and width (µs). */
@@ -24,7 +28,7 @@ const FIELD_GROUP_LINES = 1.5
 const INTERLACE_TOLERANCE_LINES = 0.1
 
 const within = ([min, max]: Range, value: number) => value >= min && value <= max
-const median = (values: number[]) => [...values].sort((a, b) => a - b)[values.length >> 1]
+export const median = (values: number[]) => [...values].sort((a, b) => a - b)[values.length >> 1]
 
 export type SyncSeparator = ReturnType<typeof createSyncSeparator>
 
@@ -95,10 +99,11 @@ export function createSyncSeparator(timing: CompositeTiming) {
 
   /**
    * Where the signal departs from the standard: field structure (interlaced fields half a frame apart), pulse widths
-   * outside their tolerance and pulses per field sync (equalizing before and after, broad). `spacings`: lines between
-   * consecutive field syncs. Empty when the signal is standard.
+   * outside their tolerance, pulses per field sync (equalizing before and after, broad) and the line zones the
+   * receiver measured (`zones`) outside their tolerance. `spacings`: lines between consecutive field syncs. Empty when
+   * the signal is standard.
    */
-  function compliance(pulses: readonly SyncPulse[], fields: readonly FieldSync[], spacings: readonly number[]): string[] {
+  function compliance(pulses: readonly SyncPulse[], fields: readonly FieldSync[], spacings: readonly number[], zones: MeasuredZones = {}): string[] {
     const notes: string[] = []
     if (fields.length === 0) notes.push('no field sync')
     else if (spacings.length > 0) {
@@ -133,6 +138,12 @@ export function createSyncSeparator(timing: CompositeTiming) {
       checkCounts('post-equalizing pulses', fields.map((field) => field.postEqualizing), fieldSyncPulses.postEqualizing)
     }
     checkCounts('broad pulses', fields.map((field) => field.broads), fieldSyncPulses.broad)
+    // Line zones with a tolerance (the line sync: every pulse, above).
+    for (const { zone, tolerance } of standard.lineTiming) {
+      const measured = zones[zone]
+      if (!tolerance || zone === 'sync-tip' || measured === undefined || within(tolerance, measured)) continue
+      notes.push(`${zone.replaceAll('-', ' ')} ${measured.toFixed(2)} µs (tolerance ${tolerance[0]}–${tolerance[1]} µs)`)
+    }
     return notes
   }
 
