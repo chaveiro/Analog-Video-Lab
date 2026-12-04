@@ -14,7 +14,7 @@ emulator: [`board.json`](board.json) (video driver `pal`, audio driver `spectral
 | | |
 |---|---|
 | Filters | solder jumpers SJ2–SJ5 can bypass the L1–L4 filters |
-| SCART | the second MCU footprint (IC8_V6, another pin mapping for a V6 Cabovisão firmware, not kept) drives `SCART_ACT_INV` |
+| SCART | the second MCU footprint (IC8_V6, another pin mapping for a V6 Cabovisão firmware, which existed but is lost) drives `SCART_ACT_INV` |
 | 4053 | R45 10K pulls SOM_DIR (B, C) up to VCC instead of down: the processed audio (SOM_OUT) goes out when the MCU does not drive it |
 
 The MCU (IC3) pins, the video and audio connections, the 4051 wiring (including the X3 resistor DAC from PB5 /

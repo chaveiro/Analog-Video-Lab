@@ -17,7 +17,7 @@ From the parts list (exported 13-11-2006):
 | Part | Function |
 |---|---|
 | IC3 AT90S1200P | the MCU (V41 pin functions, see below) |
-| IC8_V6 AT90S1200P | second MCU footprint with another pin mapping, for a V6 Cabovisão firmware (not kept); not described in `board.json` |
+| IC8_V6 AT90S1200P | second MCU footprint with another pin mapping, for a V6 Cabovisão firmware (it existed but is lost); not described in `board.json` |
 | IC2 CD74HC4051M | video multiplexer |
 | IC1 MC74HC4066 | analog switches |
 | IC7 CD74HC4053M | audio switching (SOM_INV, SOM_DIR) |
@@ -88,7 +88,7 @@ This is the same method as the [CV11](../cv11/README.md) firmware: switching the
 inverted copy every half line (32 µs) multiplies it by a ±1 square wave at the line rate, which mirrors the
 spectrum around 15.625 kHz (frequency inversion); the low-pass removes the products above the audio band, and
 the same switching restores the original. With their Cabovisão firmware the V5 and V6 did handle the audio this
-way, like the CV11 (same operator); that firmware is not available, so it is not kept here or tested in the lab.
+way, like the CV11 (same operator); that firmware existed but is lost, so it is not kept here or tested in the lab.
 The lab's `spectralInversion-v6` audio driver (named in this board's `board.json`) reads the V5 / V6 controls (`audioInvert` PB5, `audioDirect`
 PD0), so such a firmware would play through the same audio path. The V41 firmware holds PB5 low
 (normal audio, never inverted) and leaves PD0 an input, so R45 decides the output: direct audio on the V5,

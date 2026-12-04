@@ -115,7 +115,7 @@ function App() {
   /** View of each TV screen, by program id. */
   const [panelViews, setPanelViews] = useState<Record<string, PanelView>>({})
   const [menuOpen, setMenuOpen] = useState(false)
-  /** The link box is shown only after "Load Url" is clicked. */
+  /** The link box is shown only after "Url" is clicked. */
   const [linkOpen, setLinkOpen] = useState(false)
   const [scopeStored, setScopeStored] = useStoredFlag('analog-video-lab:scope')
   /** Scope shown by the page link (`#open=scope`: true; a `#firmware=` link: false) instead of the stored setting,
@@ -588,7 +588,7 @@ function App() {
           <b aria-hidden="true">🔇</b><span>Click to enable sound</span></button>}
         <button className="config-menu" aria-label="Menu" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>☰</button>
         {menuOpen && <div className="menu-popup" role="menu">
-          <button role="menuitemcheckbox" aria-checked={firmwareOpen} onClick={menuAction(() => setFirmwareOpen((open) => !open))}>Firmware</button>
+          <button role="menuitemcheckbox" aria-checked={firmwareOpen} onClick={menuAction(() => setFirmwareOpen((open) => !open))}>Firmware Loader</button>
           <button role="menuitemcheckbox" aria-checked={emulatorOpen} onClick={menuAction(() => setEmulatorOpen((open) => !open))}>MCU Emulator</button>
           <button role="menuitemcheckbox" aria-checked={scopeOpen} onClick={menuAction(() => setScopeOpen(!scopeOpen))}>Scope</button>
           <button role="menuitemcheckbox" aria-checked={soundOn} title="Play the source with sound (remembered in this browser)" onClick={menuAction(() => setSoundOn((on) => !on))}>Sound</button>
@@ -603,7 +603,7 @@ function App() {
     {overlay === 'about' && <AboutPanel onClose={() => setOverlay(null)} />}
     {overlay === 'documentation' && <Suspense fallback={null}><DocumentationPanel onClose={() => setOverlay(null)} onAbout={() => setOverlay('about')} /></Suspense>}
 
-    {/* Source TV button and presets first; "Load Url" opens the link box, "Open" a file. A file can be dropped anywhere on the toolbar. */}
+    {/* Source TV button and presets first; "Url" opens the link box, "File" a file. A file can be dropped anywhere on the toolbar. */}
     <div className="toolbar" onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }} onDrop={(event) => {
       const file = event.dataTransfer.files[0]
       if (!file || convertingRef.current) return
@@ -630,7 +630,7 @@ function App() {
       {converting && <div className="transport"><span>Converting {Math.round(conversionProgress * 100)}%</span>
         <button className="cancel" onClick={() => { cancelledRef.current = true; cancelConversion() }}>Cancel</button></div>}
       {anyRunning || snapshot
-        ? <button className="run" onClick={lab.reset} title="Reset every emulator (firmware and EEPROM reload on the next start); pause each one from the Firmware Emulator panel">↺ Reset Emulators</button>
+        ? <button className="run" onClick={lab.reset} title="Reset every emulator (firmware and EEPROM reload on the next start); pause each one from the MCU Emulator panel">↺ Reset Emulators</button>
         : <button className="run" disabled={!loaded} onClick={() => lab.start()} title="Start every emulator of the loaded firmware">▶ Start Emulators</button>}
       {screens.length > 0 && <div className="tv-toggles" role="group" aria-label="TV screens">
         {screens.map((program) => {

@@ -161,7 +161,7 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
     }
     const lab = resolveLab(entry, overrides)
     if (lab.errors > 0) {
-      setStatus(`${entry.manifest.name} cannot run: ${lab.errors} error${lab.errors > 1 ? 's' : ''} (see the Firmware panel)`)
+      setStatus(`${entry.manifest.name} cannot run: ${lab.errors} error${lab.errors > 1 ? 's' : ''} (see the Firmware Loader panel)`)
       return false
     }
     setLoading(true)

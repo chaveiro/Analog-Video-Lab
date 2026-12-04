@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { TvIcon } from './VideoPanel'
 
 /**
  * About: the logo's PAL line dancing (sync jitters, burst phase drifts, picture edges soften), and the credits from
@@ -152,10 +153,10 @@ function CreditsRoll() {
     }
   }, [])
 
-  return <div className="credits-scroll" ref={scrollRef} tabIndex={0} aria-label="Credits text" title="Scroll with the wheel or drag with the mouse or a finger">
+  return <div className="credits-scroll" ref={scrollRef} tabIndex={0} aria-label="Credits text">
     <div className="credits-roll">
       {CREDITS.map(([kind, text], index) => kind === 'h'
-        ? <h3 key={index}>{text}</h3>
+        ? <h3 key={index}><TvIcon />{text}<TvIcon /></h3>
         : kind === 'a'
           ? <p key={index}><a href={`https://${text}`} target="_blank" rel="noopener noreferrer">{text}</a></p>
           : kind === 's' ? <br key={index} /> : <p key={index}>{text}</p>)}

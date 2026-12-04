@@ -11,7 +11,7 @@ import { boardWiring, type BoardWiring } from './wiring'
 /**
  * A firmware folder resolved for the emulator: each program (one AVR emulator, at most five) on its board (the
  * firmware's choice, or one the user picked), its signal path (input: the source, a TV screen or another
- * program; output: a TV screen), and the checks the Firmware panel shows: firmware pins against the board, board
+ * program; output: a TV screen), and the checks the Firmware Loader panel shows: firmware pins against the board, board
  * pins against the MCU, and every board signal against the emulator and the board's video / audio drivers.
  */
 

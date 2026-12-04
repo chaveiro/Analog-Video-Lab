@@ -1,12 +1,19 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { sameBytes } from '../avr-emulator/avrBoard'
 import { createEepromHex } from '../avr-emulator/ihex'
 import { eepromFromHex } from '../lab/useLabRuntime'
 import type { LabProgram } from '../lab/labConfig'
 
-const EEPROM_ROW = 8
+/** Bytes per EEPROM row, widest first: the editor uses the widest that fits its width (4 only where 8 do not fit,
+ *  e.g. two editors side by side in a narrow window, or a phone). */
+const EEPROM_ROWS = [64, 32, 16, 8, 4]
+/** Width of a row of `bytes` cells: the address (20 px) and 30 px cells, 3 px apart (App.css `.eeprom-row`); with
+ *  ASCII, the row's text first (6 px per character at 10 px monospace, + 8 px padding, + a 3 px gap). */
+const eepromRowWidth = (bytes: number, ascii: boolean) => 20 + bytes * 33 + (ascii ? bytes * 6 + 11 : 0)
 
 const hex2 = (value: number) => value.toString(16).padStart(2, '0').toUpperCase()
+/** The byte as an ASCII character: printable 0x20..0x7E as is, anything else as a dot. */
+const asciiOf = (value: number) => value >= 0x20 && value <= 0x7e ? String.fromCharCode(value) : '·'
 
 function EepromByte({ value, onChange, label }: { value: number; onChange: (value: number) => void; label: string }) {
   const formatted = hex2(value)
@@ -56,6 +63,21 @@ export function EepromEditor({ name, fileName, value, onChange, running, onApply
   const [hexDraft, setHexDraft] = useState<string | null>(null)
   const [hexError, setHexError] = useState('')
   const pending = running !== null && !sameBytes(value, running)
+  /** Bytes per row (one of `EEPROM_ROWS`), as many as the editor's width holds. */
+  const [perRow, setPerRow] = useState(8)
+  /** Show each row's bytes as ASCII text, left of the row. */
+  const [ascii, setAscii] = useState(true)
+  const bytesRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const box = bytesRef.current
+    if (!box) return
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry?.contentRect.width ?? 0
+      setPerRow(EEPROM_ROWS.find((bytes) => eepromRowWidth(bytes, ascii) <= width) ?? EEPROM_ROWS[EEPROM_ROWS.length - 1])
+    })
+    observer.observe(box)
+    return () => observer.disconnect()
+  }, [ascii])
   const state = running === null
     ? { className: 'idle', text: 'AVR not running · loaded on next start' }
     : pending
@@ -89,13 +111,16 @@ export function EepromEditor({ name, fileName, value, onChange, running, onApply
       <label className="eeprom-action">Import<input type="file" accept=".hex,.eep,.txt" onChange={async (event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) readHex(await file.text()) }} /></label>
       <button className="eeprom-action" onClick={downloadEeprom}>Export</button>
       <button className="eeprom-apply" disabled={!pending} onClick={onApply} title="Write these bytes into the running AVR's EEPROM; the firmware sees them on its next EEPROM read">Apply to running AVR</button>
+      <button className="eeprom-action eeprom-ascii" aria-pressed={ascii} onClick={() => setAscii(!ascii)}
+        title={ascii ? 'Hide the ASCII text of each row' : 'Show the ASCII text of each row'}>ASCII</button>
       <span className={`eeprom-state ${state.className}`}>{state.text}</span>
     </div>
 
-    <div className="bytes">
-      {Array.from({ length: Math.ceil(size / EEPROM_ROW) }, (_, row) => row * EEPROM_ROW).map((rowStart) => <div className="eeprom-row" key={rowStart}>
+    <div className={ascii ? 'bytes with-ascii' : 'bytes'} ref={bytesRef} style={{ '--bytes': perRow } as CSSProperties}>
+      {Array.from({ length: Math.ceil(size / perRow) }, (_, row) => row * perRow).map((rowStart) => <div className="eeprom-row" key={rowStart}>
+        {ascii && <span className="eeprom-ascii-text" aria-hidden="true">{[...value.slice(rowStart, rowStart + perRow)].map(asciiOf).join('')}</span>}
         <span className="eeprom-row-address">{hex2(rowStart)}</span>
-        {[...value.slice(rowStart, rowStart + EEPROM_ROW)].map((byte, offset) => {
+        {[...value.slice(rowStart, rowStart + perRow)].map((byte, offset) => {
           const address = rowStart + offset
           return <EepromByte key={address} label={`${name} byte 0x${hex2(address)}`} value={byte}
             onChange={(nextByte) => { const next = value.slice(); next[address] = nextByte & 0xff; onChange(next) }} />

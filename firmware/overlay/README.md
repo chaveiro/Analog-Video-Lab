@@ -86,5 +86,5 @@ the box stays still; if it jitters, move `T_WIN` by one.
 
 ## Try it in the lab
 
-Firmware panel (☰ → Firmware): pick **Text Overlay** and **Load firmware**. The lab loads `overlay.hex` and
+Firmware Loader panel (☰ → Firmware Loader): pick **Text Overlay** and **Load firmware**. The lab loads `overlay.hex` and
 `overlay-eeprom.hex` from this folder (as named in `firmware.json`) and shows the result on the *Overlay* screen.

@@ -5,7 +5,7 @@ Browser laboratory of the **Analog Video Lab + Encoder/Decoder** project: a vide
 it, in real time, to Atmel / Microchip microcontroller emulators running real firmware (Intel HEX) on simulated
 electronic boards, while it processes their video signal like a real analog TV. TV signals can be chained from one
 emulated device to the next (e.g. encoder → decoder). It shows the
-original picture, one TV screen per firmware program, a full-frame scope and the CPU state. What runs comes from the
+Source TV picture, one TV screen per firmware program, a full-frame scope and the CPU state. What runs comes from the
 repository's manifests: a `firmware/<folder>/firmware.json` (up to five programs) on the boards described by
 `hardware/<board>/board.json`.
 
@@ -57,7 +57,7 @@ A `firmware.json` / `board.json` pair runs with no code change when it only uses
 | board.json mux input `signal` | `video`, `black`, `invertedBurst`, `invertedVideo`, `sync`, `levelDac` (+ `dac`) | `video-driver/videoDriver.ts` (`MUX`) |
 | board.json pin `signal` | any name handled by the emulator (`crystalIn`, `crystalOut`, `vcxoPull`), the board driver, the video driver (comparator, digital inputs, observed outputs) or the audio driver | `lab/signals.ts` and each driver's `signals` |
 
-The Firmware panel checks every manifest against these (pins, signals and their handlers); anything unsupported is
+The Firmware Loader panel checks every manifest against these (pins, signals and their handlers); anything unsupported is
 shown as a warning or, for an unknown MCU / driver / input, an error that blocks loading. To support something
 new, add a generic MCU profile or driver and register it (see [Board drivers](#board-drivers),
 [AVR boards](#avr-boards), [Audio drivers](#audio-drivers), [Signal model](#signal-model-pal-driver)); the
@@ -73,10 +73,12 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 
 | Control | What it does |
 |---|---|
+| **TV button** (left) | Shows or hides the Source TV together with the source controls below. |
 | **Preset dropdown** | Entries of `public/config/sources.json` and its M3U playlists, grouped; picking one loads it at once. |
-| **Load Url** | Opens the link box: any http(s) video, `.m3u8` (HLS) or image link, played as is (**Load**, or Enter; **×** or Esc closes it). A typed local path (`K:\…\clip.mov`, `/home/…`) opens the file picker, since pages cannot read local paths. |
-| **Open** | Pick a local video file; it is converted in the browser (FFmpeg WASM) to 720×576, 25 fps, PAL pixel aspect, and played. While converting, the progress box shows **Cancel**. |
-| **Start / Reset Emulators** | Starts every emulator of the loaded firmware; once started, resets them all (flash and EEPROM reload on the next start). Pause each one from the Firmware Emulator panel. |
+| **Url** | Opens the link box: any http(s) video, `.m3u8` (HLS) or image link, played as is (**Load**, or Enter; **×** or Esc closes it). A typed local path (`K:\…\clip.mov`, `/home/…`) opens the file picker, since pages cannot read local paths. |
+| **File** | Pick a local video file; it is converted in the browser (FFmpeg WASM) to 720×576, 25 fps, PAL pixel aspect, and played. While converting, the progress box shows **Cancel**. |
+| **Start / Reset Emulators** | Starts every emulator of the loaded firmware; once started, resets them all (flash and EEPROM reload on the next start). Pause each one from the MCU Emulator panel. |
+| **TV1, TV2, …** (right) | One per TV screen of the loaded firmware: shows or hides that screen. |
 
 ### Video panels
 
@@ -107,7 +109,7 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   the window: in a wide cell (e.g. a single screen in a large window) it is narrowed to fit the window height and
   centred.
 - **Showing and hiding the screens:** the TV button at the left of the toolbar (before the presets) shows or hides
-  the Source TV together with the source controls (presets, **Load Url**, **Open**); on the right of the toolbar one TV button per screen of the loaded firmware (**TV1**, **TV2**, …)
+  the Source TV together with the source controls (presets, **Url**, **File**); on the right of the toolbar one TV button per screen of the loaded firmware (**TV1**, **TV2**, …)
   shows or hides that screen (a closed screen's × is undone there). A closed Source TV keeps playing hidden (its
   player feeds the firmware); a closed TV screen stops drawing, while its emulator, scope trace and sound go on.
 - **TV** behaves like a receiver: it checks the panel's sync pulses against PAL (4.7 µs line sync, 2.35 µs
@@ -121,7 +123,7 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   never moved.
 - The label under each picture gives the source (preset, kind, host, raster) or the output format (PAL 625 / 50i · 720×576).
 
-### Firmware panel
+### Firmware Loader panel
 
 - Header: the loaded firmware, its emulators and boards (and warnings); **▼ / ▲** shows / hides the body
   (hidden by default), **×** closes it (reopen from ☰).
@@ -143,10 +145,11 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   <file>** to go back to it, **Upload HEX**. A new image for a running program reprograms its flash and resets it
   (EEPROM kept).
 - **Loaded → EEPROM Load / Edit:** one editor per program (size from the MCU profile), side by side (stacked on
-  narrow screens): compact hex dump (row address + 8 bytes), the Intel HEX text (collapsed by default; **Apply HEX**),
+  narrow screens): compact hex dump (row address + 8, 16, 32 or 64 bytes, as many as fit the width; **ASCII**, on by default, shows
+  each row's bytes as text left of it, non-printable ones as `·`), the Intel HEX text (collapsed by default; **Apply HEX**),
   upload / save `.eep.hex`, **Apply to running AVR**. A dot on the menu item marks edits not yet in a running board.
 
-### Firmware Emulator panel
+### MCU Emulator panel
 
 - Header: the loaded firmware, its emulators (MCU), its boards' video and audio drivers; **▶ / ⏸ <program>** per program (run /
   pause, state kept; a paused board keeps driving its last mux input, so its screen and trace show that latched input
@@ -193,7 +196,7 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 
 ### Layout
 
-- ☰ menu: show / hide the Firmware panel, the Firmware Emulator, the Scope, the **Documentation** and **About**
+- ☰ menu: show / hide the Firmware Loader panel, the MCU Emulator, the Scope, the **Documentation** and **About**
   (the Scope's open / closed state is remembered across reloads, local storage `analog-video-lab:scope`, open by default);
   **Sound** turns the source's sound on or off. The player's own mute button changes it too, and this
   browser remembers it across reloads (local storage `analog-video-lab:sound`, on by default).
@@ -204,15 +207,16 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 - **Page link with a firmware:** `#firmware=<folder>` after the address (a folder name under `firmware/`, e.g.
   `#firmware=phasor` or `#firmware=v41-encoder+decoder`) loads that firmware and starts its emulators as soon as
   the page opens, whatever **Auto-start emulators** says (the boards chosen last for it in this browser apply). Only
-  its TV screens are shown: the Source TV (with the source controls), the Firmware panel, the Firmware Emulator and
+  its TV screens are shown: the Source TV (with the source controls), the Firmware Loader panel, the MCU Emulator and
   the Scope start hidden and can be opened from the toolbar TV button and the ☰ menu. Nothing is stored for such a
   visit (not the firmware, not the hidden panels) unless the user changes a setting, so a reload without the
   parameter gets the defaults or the settings stored before. An
   unknown name is reported in the status line and the last firmware used loads instead.
 - **Page link with panels:** `#open=<names>` (comma separated) opens panels whatever the stored settings or a
   `#firmware=` link say: `firmware`, `emulator` (or `mcu`), `scope`, `source` (the Source TV and its controls),
-  `documentation` (or `docs`), `about`, and `all` for the first four. Nothing is stored; e.g.
-  `#firmware=phasor&open=all` starts the Phasor with every panel shown. The parameters are read when the page
+  `documentation` (or `docs`), `about`, and `all` for the four page panels (firmware, emulator, scope, source;
+  not Documentation / About). Nothing is stored; e.g.
+  `#firmware=phasor&open=all` starts the Phasor with those four panels shown. The parameters are read when the page
   opens (edit them, then reload).
 - **Documentation** is a full-height panel over the page that reads the repository's own Markdown files where
   they are (bundled at build time, never copied). The menu on the left is a tree of three sections:
@@ -238,7 +242,7 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   under the pointer, the wheel or a drag with the mouse or a finger scrolls it (it resumes shortly after), links
   open in a new tab, × or Esc closes it. The top-left logo dances on hover
   and opens About when clicked.
-- Panels start in the order Firmware, Firmware Emulator, video row, Scope. Drag a panel header to move the video row, Firmware, Firmware Emulator or Scope above or below each other: while
+- Panels start in the order Firmware Loader, MCU Emulator, video row, Scope. Drag a panel header to move the video row, Firmware Loader, MCU Emulator or Scope above or below each other: while
   dragging, a dashed line marks every gap where it can go (below the toolbar, between panels, after the last one) and
   a cyan line the one it will drop into (releasing it anywhere on the page, e.g. below the last gap, drops it there).
 
@@ -449,7 +453,7 @@ flash / EEPROM images named in `firmware.json` (bundled as lazy chunks; there is
   source side first (V41: encoder `[]`, decoder `[encoder]`; Phasor `[]`).
 - **Board wiring** (`lab/wiring.ts`): a board always runs with its own `board.json` wiring – port bit → signal, the
   mux select lines and the signal on each channel, a `levelDac` channel's DAC bits and volts, the VCXO pull, the
-  audio driver's controls. The firmware's `pins` only declare what it expects; the Firmware panel checks them
+  audio driver's controls. The firmware's `pins` only declare what it expects; the Firmware Loader panel checks them
   against the board (and the board's ports against the MCU profile). V41 firmware therefore runs unchanged on the
   V5 / V6; on the CV11 it drives that board's different wiring.
 - **Signals:** every board pin and mux signal must be handled by the emulator (`lab/signals.ts`: crystal, VCXO

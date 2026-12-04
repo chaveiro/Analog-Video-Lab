@@ -6,7 +6,7 @@ A browser laboratory for analog PAL video (CVBS), and emulator for the preserved
 open a firmware and start it at once, e.g. <https://chaveiro.github.io/Analog-Video-Lab/#firmware=phasor>, and
 `&open=all` (or `firmware`, `emulator`, `scope`, `source`, `documentation`, `about`) to show those panels too.
 
-![Analog Video Lab: original, encoded and decoded PAL pictures, firmware emulator and full-frame scope](docs/img/analog-video-lab.png)
+![Analog Video Lab: Source TV, encoded and decoded PAL pictures, firmware emulator and full-frame scope](docs/img/analog-video-lab.png)
 
 ## Analog Video Lab
 
@@ -32,22 +32,25 @@ appears in the lab with no code change:
 - **Test cards:** 4:3 and 16:9 recreations of classic patterns (EBU bars, Philips PM5544 / PM5644 widescreen,
   FuBK, grey scale + multiburst + PLUGE, crosshatch), with gratings at their real frequencies. Regenerate them
   with `npm run test-cards`.
-- **Scope:** one continuous trace of the whole frame (625 lines × 64 µs ≈ 40 ms) for the original signal and
+- **Scope:** one continuous trace of the whole frame (625 lines × 64 µs ≈ 40 ms) for the source signal (Source TV) and
   every TV screen, with line zones shaded. Zoom from the full frame down to a single line (mouse wheel or
   pinch, double-click or double-tap a line, or the two-knob range bar); the readout gives time, line, position in the line, zone and
   voltages. With a firmware that handles audio, **Show audio** adds each trace's audio under the video.
-- **Firmware:** pick any firmware folder, see its programs, change the board each runs on, check every firmware
+- **Firmware Loader:** pick any firmware folder, see its programs, change the board each runs on, check every firmware
   pin against the board (and every board signal against the emulator and drivers), load it; replace flash images
   and edit EEPROMs (bytes or Intel HEX) applied to the running AVRs.
-- **Firmware Emulator:** run (▶) / pause (⏸) each program, reset all, runtime metrics (firmware frame rate, dropped frames and
+- **MCU Emulator:** run (▶) / pause (⏸) each program, reset all, runtime metrics (firmware frame rate, dropped frames and
   cycles, mux switches), UI refresh rate, CPU state per program (MCU, clock, board, PC, registers, SREG, ports
   named by the board, mux input, Timer0, hardware stack).
 - **TV receiver model:** the TV view checks the sync pulses against PAL; a non-standard field sync makes the
   picture roll (and, after 10 s, shows NO SIGNAL), a non-standard line sync shifts lines sideways.
 - **Audio:** with a firmware that scrambles audio (CV11), the source's sound follows the video through every
-  board's audio driver: each panel has an Audio / Muted button, so you can hear the original, the scrambled
+  board's audio driver: each panel has an Audio / Muted button, so you can hear the source (Source TV), the scrambled
   (spectrum-inverted) and the descrambled sound. A board that makes its own sound (the Phasor's music) plays it
-  with no source.
+  with no source. Browsers keep the sound off until the page is clicked: a pulsing **Click to enable sound** button
+  left of ☰ shows it.
+- **Layout:** panels start as Firmware Loader, MCU Emulator, the TV row, Scope; drag a panel header to move it (dashed
+  lines mark where it can go). Each TV is at most as tall as the window.
 - **Documentation and About** (☰ menu): this README, the lab, firmware and hardware notes of the repository,
   readable in the app in a chapter tree; About shows the credits (also opened by clicking the top-left logo).
 - The board output stage, the video standard and the audio path are replaceable drivers

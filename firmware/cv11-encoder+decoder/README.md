@@ -210,9 +210,9 @@ recorded): a 1 kHz tone (0.5) leaves the encoder only as its mirror image at 14.
 and the decoder as 1 kHz again at 0.38 (−2.4 dB), flat within 1 dB from 300 Hz to 10 kHz; the mirror image
 stays 26 dB below it at 1 kHz (13 dB at 10 kHz, where the encoder's samples settle least).
 
-In the browser lab: load *CV11 Encoder + Decoder* in the Firmware panel and start the emulators. The *Encoded*
+In the browser lab: load *CV11 Encoder + Decoder* in the Firmware Loader panel and start the emulators. The *Encoded*
 screen shows the inverted picture and rolls (no equalizing pulses); *Decoded* shows the source. On the scope, zoom
-to lines 1–15 (or 309–320) to see the equalizing pulses on the Original trace missing from the Encoded one, and
+to lines 1–15 (or 309–320) to see the equalizing pulses on the Source TV trace missing from the Encoded one, and
 the white, sync-free lines from line 14. With a video source, the **Audio / Muted** button of each panel switches
 its sound (one panel at a time: unmuting one mutes the others): *Encoded* plays the scrambled audio (spectrum
 inverted), *Decoded* the restored audio. After rebuilding

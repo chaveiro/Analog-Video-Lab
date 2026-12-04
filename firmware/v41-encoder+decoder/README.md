@@ -14,14 +14,14 @@ microcontroller, a 4051 analog multiplexer, 4066 analog switches and a 10 MHz cr
 
 It circulated in Portugal under several names, including,
 **Processador de Vídeo Multifunções**, **Dejav** and **"Box TVRabo"** 
-from arround 1997 until arround 2007. 
+from around 1997 until around 2007. 
 
 This repository preserves its firmware and schematic and adds a compatible encoder.
 
-![Photo](hardware/v41/pcb.jpg)
+![Photo](../../hardware/v41/pcb.jpg)
 
 Boxes like this were used in Portugal to descramble analog pay-TV channels without authorisation, until the cable
-operators moved to digital. The decoder presented here is a real source code that was shared on the internet at the time, the original autor name is Luis and used the nick name **Gremlins** in foruns at the time (2002-2006). He also designed the
+operators moved to digital. The decoder presented here is a real source code that was shared on the internet at the time, the original author name is Luis and used the nick name **Gremlins** in forums at the time (2002-2006). He also designed the
 [V41 board](../../hardware/v41/README.md).
 
 The box watched the line sync and re-inverted the parts of the picture that the operator had inverted, namely the video and the colour burst. One data line per field (lines 5 and 317) told it which parts to flip.

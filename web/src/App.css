@@ -648,7 +648,7 @@ main h3 {
   outline-offset: 1px;
 }
 
-/* EEPROM editor: compact hex dump, the row address then eight byte cells. Programs are split by a
+/* EEPROM editor: compact hex dump, the row address then 8, 16, 32 or 64 byte cells. Programs are split by a
    border, like the Flash images columns. */
 .firmware-panel .eeprom {
   min-width: 0;
@@ -665,11 +665,14 @@ main h3 {
   display: grid;
   gap: 3px;
   justify-content: center;
+  /* Last resort when even the narrowest row does not fit: scroll it, never spill out of the editor. */
+  overflow-x: auto;
 }
 
+/* --bytes: 8, 16, 32 or 64 per row, the widest that fits (EepromEditor). */
 .firmware-panel .eeprom .eeprom-row {
   display: grid;
-  grid-template-columns: 20px repeat(8, 30px);
+  grid-template-columns: 20px repeat(var(--bytes, 8), 30px);
   align-items: center;
   gap: 3px;
 }
@@ -679,6 +682,28 @@ main h3 {
   text-align: right;
   color: #71858b;
   font: 9px 'IBM Plex Mono', monospace;
+}
+
+/* ASCII on: the row's bytes as text (non-printable as a dot) in a zone left of the row, one 6 px character per byte
+   (10 px monospace); the width matches eepromRowWidth in FirmwareConfig.tsx. */
+.firmware-panel .eeprom .bytes.with-ascii .eeprom-row {
+  grid-template-columns: calc(var(--bytes, 8) * 6px + 8px) 20px repeat(var(--bytes, 8), 30px);
+}
+
+.firmware-panel .eeprom .eeprom-ascii-text {
+  overflow: hidden;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #090d12;
+  color: #8fa3a8;
+  font: 10px/22px 'IBM Plex Mono', monospace;
+  letter-spacing: 0;
+  white-space: pre;
+}
+
+.firmware-panel .eeprom-ascii[aria-pressed='true'] {
+  border-color: var(--cyan);
+  color: var(--cyan);
 }
 
 .firmware-panel .eeprom-title {
@@ -722,7 +747,7 @@ main h3 {
 
   textarea {
     width: 100%;
-    height: 96px;
+    height: 192px;
     resize: vertical;
     border: 1px solid var(--line);
     border-radius: 4px;
@@ -1225,6 +1250,14 @@ main h3 {
     color: #7dffa6;
     font: 600 14px 'IBM Plex Mono', monospace;
     letter-spacing: 0.12em;
+
+    /* The toolbar's TV icon before and after each heading. */
+    .tv-icon {
+      width: 1.3em;
+      height: 1.3em;
+      margin-inline: 1em;
+      vertical-align: -0.3em;
+    }
   }
   p {
     /* One paragraph per section, wrapped to the box (readable line length on wide screens), centred. */
@@ -2245,7 +2278,7 @@ main h3 {
   border-color: #8a5a3b;
 }
 
-/* Firmware panel: the loaded firmware is marked in the menu. */
+/* Firmware Loader panel: the loaded firmware is marked in the menu. */
 .panel-menu .tab-loaded {
   width: 7px;
   height: 7px;

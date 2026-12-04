@@ -134,11 +134,11 @@ export function FirmwarePanel({ runtime, sectionProps, headerProps, onClose }: P
   const boards = [...new Set(programs.map((program) => program.board?.name ?? program.boardId))].join(', ')
   return <section aria-label="Firmware" {...sectionProps}>
     <header {...headerProps}>
-      <div><h2>Firmware</h2><p>{loaded
+      <div><h2>Firmware Loader</h2><p>{loaded
         ? `${loaded.lab.entry.manifest.name} · ${programs.length} emulator${programs.length > 1 ? 's' : ''} on ${boards}${loaded.lab.warnings ? ` · ${loaded.lab.warnings} warning${loaded.lab.warnings > 1 ? 's' : ''}` : ''}`
         : loading ? 'Loading…' : 'No firmware loaded'}</p></div>
       <button className="details-toggle" aria-expanded={open} aria-controls="firmware-body" aria-label={open ? 'Hide firmware' : 'Show firmware'} title={open ? 'Hide firmware' : 'Show firmware'} onClick={() => setOpen((value) => !value)}>{open ? '▲' : '▼'}</button>
-      <button className="panel-close" aria-label="Close firmware" title="Close (reopen from ☰)" onClick={onClose}>×</button>
+      <button className="panel-close" aria-label="Close firmware loader" title="Close (reopen from ☰)" onClick={onClose}>×</button>
     </header>
     {open && <div className="panel-body" id="firmware-body">
       <nav className="panel-menu" aria-label="Firmware" aria-orientation="vertical">

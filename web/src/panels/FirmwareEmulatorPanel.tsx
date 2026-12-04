@@ -15,7 +15,7 @@ const TABS: { id: EmulatorTab; label: string }[] = [
 /**
  * Firmware emulator: run controls of every program of the loaded firmware in the header; a collapsible area
  * with the running status (runtime metrics, CPU state of each program's board) as left-menu items. Loading
- * firmware, flash images and EEPROMs are in the Firmware panel.
+ * firmware, flash images and EEPROMs are in the Firmware Loader panel.
  */
 export function FirmwareEmulatorPanel({
   lab, driver, snapshot, running, onToggle, onReset, uiFps, onUiFpsChange, droppedFrames, onCpuStats,
@@ -63,7 +63,7 @@ export function FirmwareEmulatorPanel({
         {tab === 'runtime' && <RuntimeMetrics programs={programs} snapshot={snapshot} uiFps={uiFps} onUiFpsChange={onUiFpsChange} droppedFrames={droppedFrames} />}
         {tab === 'cpu' && <div className="firmware-status-grid" style={{ '--columns': Math.min(2, Math.max(1, programs.length)) } as CSSProperties}>
           {programs.map((program) => <FirmwareCoreStatus key={program.id} program={program} part={snapshot?.boards[program.id]} />)}
-          {programs.length === 0 && <div className="core-empty">Load a firmware in the Firmware panel.</div>}
+          {programs.length === 0 && <div className="core-empty">Load a firmware in the Firmware Loader panel.</div>}
         </div>}
       </div>
     </div>}

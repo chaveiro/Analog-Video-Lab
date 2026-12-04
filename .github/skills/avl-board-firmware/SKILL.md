@@ -38,7 +38,7 @@ generic profile or driver, never as a special case.
 | board.json mux `signal` | `video`, `black`, `invertedBurst`, `invertedVideo`, `sync`, `levelDac` (+ `dac` bits / volts) |
 | board.json pin `signal` | any camelCase name, but each must be handled: emulator (`crystalIn`, `crystalOut`, `vcxoPull`), the board driver's `signals`, the video driver's (`syncComparatorPlus/Minus`, `syncLine`, `whiteLevel`, observed `clamp`, `dataWindow`, `scartSwitch`, `vcxoLocked`) or the audio driver's controls |
 
-The Firmware panel shows, per board pin and mux input, who handles it (emulator / board / video / audio) and
+The Firmware Loader panel shows, per board pin and mux input, who handles it (emulator / board / video / audio) and
 flags unhandled signals; unknown MCU / drivers / inputs are errors that block loading.
 
 ### When the web must be extended (generic code only)
@@ -110,7 +110,7 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
 3. `hardware/<id>/board.json` + README; `firmware/<folder>/firmware.json` + README (+ `tools/build.py` if images
    are built or converted).
 4. Validate the manifests (schemas, references), run it headless (timing, output, lock, pictures), then in the
-   browser (Firmware panel: no ✗, every signal handled; screens, scope, audio).
+   browser (Firmware Loader panel: no ✗, every signal handled; screens, scope, audio).
 5. Update the indexes and docs: `hardware/README.md`, `firmware/README.md`, root `README.md` (navigation and the
    Files table), the About credits (`web/src/panels/AboutPanel.tsx`), `web/README.md` and the `analog-video-lab`
    skill when a profile / driver was added, this skill's tables.

@@ -64,7 +64,7 @@ What was checked, on the emulator only: the line interrupt keeps exact 1135-cycl
 the decoded pictures show the demo's scenes (*lft presents*, the quilt, the *phasor* title, the skyline, the parrot,
 the greetings, the cube) and their hues are within about 25° of the YouTube capture of a real board
 ([high quality video](https://www.youtube.com/watch?v=sFCxV5PsusQ)). On a slow machine the emulator may run a
-little under 25 frames per second (the Firmware Emulator panel shows the firmware frame rate).
+little under 25 frames per second (the MCU Emulator panel shows the firmware frame rate).
 
 ## Tools
 

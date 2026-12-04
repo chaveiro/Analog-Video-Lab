@@ -25,5 +25,5 @@ needs a new (generic) driver in `web/src/`.
 
 The V5, V6, CV11 and Phasor `board.json` files were read from schematics, not measured. V5 and V6 keep the
 V41 signal names on the same ports, except the 4051 select lines: they run in reverse order (PD5 drives A, named
-`muxA`; PD3 drives C, `muxC`) with the inputs placed so the mux codes are the same as on the V41; their second MCU footprint IC8_V6, wired differently for a V6 Cabovisão firmware (not kept), is not described. The CV11 schematic has no net
+`muxA`; PD3 drives C, `muxC`) with the inputs placed so the mux codes are the same as on the V41; their second MCU footprint IC8_V6, wired differently for a V6 Cabovisão firmware (it existed but is lost), is not described. The CV11 schematic has no net
 names: its signals are traced through the circuit.
