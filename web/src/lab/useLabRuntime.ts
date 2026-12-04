@@ -27,9 +27,10 @@ export type LoadedFirmware = {
   eeprom: Record<string, Uint8Array<ArrayBuffer>>
 }
 
-/** The firmware chosen last (and the firmware chained after it), remembered in this browser. */
+/** The firmware chosen last (and the firmware chained after it, and its TV screens as moved or closed), remembered in
+ *  this browser. */
 const STORAGE_KEY = 'analog-video-lab:firmware'
-export type StoredFirmware = { folder: string; boards: BoardOverrides; chain: ChainLink[] }
+export type StoredFirmware = { folder: string; boards: BoardOverrides; chain: ChainLink[]; order: string[] | null }
 
 export function storedFirmware(): StoredFirmware | null {
   if (LINK_MODE) return null
@@ -37,7 +38,8 @@ export function storedFirmware(): StoredFirmware | null {
     const value = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Partial<StoredFirmware> | null
     if (!value || typeof value.folder !== 'string') return null
     const chain = Array.isArray(value.chain) ? value.chain.filter((link) => typeof link?.folder === 'string').map((link) => ({ folder: link.folder, boards: link.boards ?? {} })) : []
-    return { folder: value.folder, boards: value.boards ?? {}, chain }
+    const order = Array.isArray(value.order) && value.order.every((id) => typeof id === 'string') ? value.order : null
+    return { folder: value.folder, boards: value.boards ?? {}, chain, order }
   } catch {
     return null
   }
@@ -51,6 +53,10 @@ function storeFirmware(value: StoredFirmware) {
   if (LINK_MODE) return
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(value)) } catch { /* storage unavailable */ }
 }
+
+/** Remember a chain of firmware folders and its TV order. */
+const storeChain = (links: readonly ChainLink[], order: string[] | null) =>
+  storeFirmware({ folder: links[0].folder, boards: links[0].boards, chain: links.slice(1), order })
 
 /** EEPROM image text -> bytes of an EEPROM of `size` (missing bytes stay erased). */
 export function eepromFromHex(text: string, size: number): Uint8Array<ArrayBuffer> {
@@ -174,6 +180,7 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
     const chained = chainEntry(links)
     if ('error' in chained) return chained.error
     const lab = resolveLab(arrangeChain(chained.entry, order), chained.overrides)
+    if (lab.programs.length === 0) return `${lab.entry.manifest.name}: none of its programs is in the TV order`
     if (lab.errors === 0) return lab
     const first = [...lab.issues, ...lab.programs.flatMap((program) => program.issues)].find((each) => each.severity === 'error')
     return `${lab.entry.manifest.name} cannot run: ${first?.message ?? `${lab.errors} errors`} (see the Firmware Loader panel)`
@@ -243,7 +250,7 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
         hexSource: { ...current.hexSource, ...images.hexSource },
         eeprom: { ...current.eeprom, ...images.eeprom },
       })
-      storeFirmware({ folder: links[0].folder, boards: links[0].boards, chain: links.slice(1) })
+      storeChain(links, order)
       setStatus(`${firmwareEntry(folder)?.manifest.name ?? folder} chained: ${chainText(lab)}`)
       return true
     } catch (error) {
@@ -264,6 +271,7 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
       return
     }
     rewire({ ...current, lab, order })
+    storeChain(current.links, order)
     setStatus(done(lab))
   }
 
@@ -301,7 +309,7 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
       const images = await readImages(lab.programs)
       stopWorker()
       setLoaded(() => ({ lab, links, order, ...images }))
-      if (remember) storeFirmware({ folder: links[0].folder, boards: links[0].boards, chain: links.slice(1) })
+      if (remember) storeChain(links, order)
       const boards = [...new Set(lab.programs.map((program) => program.board?.name ?? program.boardId))].join(', ')
       setStatus(`${name} loaded on ${boards}${lab.warnings ? ` · ${lab.warnings} warning${lab.warnings > 1 ? 's' : ''}` : ''}`)
       if (startAfter) start()

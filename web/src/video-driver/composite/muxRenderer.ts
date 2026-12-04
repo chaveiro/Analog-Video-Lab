@@ -9,14 +9,13 @@ import type { createMuxSync } from './muxSync'
 
 /**
  * TV screen of a board chain on the source (4051 boards): the picture is rebuilt from the source raster and each
- * board's output switches, not decoded from a composite voltage. Colour is the source's, inverted by the inverting
- * path, with a model hue error where the burst is inverted. Per-pixel work only uses per-column tables (u and
- * everything derived from it), per-row values and one code per stage read through a cursor that only moves forward
- * along the line.
+ * board's output switches, not decoded from a composite voltage. Colour is the source's as a TV decodes it through
+ * the inverting path: an odd number of inverting stages on the picture inverts luma and chroma (a negative); on the
+ * line's burst, it turns the TV's colour reference half a turn (chroma decoded inverted: complementary hues). Both
+ * give normal hues on an inverted luma. Per-pixel work only uses per-column tables (u and everything derived from
+ * it), per-row values and one code per stage read through a cursor that only moves forward along the line.
  */
 
-/** Strength of the model hue error from the colour phase alternation / an inverted burst. */
-const CHROMA_ERROR_GAIN = 0.18
 /** Opaque black, RGBA bytes as one little-endian 32-bit word. */
 const OPAQUE = 0xff000000
 
@@ -27,9 +26,8 @@ type Columns = {
   zone: Uint8Array
   /** µs from 0H (`inSyncSince`). */
   sinceSync: Float64Array
-  /** Model subcarrier in the burst and in the picture (hue error). */
+  /** Model subcarrier in the burst. */
   burst: Float64Array
-  chroma: Float64Array
   /** Source raster column. */
   pixel: Int32Array
 }
@@ -37,7 +35,7 @@ type Columns = {
 function createColumns(width: number): Columns {
   return {
     u: new Float64Array(width), zone: new Uint8Array(width), sinceSync: new Float64Array(width),
-    burst: new Float64Array(width), chroma: new Float64Array(width), pixel: new Int32Array(width),
+    burst: new Float64Array(width), pixel: new Int32Array(width),
   }
 }
 
@@ -51,13 +49,15 @@ export function createMuxRenderer(
   const { standard, lines: LINES, lineUs, hSyncUs, lineCycles, lineZones, active, lineClass, inSyncSince } = timing
   const { burstBlanked, equalizingHalfLines, fieldSyncHalfLines } = timing
   const { levels } = standard
-  const { luma, alternatingV } = standard.colour
+  const { luma } = standard.colour
   const { rasterRow, rawRows, tvRows, tvRawIndex, activeSpan } = raster
   const rasterWidth = raster.width
 
   const zoneIndexOf = new Map(lineZones.map((span, index) => [span.zone, index]))
   const SYNC_TIP_ZONE = zoneIndexOf.get('sync-tip') as number
   const BURST_ZONE = zoneIndexOf.get('color-burst') as number
+  /** Middle of the burst, line fraction. */
+  const burstMiddle = (lineZones[BURST_ZONE].start + lineZones[BURST_ZONE].end) / 2
   const ACTIVE_ZONE = zoneIndexOf.get('active-video') as number
   const GREY = DEFAULT_LUMINANCE * 255
   const { cleanPart, cleanVoltage } = signal
@@ -127,7 +127,6 @@ export function createMuxRenderer(
       columns.zone[x] = zoneIndex(u)
       columns.sinceSync[x] = u * lineUs - hSyncUs
       columns.burst[x] = Math.sin(u * MODEL_SUBCARRIER_RAD_PER_LINE)
-      columns.chroma[x] = Math.sin((u - active.start) * MODEL_SUBCARRIER_RAD_PER_LINE)
       columns.pixel[x] = Math.round(clamp((u - active.start) / activeSpan, 0, 1) * (rasterWidth - 1))
     }
   }
@@ -165,6 +164,21 @@ export function createMuxRenderer(
     return table
   }
 
+  /** The chain inverts the burst of `line`: an odd number of inverting stages in the middle of its burst (a fixed
+   *  stage there blanks it, and the TV's colour oscillator keeps its phase). */
+  function burstInverted(chain: OutputChain, line: number): boolean {
+    const time = (line - 1 + burstMiddle) * lineCycles
+    let inverted = false
+    for (const { at, codes } of chain) {
+      if (codes.length === 0) continue
+      const index = switchIndexAt(at, time)
+      const code = codes[index >= 0 ? index : codes.length - 1]
+      if (isFixedOutput(code)) inverted = false
+      else if (isInvertingOutput(code)) inverted = !inverted
+    }
+    return inverted
+  }
+
   /** Columns and clean row of a row of `line` shifted by `lineShift` (line fraction), to the nearest column step
    *  (< 0.1 µs): windows of the whole-line tables. */
   function shiftedRow(width: number, uStart: number, uSpan: number, lineShift: number, line: number): { columns: Columns; clean: CleanRow } {
@@ -175,7 +189,7 @@ export function createMuxRenderer(
     return {
       columns: {
         u: columns.u.subarray(from, to), zone: columns.zone.subarray(from, to), sinceSync: columns.sinceSync.subarray(from, to),
-        burst: columns.burst.subarray(from, to), chroma: columns.chroma.subarray(from, to), pixel: columns.pixel.subarray(from, to),
+        burst: columns.burst.subarray(from, to), pixel: columns.pixel.subarray(from, to),
       },
       clean: { parts: parts.subarray(from, to), voltages: voltages.subarray(from, to) },
     }
@@ -222,20 +236,20 @@ export function createMuxRenderer(
       const line = tv ? rawRows[(tvRawIndex[row] + roll) % LINES] : rows[row]
       const lineShift = shift ? shift[line] : 0
       const { columns, clean } = lineShift === 0 ? { columns: fixedColumns, clean: cleanRow(line, fixedColumns) } : shiftedRow(width, uStart, uSpan, lineShift, line)
-      const { u: us, chroma, pixel } = columns
+      const { u: us, pixel } = columns
       const { parts, voltages } = clean
 
       // Per-line values of the picture.
       const visible = lineClass(line) === 'visible'
       const rasterBase = visible && pixels ? (rasterRow(line) as number) * rasterWidth : -1
-      const alternationSign = alternatingV && !(line & 1) ? -1 : 1
+      /** Colour decoded against an inverted reference: chroma inverted (only the colour picture needs it). */
+      const chromaInverted = color && visible && burstInverted(chain, line)
       const lineCycle = line - 1
       const rowStart = y0 * width
       let previousTarget = Infinity
       /** The codes hold until the earliest next switch of any stage: the stage loop runs only where a code changes. */
       let nextChange = -Infinity
       let inversions = 0
-      let burstInversions = 0
       /** A fixed stage (sync, black, board level) sets the output to `dcRgba` until the codes change. */
       let dcFixed = false
       let dcRgba = 0
@@ -247,7 +261,6 @@ export function createMuxRenderer(
         if (target < previousTarget || target >= nextChange) {
           dcFixed = false
           inversions = 0
-          burstInversions = 0
           nextChange = Infinity
           for (let stage = 0; stage < stages; stage++) {
             const at = writes[stage]
@@ -263,10 +276,7 @@ export function createMuxRenderer(
             if (isFixedOutput(code)) {
               stageLevels[stage] = writeLevels[stage][current]
               dcFixed = true
-            } else if (isInvertingOutput(code)) {
-              inversions++
-              if (code === OUTPUT.invertedBurst) burstInversions++
-            }
+            } else if (isInvertingOutput(code)) inversions++
           }
           // A fixed stage: the output does not depend on the composite, only inverting stages after it mirror it.
           if (dcFixed) {
@@ -287,23 +297,25 @@ export function createMuxRenderer(
 
         let rgba: number
         if (color && picture) {
-          // Picture: source colour, inverted by an odd number of inverting stages, hue error from an inverted burst.
-          let sr = GREY
-          let sg = GREY
-          let sb = GREY
+          // Picture: source colour; an inverted reference turns each channel around the luminance (2·Y − channel),
+          // an odd number of inverting stages then inverts the result (`shownChannel`).
+          let red = GREY
+          let green = GREY
+          let blue = GREY
           if (rasterBase >= 0) {
             const offset = (rasterBase + pixel[x]) * 4
             const source = pixels as Uint8ClampedArray
-            sr = source[offset]
-            sg = source[offset + 1]
-            sb = source[offset + 2]
+            red = source[offset]
+            green = source[offset + 1]
+            blue = source[offset + 2]
+            if (chromaInverted) {
+              const y2 = 2 * (red * luma.r + green * luma.g + blue * luma.b)
+              red = y2 - red
+              green = y2 - green
+              blue = y2 - blue
+            }
           }
           const inverted = inversions % 2 === 1
-          const alternation = alternationSign * chroma[x]
-          const gain = (burstInversions % 2 === 1 ? -1 : 1) * CHROMA_ERROR_GAIN * alternation
-          const red = sr + (sb - sr) * gain
-          const green = sg + (sg - GREY) * gain
-          const blue = sb + (red - sb) * gain
           rgba = OPAQUE | (shownChannel(blue, inverted, tv) << 16) | (shownChannel(green, inverted, tv) << 8) | shownChannel(red, inverted, tv)
         } else if (picture) {
           // B&W picture: the source luminance shown like a colour channel (`shownChannel`).

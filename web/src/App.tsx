@@ -228,8 +228,11 @@ function App() {
         else if (await load(LINK_CHAIN, true, false, LINK_ORDER)) return
       }
       if (stored && firmwareEntry(stored.folder)) {
-        // The stored chain; if a chained folder is gone or no longer fits, the first firmware alone.
-        if (stored.chain.length && await load(storedChain(stored), autoStartRef.current)) return
+        // The stored chain with its TV order; if that no longer fits, the chain as wired; if a chained folder is gone
+        // or no longer fits, the first firmware alone.
+        const chain = storedChain(stored)
+        if (stored.order && await load(chain, autoStartRef.current, true, stored.order)) return
+        if (stored.chain.length && await load(chain, autoStartRef.current)) return
         if (await load([{ folder: stored.folder, boards: stored.boards }], autoStartRef.current)) return
       }
       if (DEFAULT_FIRMWARE) await load([{ folder: DEFAULT_FIRMWARE, boards: {} }], autoStartRef.current)
@@ -629,6 +632,7 @@ function App() {
         const upstream = program.chain.map((id) => loaded?.lab.programs.find((each) => each.id === id)?.name ?? id)
         return <VideoPanel key={program.id} title={program.title} driver={driver} driverName={driverName}
           screen={{ id: program.id, chain: [...program.chain, program.id], output: program.output }} valid={snapshot?.boards[program.id]?.valid ?? false}
+          firmware={`${firmwareEntry(program.folder)?.manifest.name ?? program.folder} · ${program.name} on ${program.board?.name ?? program.boardId}`}
           idleHint={`Run ${program.name}${upstream.length ? ` (fed by ${upstream.join(' → ')})` : ''} to show its ${program.output.toUpperCase()} output`}
           sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels}
           view={panelViews[program.id] ?? DEFAULT_VIEW} onViewChange={(view) => setPanelViews((views) => ({ ...views, [program.id]: view }))}

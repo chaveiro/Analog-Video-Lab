@@ -13,7 +13,7 @@ import type { CompositeTiming } from './compositeTiming'
 
 /**
  * Model subcarrier of the source signal, in rad per line: the real one (PAL: 283.75 periods per line) would alias
- * on the scope canvas. The burst and the picture's hue error use it; the composite receiver decodes the real one.
+ * on the scope canvas. The burst uses it; the composite receiver decodes the real one.
  */
 export const MODEL_SUBCARRIER_RAD_PER_LINE = 980
 /** Mid grey used when no source raster is available. */

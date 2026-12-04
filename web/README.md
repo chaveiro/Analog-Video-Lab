@@ -119,7 +119,7 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   their state, flash images and EEPROMs included). The × of the only TV screen unloads the firmware (no emulator,
   no TV screen). Loading the firmware again from the
   Firmware Loader restores a removed one; the removal is
-  not stored (**☰ Copy link** keeps it in `order=`). The Source TV's × only hides it.
+  remembered in this browser with the firmware (a reload keeps it) and **☰ Copy link** keeps it in `order=`. The Source TV's × only hides it.
 - **TV** behaves like a receiver, with a real TV's tolerances (one sync separator for every TV screen,
   `video-driver/composite/syncSeparator.ts`; the numbers are the standard's `receiver` block): line syncs 3.5–6.5 µs,
   any sync-level pulse of 20 µs or more counts as a broad pulse (the vertical integrator), field syncs (groups of broad
@@ -134,7 +134,10 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   4.7 ± 0.2 µs line syncs, 2.35 ± 0.1 µs equalizing and 27.3 ± 0.2 µs broad pulses, 5 equalizing + 5 broad + 5
   equalizing pulses per field sync, interlaced 312.5-line fields); its tooltip lists how (e.g. the Phasor: progressive
   312-line fields, 30 µs broad pulses, 6 pre-equalizing pulses). The TV still shows what it can lock to.
-- The label under each picture gives the source (preset, kind, host, raster) or the output format (PAL 625 / 50i · 720×576).
+- The label under each picture gives the source (preset, kind, host, raster) or, on a TV screen, the output format
+  with the frames its render worker draws per second (TV1 · PAL 625 / 50i · 720×576 · 25.0 fps; at most the UI
+  refresh rate, 0 while paused or off screen), then the firmware, program and board it shows (TV Cabo V41 Encoder +
+  Decoder · Encoder on V41).
 
 ### Firmware Loader panel
 
@@ -278,8 +281,8 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   linear chain in their new order: TV1 is fed by the source, every other TV by the TV on its left (a firmware with no
   video input, the Phasor, keeps none and feeds the TV on its right), and the screens are renumbered TV1, TV2, … in
   that order. Only the boards' inputs and outputs change: the emulators are not reset (running ones run on with
-  their state; a board that gets a new input may take a field or two to lock to it). The order is not stored (a
-  reload gives the firmware's own wiring); **☰ Copy link**
+  their state; a board that gets a new input may take a field or two to lock to it). The order is remembered in this
+  browser with the firmware (a reload keeps it; loading a firmware starts from its own wiring); **☰ Copy link**
   keeps it (`order=`).
 
 ## Simulator workflow
@@ -457,7 +460,8 @@ and shows the message as *Firmware worker error*).
 | `view` | video driver name, screen (program id), chain (program ids from the source to the screen), display mode (`tv` / `raw`), colour mode (`color` / `bw`) |
 
 The render worker answers `lock` (`vertical`: the TV receiver's vertical hold, `null` in raw view; `notes`: where the
-signal departs from the norm, for the *Non-standard* chip) when either changes.
+signal departs from the norm, for the *Non-standard* chip) when either changes, and every second `fps` (frames it
+drew in that second, for the label under the screen).
 
 | Message (labWorker → boardWorker) | Payload | Effect |
 |---|---|---|
@@ -656,7 +660,7 @@ The board wiring maps every channel to one, so the select port and codes are the
 |---|---|---|
 | `video` | X0 `vn`, `0x00` | input passed through |
 | `black` | X1 `pr`, `0x08` | black level |
-| `invertedBurst` | X2 `bi`, `0x10` | inverting path (and the hue error of an inverted burst) |
+| `invertedBurst` | X2 `bi`, `0x10` | inverting path (used on the burst: chroma decoded inverted) |
 | `invertedVideo` | X4 `vi`, `0x20` | inverting path (black ↔ peak white mirror) |
 | `sync` | X5 `sy`, `0x28` | sync tip |
 | `levelDac` | – (V5 / V6 X3) | the board DC level its `dac` selects (0 / 0.33 / 0.71 / 1.04 V) |
@@ -664,8 +668,11 @@ The board wiring maps every channel to one, so the select port and codes are the
 | `levelPair` | – (board driver `dac-phasor`, not a board.json input) | two levels alternated by a timer (the timeline's `pair`: second level, period, duty, phase) |
 
 A screen's signal is the clean composite through the output stages of its chain, source side first (*Decoded*:
-encoder, then decoder). Colour in the pictures is a visual model: an odd number of inverting stages inverts the
-picture, an inverted burst flips a PAL-style hue error that alternates per line. The real 4.43 MHz subcarrier is
+encoder, then decoder). Colour in the pictures is a visual model of how a TV decodes the inverting path: an odd
+number of inverting stages on the picture inverts luma and chroma (a negative); on the line's burst it turns the
+TV's colour reference half a turn, so chroma is decoded inverted (complementary hues, each channel 2·Y − channel);
+both give normal hues on an inverted luma. A correctly decoded chain shows the source's colours unchanged. The real
+4.43 MHz subcarrier is
 not modelled for the source (it would alias on the canvases).
 
 **Composite receiver** (`video-driver/composite/compositeReceiver.ts`): a chain with a generator stage (a board that makes its whole

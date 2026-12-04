@@ -10,7 +10,7 @@ import type { ColorMode, DisplayMode } from './videoDriver'
 
 type WorkerScope = {
   onmessage: ((event: MessageEvent<RenderMessage>) => void) | null
-  postMessage: (message: RenderLockMessage) => void
+  postMessage: (message: RenderReply) => void
 }
 
 export type RenderView = {
@@ -38,6 +38,12 @@ export type RenderTimelinesMessage = { type: 'timelines'; timelines: Record<stri
 /** Render worker → UI, when it changes: TV vertical lock (null in raw view, where no receiver is modelled) and where
  *  the signal departs from the standard's norm (TV view; empty: standard). */
 export type RenderLockMessage = { type: 'lock'; vertical: boolean | null; notes: readonly string[] }
+/** Render worker → UI, every second: frames drawn per second (0 while nothing new arrives or off screen). */
+export type RenderFpsMessage = { type: 'fps'; fps: number }
+export type RenderReply = RenderLockMessage | RenderFpsMessage
+
+/** Frame rate report interval (ms). */
+const FPS_INTERVAL_MS = 1000
 
 const scope = globalThis as unknown as WorkerScope
 let context: OffscreenCanvasRenderingContext2D | null = null
@@ -47,6 +53,14 @@ let timelines: Record<string, OutputTimeline> | null = null
 let scheduled = false
 let visible = true
 let lastLock: string | undefined
+let frames = 0
+let framesSince = performance.now()
+setInterval(() => {
+  const now = performance.now()
+  scope.postMessage({ type: 'fps', fps: (frames * 1000) / (now - framesSince) })
+  frames = 0
+  framesSince = now
+}, FPS_INTERVAL_MS)
 
 // Messages only store the latest state; a draw that runs late renders the newest frame, never a backlog.
 // Off screen nothing is drawn; coming back on screen draws the latest frame at once.
@@ -58,6 +72,7 @@ const scheduleDraw = () => {
     if (!context || !view || !timelines) return
     const chain = view.chain.map((id) => timelines?.[id] ?? EMPTY_TIMELINE)
     const lock = videoDriverFor(view.driver).drawFrame(context, chain, pixels, view.displayMode, view.colorMode, view.screen)
+    frames++
     const message: RenderLockMessage = { type: 'lock', vertical: lock?.vertical ?? null, notes: lock?.notes ?? [] }
     const key = `${message.vertical}|${message.notes.join('|')}`
     if (key !== lastLock) scope.postMessage(message)

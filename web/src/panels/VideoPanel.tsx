@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type HTMLAttributes } from 'react'
-import type { RenderLockMessage, RenderMessage } from '../video-driver/renderWorker'
+import type { RenderMessage, RenderReply } from '../video-driver/renderWorker'
 import type { VideoStandardDriver } from '../video-driver/videoDriver'
 import { isImageUrl } from '../videoSource'
 
@@ -66,7 +66,7 @@ const NO_SIGNAL_DELAY_MS = 10000
  * In TV view the render worker reports the receiver's vertical lock: while it is lost the picture rolls
  * under a countdown, then NO SIGNAL covers it (the canvas keeps rendering, so a lock shows at once).
  */
-function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displayMode, colorMode, onConnect }: {
+function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displayMode, colorMode, onConnect, onFps }: {
   screen: TvScreen
   title: string
   driver: VideoStandardDriver
@@ -75,6 +75,8 @@ function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displ
   displayMode: 'raw' | 'tv'
   colorMode: 'bw' | 'color'
   onConnect: ConnectRenderer
+  /** Frames drawn per second, from the render worker (null: no canvas). */
+  onFps: (fps: number | null) => void
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const workerRef = useRef<Worker | null>(null)
@@ -98,8 +100,11 @@ function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displ
     canvas.setAttribute('aria-label', `${title} ${driver.name} firmware output`)
     host.appendChild(canvas)
     const worker = new Worker(new URL('../video-driver/renderWorker.ts', import.meta.url), { type: 'module' })
-    worker.onmessage = ({ data }: MessageEvent<RenderLockMessage>) => {
-      if (data.type !== 'lock') return
+    worker.onmessage = ({ data }: MessageEvent<RenderReply>) => {
+      if (data.type === 'fps') {
+        onFps(data.fps)
+        return
+      }
       const time = performance.now()
       setLostSince((since) => data.vertical === false ? since ?? time : null)
       setNow(time)
@@ -119,8 +124,9 @@ function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displ
       worker.terminate()
       canvas.remove()
       workerRef.current = null
+      onFps(null)
     }
-  }, [screen.id, title, driver, onConnect])
+  }, [screen.id, title, driver, onConnect, onFps])
 
   useEffect(() => {
     // No source: the render worker drops its frame too (default grey picture, as when the page opens).
@@ -163,6 +169,7 @@ export function VideoPanel({
   driver,
   driverName,
   screen,
+  firmware,
   valid = false,
   idleHint,
   sourceUrl,
@@ -188,6 +195,8 @@ export function VideoPanel({
   driverName: string
   /** TV screens only; without it the panel is the Source TV. */
   screen?: TvScreen
+  /** TV screens: the program's firmware and board, shown under the screen. */
+  firmware?: string
   /** The program drives a valid mux output (TV screens). */
   valid?: boolean
   /** NO SIGNAL hint of a TV screen. */
@@ -227,6 +236,8 @@ export function VideoPanel({
   const stillUrl = sourceUrl && isImageUrl(sourceUrl) ? sourceUrl : null
   const screenRef = useRef<HTMLDivElement>(null)
   const [fullscreen, setFullscreen] = useState(false)
+  /** Frames the TV screen's render worker draws per second (null: not drawing). */
+  const [screenFps, setScreenFps] = useState<number | null>(null)
 
   useEffect(() => {
     const update = () => setFullscreen(document.fullscreenElement !== null && document.fullscreenElement === screenRef.current)
@@ -249,7 +260,7 @@ export function VideoPanel({
           : isOriginal
             ? <div className="no-signal"><b>NO SOURCE</b><span>Pick a preset, enter a link or load a video</span></div>
             : valid && screen && view && onConnectRenderer
-            ? <FirmwareOutputCanvas screen={screen} title={title} driver={driver} driverName={driverName} pixels={pixels} displayMode={view.displayMode} colorMode={view.colorMode} onConnect={onConnectRenderer} />
+            ? <FirmwareOutputCanvas screen={screen} title={title} driver={driver} driverName={driverName} pixels={pixels} displayMode={view.displayMode} colorMode={view.colorMode} onConnect={onConnectRenderer} onFps={setScreenFps} />
             : <div className="no-signal"><b>NO SIGNAL</b><span>{idleHint}</span></div>}
 
       {(isOriginal || valid) && rasterCursor && <RasterCursor point={rasterCursor} width={mediaSize.width} height={mediaSize.height} />}
@@ -258,7 +269,8 @@ export function VideoPanel({
     <div className="format-overlay">
       {isOriginal
         ? (sourceUrl ? sourceLabel : `No source · ${driver.formatLabel}`)
-        : `${screen?.output.toUpperCase() ?? ''} · ${driver.formatLabel}`}
+        : [[`${screen?.output.toUpperCase() ?? ''} · ${driver.formatLabel}`, valid && screenFps !== null ? `${screenFps.toFixed(1)} fps` : null].filter(Boolean).join(' · '),
+          firmware].filter(Boolean).join('\n')}
     </div>
   </section>
 }
