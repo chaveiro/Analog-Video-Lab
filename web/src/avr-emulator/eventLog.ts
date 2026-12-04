@@ -47,10 +47,16 @@ export class EventLog {
   }
 
   /** Frame ending at `at` as a timeline: frame positions (cycle mod frame), sorted (`clock` / `generator` added by
-   *  the caller). The pair columns are included when the frame has a `levelPair` switch. */
+   *  the caller). The pair columns are included when the frame has a `levelPair` switch. Where the older part of the
+   *  frame starts (the seam: `at` mod frame), the output in force then (one frame earlier) is added as a switch when it
+   *  differs from the newest one: otherwise the newest frame's output would run on into the older part until its first
+   *  switch (on a line that changes from one frame to the next, e.g. a scrambling pattern, a stretch of the wrong
+   *  output). */
   timeline(at: number, frameCycles: number): OutputTimeline {
     const { from, to } = this.frameRange(at, frameCycles)
-    const count = to - from
+    const inForce = from - 1
+    const seam = inForce >= this.start && to > from && !this.sameOutput(inForce, to - 1) ? 1 : 0
+    const count = to - from + seam
     const positions = new Float64Array(count)
     const codes = new Uint8Array(count)
     const levels = new Float32Array(count)
@@ -60,30 +66,36 @@ export class EventLog {
     const boundary = (Math.floor(this.cycles[from] / frameCycles) + 1) * frameCycles
     const split = this.lowerBound(boundary, to, from)
     let hasPair = false
-    for (let index = from; index < to && !hasPair; index++) hasPair = this.codes[index] === OUTPUT.levelPair
+    for (let index = from - seam; index < to && !hasPair; index++) hasPair = this.codes[index] === OUTPUT.levelPair
     const pair = hasPair
       ? { levels: new Float32Array(count), periods: new Float64Array(count), duties: new Float32Array(count), origins: new Float64Array(count) }
       : undefined
     let out = 0
-    const copy = (first: number, last: number) => {
-      for (let index = first; index < last; index++, out++) {
-        const cycle = this.cycles[index]
-        const position = ((cycle % frameCycles) + frameCycles) % frameCycles
-        positions[out] = position
-        codes[out] = this.codes[index]
-        levels[out] = this.levels[index]
-        if (pair) {
-          pair.levels[out] = this.levels2[index]
-          pair.periods[out] = this.periods[index]
-          pair.duties[out] = this.duties[index]
-          // The period start moves with the event into the frame.
-          pair.origins[out] = this.origins[index] - (cycle - position)
-        }
+    /** Event `index` at frame time `cycle` (its own time, or the seam's for the output in force there). */
+    const put = (index: number, cycle: number) => {
+      const position = ((cycle % frameCycles) + frameCycles) % frameCycles
+      positions[out] = position
+      codes[out] = this.codes[index]
+      levels[out] = this.levels[index]
+      if (pair) {
+        pair.levels[out] = this.levels2[index]
+        pair.periods[out] = this.periods[index]
+        pair.duties[out] = this.duties[index]
+        // The period start moves with the event into the frame.
+        pair.origins[out] = this.origins[index] - (cycle - position)
       }
+      out++
     }
-    copy(split, to)
-    copy(from, split)
+    for (let index = split; index < to; index++) put(index, this.cycles[index])
+    if (seam) put(inForce, at - frameCycles)
+    for (let index = from; index < split; index++) put(index, this.cycles[index])
     return pair ? { at: positions, codes, levels, pair } : { at: positions, codes, levels }
+  }
+
+  /** Events `a` and `b` set the same output. */
+  private sameOutput(a: number, b: number): boolean {
+    return this.codes[a] === this.codes[b] && this.levels[a] === this.levels[b] && this.levels2[a] === this.levels2[b]
+      && this.periods[a] === this.periods[b] && this.duties[a] === this.duties[b] && this.origins[a] === this.origins[b]
   }
 
   /** First index in [from, to) with cycle >= `cycle`. */

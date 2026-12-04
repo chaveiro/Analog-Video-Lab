@@ -852,7 +852,7 @@ web/
    ├─ avr-emulator/
    │  ├─ mcu.ts              MCU profiles (AT90S1200, ATmega88: sizes, I/O map, ports, timers, timing)
    │  ├─ avrBoard.ts         one board: AVR core + board driver + wiring + driver inputs, output history, snapshots
-   │  ├─ eventLog.ts         output history in typed columns, frame timelines
+   │  ├─ eventLog.ts         output history in typed columns, frame timelines (with the output in force at the seam)
    │  ├─ labRuntime.ts       every board in one thread (headless), snapshot types
    │  ├─ ihex.ts             Intel HEX parse / write
    │  ├─ labWorker.ts        firmware worker: real-time loop, signal path, snapshots

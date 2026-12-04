@@ -116,6 +116,19 @@ for (const set of SETS) {
     }
     result[`${prefix}/signalAt`] = digest(samples)
   }
+  // A snapshot taken mid-frame (as the app takes them): the frame's seam on a picture line, where the older part
+  // starts with the output in force one frame earlier.
+  runtime.step(driver.frameCycles * 0.37, { pixels, encoded: null })
+  const midFrame = runtime.snapshot()
+  for (const each of set.programs) {
+    const prefix = `${set.name}/${each.id}`
+    const chain = [...each.chain, each.id].map((id) => midFrame.boards[id].timeline)
+    seed = 1
+    clock = 0
+    const target = canvas(720, 576)
+    const lock = JSON.stringify(driver.drawFrame(target.context, chain, pixels, 'tv', 'color', `${prefix}-mid`, 'model'))
+    result[`${prefix}/frame tv color 720 mid-frame snapshot`] = `${digest(target.pixels())} ${timelineDigest(midFrame.boards[each.id].timeline)} ${lock}`
+  }
 }
 
 let positions = ''
