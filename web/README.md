@@ -130,8 +130,9 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   line sync that comes early or late (within 8 µs, e.g. the V41 encoder v2's blocks 2.4 µs early) is
   followed like a TV's horizontal AFC does: those lines shift by that offset, steadily. **Raw** is
   never moved.
-- **Non-standard PAL** chip (TV view, top left): the signal departs from the norm (the standard's `norm` block:
-  4.7 ± 0.2 µs line syncs, 2.35 ± 0.1 µs equalizing and 27.3 ± 0.2 µs broad pulses, 5 equalizing + 5 broad + 5
+- **Non-standard PAL** chip (TV view, top left): the signal departs from the standard (the tolerances in
+  `palStandard.ts`, next to each duration: 4.5–4.9 µs line syncs, 2.25–2.45 µs equalizing and 27.2–27.4 µs broad
+  pulses; 5 equalizing + 5 broad + 5
   equalizing pulses per field sync, interlaced 312.5-line fields); its tooltip lists how (e.g. the Phasor: progressive
   312-line fields, 30 µs broad pulses, 6 pre-equalizing pulses). The TV still shows what it can lock to.
 - The label under each picture gives the source (preset, kind, host, raster) or, on a TV screen, the output format
@@ -630,7 +631,7 @@ only the standard:
 | `compositeTiming.ts` | source time axis, line zones, line classes, sync tips, the levels (sync slice) |
 | `compositeRaster.ts` | raster rows of the picture lines, raw / TV screen rows |
 | `compositeSignal.ts` | the composite of the source and through board stages: the clean composite (`cleanPart` / `cleanVoltage`, also used by the renderer), scope (`signalAt`), board inputs (`inputVoltageAtCycle`) |
-| `syncSeparator.ts` | the TV screens' sync separator (real-TV tolerances) and the compliance check (the norm) |
+| `syncSeparator.ts` | the TV screens' sync separator (real-TV `receiver` ranges) and the compliance check (the standard's tolerances) |
 | `muxSync.ts`, `muxRenderer.ts` | TV screen of board chains on the source |
 | `compositeReceiver.ts` | TV screen of chains with a generator board (decoded from the voltage) |
 | `verticalHold.ts` | the TV's vertical oscillator (picture roll), shared by both screens |
@@ -640,16 +641,16 @@ only the standard:
 `CompositeStandard` (on its own time base, 4 × its subcarrier = 910 ticks a line); VGA (RGB + H / V sync) needs a
 board output with several channels, its own renderer and scope channels.
 
-| Item | Value |
+| Item | Value (ITU-R BT.1700 Part B, 625 PAL: [docs/BT.1700 PAL Specification.pdf](../docs/BT.1700%20PAL%20Specification.pdf)) |
 |---|---|
 | Lines / frame rate | 625 lines, 25 frames (50 interlaced fields) per second, 64 µs per line |
 | Levels (1 V p-p, no setup) | sync tip 0 V, blanking = black 0.3 V, peak white 1.0 V, burst ±150 mV |
-| Horizontal timing (µs) | front porch 1.5, sync 4.7, breezeway 0.6, burst 2.5, back porch 1.6, active video 52.6, right blanking 0.5 |
-| Vertical | equalizing pulses 2.35 µs, broad pulses 27.3 µs; burst blanking per ITU-R BT.470; VBI lines 6–22 |
-| Raster | 720×576 over the 52.6 µs active line, fields 23–310 and 336–622 interlaced |
+| Horizontal timing (µs, ITU-R BT.1700 625 PAL) | front porch 1.5 (c: 1.2 +0.32), sync 4.7 ± 0.2, breezeway 0.9 (burst at 0H + 5.6 ± 0.1), burst 2.25 (10 ± 1 cycles), back porch 2.65, active video 52 (line blanking 12, 0H to picture 10.5); edges instant (norm: 200–300 ns) |
+| Vertical | equalizing pulses 2.35 µs, broad pulses 27.3 µs (2.5 H each sequence); burst blanking per BT.1700 Fig. 8; VBI lines 6–22 |
+| Raster | 720×576 over the 52 µs active line, fields 23–310 and 336–622 interlaced |
 | Sync slice | midway between sync tip and blanking (0.15 V): the boards' sync slicers and the TV's sync separator |
 | Receiver (real TV) | line syncs 3.5–6.5 µs, equalizing 1.5–3.5 µs, broad ≥ 20 µs, field syncs 310–315 lines apart, line syncs followed within 8 µs |
-| Norm (compliance chip only) | line sync 4.7 ± 0.2 µs, equalizing 2.35 ± 0.1 µs, broad 27.3 ± 0.2 µs, 5 + 5 + 5 equalizing / broad / equalizing pulses per field sync, interlaced 312.5-line fields (porches, line blanking and burst are not checked) |
+| Tolerances (compliance chip only; each with its duration in `palStandard.ts`) | line sync 4.7 ± 0.2 µs, equalizing 2.35 ± 0.1 µs, broad 27.3 ± 0.1 µs; front porch 1.2–1.52 µs, burst 2.02–2.48 µs, active line 52–52.3 µs (in the data, not checked); 5 + 5 + 5 equalizing / broad / equalizing pulses per field sync (from the sequences), interlaced 312.5-line fields |
 
 Board output codes (`board-driver/boardOutput.ts`; board.json `mux.inputs[].signal` names, mapped by `mux4051.ts`,
 are the ids stored in output timelines; board level, shared by all video drivers).
@@ -684,9 +685,9 @@ line-doubled. The snapshot is a circular buffer: the samples are taken in time o
 data) to the seam again (the newest), one per board clock cycle, so the 4-sample subcarrier grid runs unbroken
 through the frame, and a field cut by the seam (at either end) is avoided. In the TV view the luma and chroma are
 worked out only on the picture lines of the field(s) shown (half the frame for the Phasor's progressive fields); the
-raw view decodes every line. Per line: clamp and burst vector over a burst gate of 8 cycles (32 samples) that
+raw view decodes every line. Per line: clamp and burst vector over a burst gate of 7 cycles (28 samples) that
 opens after the line sync's trailing edge, centred on the standard's burst, as a TV's burst gate does: the
-Phasor's burst comes 1 µs early and is 10 cycles long, so a fixed, longer window (the earlier 0H + 4.7 µs, 64
+Phasor's burst comes early and is 10 cycles long, so a fixed, longer window (the earlier 0H + 4.7 µs, 64
 samples) read it 40 % too weak and ACC over-saturated the picture 1.75×. Luma has a fixed gain from the clamp (no
 AGC on the sync depth: a TV's composite input does not rescale the picture). The frame's mean burst is the subcarrier
 reference (−U), each line's burst gives its V switch, ACC scales chroma to the nominal burst. Luma is a
@@ -700,7 +701,7 @@ shows the frame as recorded (B&W: the composite, colour: the decoded picture). A
 line-doubled progressive fields, is copied).
 
 **Adding a standard:** a composite one (e.g. NTSC) is a `CompositeStandard` (`<name>/<name>Standard.ts`: timing,
-levels, field sync, colour, receiver and norm blocks) and `createCompositeDriver(<standard>)`, registered in
+levels, field sync, colour and receiver blocks; durations as `{ us, tolerance }`) and `createCompositeDriver(<standard>)`, registered in
 `video-driver/videoDrivers.ts` under the name a board.json uses; another kind of signal implements
 `VideoStandardDriver`. The panels, scope, workers and board runtime only talk to the driver.
 
@@ -745,7 +746,7 @@ send the `#EXTVLCOPT` headers some playlists need (origin, referrer, user agent)
 [scripts/make-test-cards.mjs](scripts/make-test-cards.mjs) (Node, zlib only) renders the cards in
 `public/media/test-cards/` with 3×3 supersampling: EBU 100/0/75/0 bars, Philips circle pattern (PM5544 style,
 4:3), widescreen circle pattern (PM5644 style, anamorphic 16:9 and letterboxed), FuBK style, grey scale +
-multiburst + PLUGE, crosshatch. Gratings use real frequencies for 720 pixels over 52.6 µs (0.8–4.8 MHz on the
+multiburst + PLUGE, crosshatch. Gratings use real frequencies for 720 pixels over 52 µs (0.8–4.8 MHz on the
 Philips cards); circles are round for the display aspect. They are recreations of the patterns only (no logos,
 photos or station names). `pal-test-card.png` is a separate image.
 

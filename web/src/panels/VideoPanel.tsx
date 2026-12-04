@@ -86,7 +86,7 @@ function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displ
   const [now, setNow] = useState(0)
   /** `lostSince` of the loss the user chose to ignore ("show anyway"); a new loss shows the overlay again. */
   const [ignoredLoss, setIgnoredLoss] = useState<number | null>(null)
-  /** Where the signal departs from the standard's norm (TV view; empty: standard). */
+  /** Where the signal departs from the standard's tolerances (TV view; empty: standard). */
   const [notes, setNotes] = useState<readonly string[]>([])
 
   // The canvas is created here, not in JSX: control of a canvas can be transferred only once.

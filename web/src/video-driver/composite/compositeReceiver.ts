@@ -17,7 +17,7 @@ import type { FieldSync, SyncPulse, SyncSeparator } from './syncSeparator'
  *    fields. A field sync half a line off the line syncs is a second (interlaced) field; a signal whose fields all
  *    start on a line (progressive, e.g. 313-line fields) shows each field on both rows (line doubling).
  * 3. Per line: back-porch clamp (mean over the burst gate), the burst vector (demodulated on the 4-sample grid). The
- *    gate opens a fixed time after the line sync's trailing edge, as a TV's burst gate does, and spans 8 of the
+ *    gate opens a fixed time after the line sync's trailing edge, as a TV's burst gate does, and spans 7 of the
  *    burst's 10 cycles: a burst a little early or late still fills it (a gate wider than the burst would read it
  *    too weak, and ACC would over-saturate the picture). The mean burst of the frame is the subcarrier reference (−U
  *    axis); with an alternating V (PAL) each line's burst says the sign of its V switch; ACC scales chroma so the
@@ -40,8 +40,9 @@ const C = [1, 0, -1, 0]
 /** Luma notch taps over n-2..n+2. */
 const LUMA_EDGE = 0.125
 const LUMA_MIDDLE = 0.25
-/** Burst gate / clamp window: 32 samples (8 subcarrier periods), centred on the standard's burst. */
-const BURST_SAMPLES = 32
+/** Burst gate / clamp window: 28 samples (7 subcarrier periods), centred on the standard's burst (the Phasor's,
+ *  0.4 µs early and 2.3 µs long, still fills it). */
+const BURST_SAMPLES = 28
 /** U / V low-pass at half rate (every other sample): [1 4 6 4 1] / 16, then linear interpolation. With the one-period
  *  demodulation about 1 MHz (−3 dB), a TV's U / V bandwidth; computing U / V on every sample would only add work. */
 const CHROMA_SCALE = 1 / 16
@@ -80,7 +81,7 @@ type Decoded = {
   /** Sample position of the frame's seam (-1: unknown). */
   seam: number
   vertical: boolean
-  /** Where the signal departs from the norm. */
+  /** Where the signal departs from the standard's tolerances. */
   notes: string[]
 }
 

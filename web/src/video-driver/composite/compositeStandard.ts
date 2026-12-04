@@ -22,11 +22,12 @@ export type CompositeStandard = {
     readonly peakWhite: number
     readonly burstAmplitude: number
   }
-  /** Horizontal timing in µs, in line order (sums to `lineUs`); the sync tip's start is 0H. */
-  readonly lineTiming: readonly (readonly [LineZone, number])[]
-  /** Vertical sync: pulse widths in µs, one pulse every half line from 0H inside their sequences. */
-  readonly equalizingPulseUs: number
-  readonly broadPulseUs: number
+  /** Horizontal timing, the line's zones in line order (durations sum to `lineUs`); the sync tip's start is 0H. */
+  readonly lineTiming: readonly LineZoneTiming[]
+  /** Vertical sync: one pulse every half line from 0H inside their sequences (the sequences' lengths set how many
+   *  pulses a field sync has). */
+  readonly equalizingPulse: Duration
+  readonly broadPulse: Duration
   readonly equalizingSequence: readonly LineRange[]
   readonly fieldSyncSequence: readonly LineRange[]
   /** Lines without colour burst, lines of the vertical blanking that may carry data, and each field's picture lines
@@ -44,7 +45,8 @@ export type CompositeStandard = {
     /** Colour difference matrix: R − Y = rV·V, G − Y = gU·U + gV·V, B − Y = bU·U. */
     readonly matrix: { readonly rV: number; readonly gU: number; readonly gV: number; readonly bU: number }
   }
-  /** What a real TV accepts: the TV screens (both receivers) lock with these. Widths in µs, `fieldLines` in lines. */
+  /** What a real TV accepts (far more than the tolerances): the TV screens (both receivers) lock with these. Widths in
+   *  µs, `fieldLines` in lines. */
   readonly receiver: {
     readonly lineSyncUs: Range
     readonly equalizingUs: Range
@@ -54,19 +56,20 @@ export type CompositeStandard = {
     /** Line syncs this far (µs) from where the line oscillator expects one are followed. */
     readonly captureUs: number
   }
-  /** The norm's tolerances (± µs around the nominal widths) and pulse counts: only the compliance check uses them. */
-  readonly norm: {
-    readonly lineSyncUs: number
-    readonly equalizingUs: number
-    readonly broadUs: number
-    /** Equalizing pulses right before and right after each field's broad pulses. */
-    readonly equalizingPulsesPerField: number
-    readonly broadPulsesPerField: number
-  }
 }
 
 /** Inclusive [min, max]. */
 export type Range = readonly [min: number, max: number]
+
+/**
+ * A duration in µs as the lab draws it, and the standard's tolerance for it where it sets one: the allowed range,
+ * inclusive (4.7 ± 0.2 µs → `{ us: 4.7, tolerance: [4.5, 4.9] }`). Only the compliance check (the TV screen's
+ * Non-standard chip) reads tolerances.
+ */
+export type Duration = { readonly us: number; readonly tolerance?: Range }
+
+/** One zone of the line and its duration. */
+export type LineZoneTiming = Duration & { readonly zone: LineZone }
 
 /**
  * Line range, inclusive, in line units. A whole number means the full line, `.5` the middle of the line (0H + half a

@@ -1,6 +1,6 @@
 import type { VideoLevels } from '../../board-driver/boardOutput'
 import type { LineClass, LineZone, LineZoneSpan } from '../videoDriver'
-import { inRanges, lineInSequence, type CompositeStandard } from './compositeStandard'
+import { inRanges, lineInSequence, rangeEnd, type CompositeStandard, type Duration, type LineRange } from './compositeStandard'
 
 /**
  * Timing of a composite standard on the lab's source time axis: line / frame lengths in ticks, the horizontal zones,
@@ -9,16 +9,18 @@ import { inRanges, lineInSequence, type CompositeStandard } from './compositeSta
 export type CompositeTiming = ReturnType<typeof createCompositeTiming>
 
 export function createCompositeTiming(standard: CompositeStandard) {
-  const { lines, lineUs, ticksPerUs, equalizingPulseUs, broadPulseUs } = standard
+  const { lines, lineUs, ticksPerUs } = standard
+  const equalizingPulseUs = standard.equalizingPulse.us
+  const broadPulseUs = standard.broadPulse.us
   const halfLineUs = lineUs / 2
   const lineCycles = lineUs * ticksPerUs
   const frameCycles = lineCycles * lines
 
   const lineZones: readonly LineZoneSpan[] = (() => {
     let startUs = 0
-    return standard.lineTiming.map(([zone, durationUs]) => {
-      const span = { zone, start: startUs / lineUs, end: (startUs + durationUs) / lineUs }
-      startUs += durationUs
+    return standard.lineTiming.map(({ zone, us }) => {
+      const span = { zone, start: startUs / lineUs, end: (startUs + us) / lineUs }
+      startUs += us
       return span
     })
   })()
@@ -26,8 +28,22 @@ export function createCompositeTiming(standard: CompositeStandard) {
   const active = zoneSpan('active-video')
   /** 0H: leading edge of horizontal sync, in µs from the line start. */
   const hSyncUs = zoneSpan('sync-tip').start * lineUs
-  /** Width of a line sync (the sync-tip zone), µs. */
-  const lineSyncUs = standard.lineTiming.find(([zone]) => zone === 'sync-tip')?.[1] ?? 0
+  /** The line sync (the sync-tip zone): width in µs and the standard's tolerance. */
+  const lineSync: Duration = standard.lineTiming.find((each) => each.zone === 'sync-tip') ?? { us: 0 }
+  const lineSyncUs = lineSync.us
+
+  /** Pulses of the first field sync: the equalizing pulses right before it, its broad pulses, the equalizing pulses
+   *  right after it (one every half line: twice the lines a sequence lasts). */
+  const pulsesIn = ([first, last]: LineRange) => Math.round(2 * (rangeEnd(last) - first))
+  const lineOf = (position: number) => ((position - 1) % lines + lines) % lines + 1
+  const [broads] = standard.fieldSyncSequence
+  const before = standard.equalizingSequence.find(([, last]) => broads && lineOf(rangeEnd(last)) === broads[0])
+  const after = standard.equalizingSequence.find(([first]) => broads && first === lineOf(rangeEnd(broads[1])))
+  const fieldSyncPulses = {
+    preEqualizing: before ? pulsesIn(before) : 0,
+    broad: broads ? pulsesIn(broads) : 0,
+    postEqualizing: after ? pulsesIn(after) : 0,
+  }
   const { syncTip, blanking, black, peakWhite } = standard.levels
   /** The levels board circuits and receivers refer to; the sync slice is midway between sync tip and blanking. */
   const levels: VideoLevels = { syncTip, blanking, black, peakWhite, syncSlice: (syncTip + blanking) / 2 }
@@ -91,7 +107,7 @@ export function createCompositeTiming(standard: CompositeStandard) {
 
   return {
     standard, lines, lineUs, halfLineUs, ticksPerUs, lineCycles, frameCycles,
-    lineZones, active, hSyncUs, lineSyncUs, levels, lineZone, lineClass, inSync, inSyncSince, lineZoneName,
+    lineZones, active, hSyncUs, lineSync, lineSyncUs, fieldSyncPulses, levels, lineZone, lineClass, inSync, inSyncSince, lineZoneName,
     burstBlanked, equalizingHalfLines, fieldSyncHalfLines,
   }
 }

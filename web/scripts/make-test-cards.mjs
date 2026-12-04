@@ -2,7 +2,7 @@
 // Pure Node (zlib only): `node scripts/make-test-cards.mjs`.
 //
 // Recreations of the patterns of well-known test cards (no photos, logos or station names):
-// gratings use real frequencies for the lab raster, 720 pixels over the 52.6 µs active line.
+// gratings use real frequencies for the lab raster, 720 pixels over the 52 µs active line (ITU-R BT.1700 625 PAL).
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -17,7 +17,7 @@ const DW_WIDE = (H * 16) / 9
 /** Letterboxed 16:9 inside 4:3: picture height and the black bar above and below it. */
 const LETTERBOX_H = (DW * 9) / 16
 const LETTERBOX_BAR = (H - LETTERBOX_H) / 2
-const PX_PER_US = W / 52.6
+const PX_PER_US = W / 52
 const SS = 3 // supersampling per axis
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'media', 'test-cards')
 

@@ -1,11 +1,12 @@
 import type { CompositeTiming } from './compositeTiming'
-import type { Range } from './compositeStandard'
+import type { Duration, Range } from './compositeStandard'
 
 /**
  * The TV screens' sync separator, shared by both receivers (board chains on the source, and boards that generate
  * their signal): which sync pulses a real TV takes as line syncs, equalizing or broad pulses (the standard's
  * `receiver` tolerances), where its vertical integrator finds the field syncs and when the vertical oscillator holds.
- * Also the compliance check against the norm (the standard's `norm`), reported on the TV screen, not used to lock.
+ * Also the compliance check against the standard (the tolerances of its durations, the pulses its field sync
+ * sequences make), reported on the TV screen, not used to lock.
  * Pulse widths are in µs; positions in the caller's unit (cycles, samples, µs), with the line length in that unit.
  */
 
@@ -28,8 +29,8 @@ const median = (values: number[]) => [...values].sort((a, b) => a - b)[values.le
 export type SyncSeparator = ReturnType<typeof createSyncSeparator>
 
 export function createSyncSeparator(timing: CompositeTiming) {
-  const { standard, lineSyncUs } = timing
-  const { receiver, norm } = standard
+  const { standard, lineSync, fieldSyncPulses } = timing
+  const { receiver } = standard
   const interlacedFieldLines = standard.lines / 2
 
   /** What a real TV takes a pulse of `widthUs` for. */
@@ -93,9 +94,9 @@ export function createSyncSeparator(timing: CompositeTiming) {
   const fieldSpacingHolds = (lines: number) => within(receiver.fieldLines, lines)
 
   /**
-   * Where the signal departs from the norm: field structure (interlaced fields half a frame apart), pulse widths and
-   * pulses per field sync (equalizing before and after, broad). `spacings`: lines between consecutive field syncs.
-   * Empty when the signal is standard.
+   * Where the signal departs from the standard: field structure (interlaced fields half a frame apart), pulse widths
+   * outside their tolerance and pulses per field sync (equalizing before and after, broad). `spacings`: lines between
+   * consecutive field syncs. Empty when the signal is standard.
    */
   function compliance(pulses: readonly SyncPulse[], fields: readonly FieldSync[], spacings: readonly number[]): string[] {
     const notes: string[] = []
@@ -107,29 +108,31 @@ export function createSyncSeparator(timing: CompositeTiming) {
         const distinct = [...new Set(spacings.map((value) => Math.round(value * 2) / 2))]
         const progressive = distinct.length === 1 && fields.every((field) => field.second === fields[0].second)
         notes.push(progressive
-          ? `progressive fields of ${distinct[0]} lines (norm: interlaced, ${interlacedFieldLines})`
-          : `fields ${distinct.join(' / ')} lines apart (norm: interlaced, ${interlacedFieldLines})`)
+          ? `progressive fields of ${distinct[0]} lines (standard: interlaced, ${interlacedFieldLines})`
+          : `fields ${distinct.join(' / ')} lines apart (standard: interlaced, ${interlacedFieldLines})`)
       }
     }
     const widths = (kind: PulseClass) => pulses.filter((pulse) => classify(pulse.width) === kind).map((pulse) => pulse.width)
-    const checkWidths = (kind: PulseClass, name: string, nominal: number, tolerance: number) => {
-      const off = widths(kind).filter((width) => Math.abs(width - nominal) > tolerance)
-      if (off.length) notes.push(`${name} ${median(off).toFixed(1)} µs (norm ${nominal} ± ${tolerance})`)
+    /** Pulses of `kind` whose width is outside the `duration`'s tolerance (none set: not checked). */
+    const checkWidths = (kind: PulseClass, name: string, { tolerance }: Duration) => {
+      if (!tolerance) return
+      const off = widths(kind).filter((width) => !within(tolerance, width))
+      if (off.length) notes.push(`${name} ${median(off).toFixed(1)} µs (tolerance ${tolerance[0]}–${tolerance[1]} µs)`)
     }
     /** Pulses per field sync (counts cut by the pulse list are undefined, not checked). */
-    const checkCounts = (name: string, counts: readonly (number | undefined)[], nominal: number) => {
-      const off = [...new Set(counts)].filter((count) => count !== undefined && count !== nominal)
-      if (off.length) notes.push(`${off.join(' / ')} ${name} per field (norm ${nominal})`)
+    const checkCounts = (name: string, counts: readonly (number | undefined)[], standardCount: number) => {
+      const off = [...new Set(counts)].filter((count) => count !== undefined && count !== standardCount)
+      if (off.length) notes.push(`${off.join(' / ')} ${name} per field (standard ${standardCount})`)
     }
-    checkWidths('h', 'line syncs', lineSyncUs, norm.lineSyncUs)
-    checkWidths('broad', 'broad pulses', standard.broadPulseUs, norm.broadUs)
+    checkWidths('h', 'line syncs', lineSync)
+    checkWidths('broad', 'broad pulses', standard.broadPulse)
     if (fields.length > 0 && widths('equalizing').length === 0) notes.push('no equalizing pulses')
     else {
-      checkWidths('equalizing', 'equalizing pulses', standard.equalizingPulseUs, norm.equalizingUs)
-      checkCounts('pre-equalizing pulses', fields.map((field) => field.preEqualizing), norm.equalizingPulsesPerField)
-      checkCounts('post-equalizing pulses', fields.map((field) => field.postEqualizing), norm.equalizingPulsesPerField)
+      checkWidths('equalizing', 'equalizing pulses', standard.equalizingPulse)
+      checkCounts('pre-equalizing pulses', fields.map((field) => field.preEqualizing), fieldSyncPulses.preEqualizing)
+      checkCounts('post-equalizing pulses', fields.map((field) => field.postEqualizing), fieldSyncPulses.postEqualizing)
     }
-    checkCounts('broad pulses', fields.map((field) => field.broads), norm.broadPulsesPerField)
+    checkCounts('broad pulses', fields.map((field) => field.broads), fieldSyncPulses.broad)
     return notes
   }
 

@@ -23,7 +23,7 @@ const H_RECAPTURE = 0.6
 const H_LOCKED_US = 0.005
 
 /** Sync of one frame: vertical hold, per line the horizontal hold (`LINE_LOST` / `LINE_LOCKED` / `LINE_DISPLACED`)
- *  and, for displaced lines, the sync's offset from where it was expected (µs); and where it departs from the norm. */
+ *  and, for displaced lines, the sync's offset from where it was expected (µs); and where it departs from the standard's tolerances. */
 export type SyncLock = { vertical: boolean; lines: Uint8Array; offsets: Float32Array; notes: string[] }
 const LINE_LOST = 0
 const LINE_LOCKED = 1

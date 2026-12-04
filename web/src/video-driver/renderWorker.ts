@@ -36,7 +36,7 @@ export type RenderMessage =
 export type RenderTimelinesMessage = { type: 'timelines'; timelines: Record<string, OutputTimeline> }
 
 /** Render worker → UI, when it changes: TV vertical lock (null in raw view, where no receiver is modelled) and where
- *  the signal departs from the standard's norm (TV view; empty: standard). */
+ *  the signal departs from the standard's tolerances (TV view; empty: standard). */
 export type RenderLockMessage = { type: 'lock'; vertical: boolean | null; notes: readonly string[] }
 /** Render worker → UI, every second: frames drawn per second (0 while nothing new arrives or off screen). */
 export type RenderFpsMessage = { type: 'fps'; fps: number }
