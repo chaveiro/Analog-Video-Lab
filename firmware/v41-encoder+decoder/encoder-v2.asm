@@ -5,8 +5,9 @@
 ; (v1, without the advanced sync: encoder-v1.asm, kept for reference)
 ;
 ; Coded signal (what the existing decoder needs, derived from its code):
-;  * every line: regenerated 4.6 us sync, black, burst window (bn/bi),
-;    video window (vn/vi). No broad/equalizing pulses are sent.
+;  * every line: regenerated 4.1 us sync, black, burst window (bn/bi),
+;    video window (vn/vi). No broad/equalizing pulses are sent. The windows
+;    open before the decoder's (see README, Line-start timing (v2)).
 ;  * [v2] ADVANCED SYNC: on picture lines with line bit 4 set (blocks of 16
 ;    lines) a 4.7 us sync starts 2.4 us early (zonaB2 = sy at +22 cycles, black
 ;    at leu1, +69), as in the original TV Cabo signal. 2.4 us (24 cycles) is
@@ -166,36 +167,31 @@ f1:	out	PORTB,VportB	; acerto do VCO
 	sbrs	flag,aosce
 	rjmp	tm2	
 	rjmp	midl
-tm2:	rcall	pausar		; 7 cycles
+tm2:	ldi	temp,2		; [v2] 13 cycles: the sync samples sit right before the
+	rcall	pausa		; regenerated sync, which starts 0.55 us after the input 0H
 	in	osci,ACSR
 	in	osc1,ACSR
 	in	osc2,ACSR
 	in	osc3,ACSR
 	in	oscf,ACSR
-	rcall	pausar
+	nop
 	in	oscv,ACSR	; verifica se o sincronismo está atrasado
 	out	PORTD,zonaC
-	sbrc	oscv,sinc
-	rjmp	ler2
+	nop			; [v2] one sample window (no second window: the input
+	nop			; is a clean sync, never 2.4 us late)
 	ldi	temp,3
 	rcall	pausa		; pausa de 1,8 uS
 	rjmp	al
 al:	rjmp	leu1
-ler2:	rcall	pausar		; pausa de 0,7 uS
-	in	osci,ACSR
-	in	osc1,ACSR
-	in	osc2,ACSR
-	in	osc3,ACSR
-	rcall	pausar
-	in	oscv,ACSR
 leu1:	out	PORTD,zonaS	; sync, or black: end of an advanced sync
-	rjmp	lu2		; 5 cycles
-lu2:	rjmp	lu3
-lu3:	nop
+	nop
 	ldi	temp,3
 	rcall	pausa		; 1,5 uS
+	out	PORTD,zonaF	; [v2] burst window as the 4.1 us sync ends, before the
+	rjmp	lu2		; decoder's (sync + 4.3 us): no sync left in its window
+lu2:	nop
 	in	iref,ACSR	; lê 3º oscv
-	out	PORTD,zonaB
+	nop
 	sbrs	oscv,sinc
 	rjmp	nacer
 	sbrs	iref,sinc
@@ -204,7 +200,7 @@ lu3:	nop
 nacer:	rjmp	nacer4
 nacer4:	nop
 nacer2:	and	oscv,iref	; actualiza oscv se houver acerto
-	out	PORTD,zonaF
+	nop
 	neg	iref
 	rcall	pausar
 	sbrs	ace,bclamp
@@ -215,12 +211,12 @@ nacer2:	and	oscv,iref	; actualiza oscv se houver acerto
 	rcall	pausa		; pausa de 2,4 uS
 	nop
 	in	iref2,ACSR
+	out	PORTD,zonaH	; [v2] video window before the decoder's (sync + 9.7 us)
 	or	iref,iref2	; produz leitura válida para falha de canal
 	ldi	temp,1
 	cbi	PORTB,clamp
-	out	PORTD,zonaB
 	rcall	pausa		; pausa de 0,9
-	out	PORTD,zonaH
+	nop
 	sbrc	flag,data
 	rjmp	dline
 	ldi	temp,7

@@ -678,7 +678,7 @@ board output with several channels, its own renderer and scope channels.
 | Raster | 720×576 over the 52 µs active line, fields 23–310 and 336–622 interlaced |
 | Sync slice | midway between sync tip and blanking (0.15 V): the boards' sync slicers and the TV's sync separator |
 | Receiver (real TV) | line syncs 3.5–6.5 µs, equalizing 1.5–3.5 µs, broad ≥ 20 µs, field syncs 310–315 lines apart, line syncs followed within 8 µs |
-| Tolerances (warning sign only; each with its duration in `palStandard.ts`) | line sync 4.7 ± 0.2 µs, equalizing 2.35 ± 0.1 µs, broad 27.3 ± 0.1 µs; front porch 1.2–1.52 µs, burst 2.02–2.48 µs, active line 52–52.3 µs (medians of every 24th picture line: the mux model from the chain's switch codes, the composite receiver the burst only, from the subcarrier amplitude); 5 + 5 + 5 equalizing / broad / equalizing pulses per field sync (from the sequences), interlaced 312.5-line fields |
+| Tolerances (warning sign only; each with its duration in `palStandard.ts`) | line sync 4.7 ± 0.2 µs, equalizing 2.35 ± 0.1 µs, broad 27.3 ± 0.1 µs; front porch 1.2–1.52 µs, burst 2.02–2.48 µs, active line 52–52.3 µs (medians of every 24th picture line: the mux model from the chain's switch codes, the composite receiver the burst only, from the subcarrier amplitude; a measured duration within its tolerance give or take the measurement's resolution (the receiver's sample period) is not reported); 5 + 5 + 5 equalizing / broad / equalizing pulses per field sync (from the sequences), interlaced 312.5-line fields |
 
 Board output codes (`board-driver/boardOutput.ts`; board.json `mux.inputs[].signal` names, mapped by `mux4051.ts`,
 are the ids stored in output timelines; board level, shared by all video drivers).

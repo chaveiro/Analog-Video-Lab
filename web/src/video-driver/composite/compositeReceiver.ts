@@ -500,8 +500,9 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
         if (line % MEASURE_EVERY_LINES === 0) burstSamples.push(burstLength(voltage, syncEnds[line], Math.min(count - 4, syncEnds[line] + burstSearch), size / 2))
       }
     }
+    // Durations are measured in whole samples: within a sample period of a tolerance is not reported.
     decoded.notes = separator.compliance(pulses, fields, spacings,
-      burstSamples.length ? { 'color-burst': median(burstSamples) / usToSamples(1) } : {})
+      burstSamples.length ? { 'color-burst': median(burstSamples) / usToSamples(1) } : {}, period / cyclesPerUs)
     const clamps = Array.from(lineClamps.subarray(0, lineCount)).sort((a, b) => a - b)
     decoded.clampLevel = clamps.length ? clamps[clamps.length >> 1] : levels.black
 

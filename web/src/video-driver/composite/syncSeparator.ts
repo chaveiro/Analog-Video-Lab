@@ -100,10 +100,13 @@ export function createSyncSeparator(timing: CompositeTiming) {
   /**
    * Where the signal departs from the standard: field structure (interlaced fields half a frame apart), pulse widths
    * outside their tolerance, pulses per field sync (equalizing before and after, broad) and the line zones the
-   * receiver measured (`zones`) outside their tolerance. `spacings`: lines between consecutive field syncs. Empty when
-   * the signal is standard.
+   * receiver measured (`zones`) outside their tolerance. `spacings`: lines between consecutive field syncs;
+   * `resolutionUs`: how finely the durations were measured (a receiver's sample period: a duration on the edge of its
+   * tolerance measures up to that much off, and is not reported). Empty when the signal is standard.
    */
-  function compliance(pulses: readonly SyncPulse[], fields: readonly FieldSync[], spacings: readonly number[], zones: MeasuredZones = {}): string[] {
+  function compliance(pulses: readonly SyncPulse[], fields: readonly FieldSync[], spacings: readonly number[], zones: MeasuredZones = {}, resolutionUs = 0): string[] {
+    /** A measured duration within a tolerance, give or take the measurement's resolution. */
+    const fits = ([min, max]: Range, us: number) => us >= min - resolutionUs && us <= max + resolutionUs
     const notes: string[] = []
     if (fields.length === 0) notes.push('no field sync')
     else if (spacings.length > 0) {
@@ -121,7 +124,7 @@ export function createSyncSeparator(timing: CompositeTiming) {
     /** Pulses of `kind` whose width is outside the `duration`'s tolerance (none set: not checked). */
     const checkWidths = (kind: PulseClass, name: string, { tolerance }: Duration) => {
       if (!tolerance) return
-      const off = widths(kind).filter((width) => !within(tolerance, width))
+      const off = widths(kind).filter((width) => !fits(tolerance, width))
       if (off.length) notes.push(`${name} ${median(off).toFixed(1)} µs (tolerance ${tolerance[0]}–${tolerance[1]} µs)`)
     }
     /** Pulses per field sync (counts cut by the pulse list are undefined, not checked). */
@@ -141,7 +144,7 @@ export function createSyncSeparator(timing: CompositeTiming) {
     // Line zones with a tolerance (the line sync: every pulse, above).
     for (const { zone, tolerance } of standard.lineTiming) {
       const measured = zones[zone]
-      if (!tolerance || zone === 'sync-tip' || measured === undefined || within(tolerance, measured)) continue
+      if (!tolerance || zone === 'sync-tip' || measured === undefined || fits(tolerance, measured)) continue
       notes.push(`${zone.replaceAll('-', ' ')} ${measured.toFixed(2)} µs (tolerance ${tolerance[0]}–${tolerance[1]} µs)`)
     }
     return notes

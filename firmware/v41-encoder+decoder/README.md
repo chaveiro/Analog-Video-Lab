@@ -123,7 +123,7 @@ filtered normal audio on the V6 (pull-up). A spectrally inverted (scrambled) sou
 
 | Resource | AT90S1200 | Decoder uses | Encoder uses |
 |---|---|---|---|
-| Flash | 512 words | 463 words | **511 words** (1 free) |
+| Flash | 512 words | 463 words | **506 words** (6 free) |
 | Hardware stack | 3 levels | 2 levels | **3 levels** (full) |
 | SRAM | none – only 32 registers | registers only | registers only |
 | EEPROM | 64 bytes | key, 4 bytes | key, 4 bytes |
@@ -245,7 +245,7 @@ A raw capture of the original TV Cabo signal shows the line sync in two position
 lines, so a TV shows the picture torn into horizontally shifted bands. In v2 the line-start section
 writes `zonaB2` at +2.2 µs, the regular sync at +4.6 µs (`zonaC`) and `zonaS` at `leu1`, +6.9 µs. On a
 normal line these are black, sync and sync. On a shifted line they are sync, sync and black, so the
-4.7 µs sync starts **2.4 µs early**. Everything else, including every cycle of the timing, is as in v1.
+4.7 µs sync starts **2.4 µs early**. The line-start timing also differs from v1 (next section).
 
 The decoder decides the 2.4 µs. It samples the sync in a first window (`osci` … `oscf`), and 24 cycles
 later in a second one (`ler2`) when the first sees none. Its software step `subi ace,24` is the same
@@ -253,6 +253,27 @@ later in a second one (`ler2`) when the first sees none. Its software step `subi
 and regenerates its own sync at the regular place: the decoded picture is the same as with v1. Other
 placements fail in the emulator ([protocol notes](PROTOCOL.md), §3.1). The block pattern (line bit 4,
 `SHIFTBIT`) is this encoder's choice; the capture only shows that blocks exist.
+
+### Line-start timing (v2)
+
+The decoder cannot change, so the encoder places its windows where the decoder's land on a clean signal. v1
+locked its regenerated sync 1.15 µs ahead of the input 0H: its burst window opened before the input sync had ended
+(the sync's tail passed: a 0 V dip, a 1.3 V spike on inverted-burst lines) and its video window 0.85 µs before the
+input picture (a white pulse on inverted lines), and the decoder, locked 1.15 µs ahead of that, put a
+black / white / black band at the left of the decoded picture, a burst too short for the standard and wide broad
+pulses. v2:
+
+- samples the input sync in one window (13 cycles after the line-start black, `zonaB2`; no second `ler2` window: the
+  input is a clean sync, never 2.4 µs late), so the regenerated sync starts about 0.6 µs after the input 0H;
+- opens the burst window (`zonaF`) 4.1 µs after its sync starts (interrupt + 8.7 µs), before the decoder's (its
+  sync + 4.3 µs): no sync is left in the decoder's window. The regular sync is therefore 4.1 µs wide, below the
+  standard's 4.5 µs (the encoded screen's warning says so); the advanced sync stays 4.7 µs;
+- opens the video window (`zonaH`) at interrupt + 14.1 µs, before the decoder's (its sync + 9.7 µs): the decoder
+  inverts nothing the encoder did not.
+
+With the PAL source in the lab, the decoded TV screen is then standard (no warning): the decoder's sync about
+0.5 µs early, a full burst, no band at the left. The decoder is unchanged, and the tests still check that it gives
+the original decoder's output.
 
 To stay within 512 words with the key, v2 computes the key mask inline in `nextline` (v1 had a `kmix`
 subroutine and a register `kpre`, now `zonaS`) and uses shorter delays (`rcall pausar` for the 7-cycle
@@ -336,7 +357,8 @@ Its EEPROM editor writes key bytes 0..3 of either program, as `avrdude` would.
 
 Do this with a scope or logic analyser, encoder first:
 
-1. Feed the encoder clean PAL; check regenerated sync (4.6 µs) every 64 µs on the output, 2.4 µs early (and
+1. Feed the encoder clean PAL; check regenerated sync (4.1 µs, starting about 0.6 µs after the input's) every
+   64 µs on the output, 2.4 µs early (and
    4.7 µs wide) on the picture lines of the shifted blocks (24–31, 48–63, …).
 2. Feed the encoder output to a **standard-mode** decoder board. Watch decoder PB2 (data marker): it must
    pulse on lines 5 and 317. If it never does, the reference pulses (lines 335/336, 622/623) are not seen:
@@ -361,7 +383,7 @@ python3 firmware/v41-encoder+decoder/tests/run_tests.py           # + mismatched
 * Everything was validated **on the emulator** (AVR core + an analog model of the board), not on hardware.
 * The sources use an AVRASM-style dialect (`.def .equ exp2() low() high() .eseg .db .include`); they were
   assembled and run with the bundled Python mini-assembler, **not yet with Atmel AVRASM2**.
-* The encoder uses 511 of the 512 flash words and all 3 hardware stack levels;
+* The encoder uses 506 of the 512 flash words and all 3 hardware stack levels;
   the decoder ISR has ~34 cycles of margin left in the data-line routine with the key mixer (`KEYLEN = 4`).
 * Assumptions that need a scope: data-slicer threshold, analog inversion, burst phase, the exact bit
   alignment of the data lines (see [Bring-up and calibration](#bring-up-and-calibration)).
