@@ -289,6 +289,7 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
 
 ## Audio playback
 
+- Autoplay hint: `.sound-hint` (pulsing, left of ☰, inside `.app-menu`) while `awaitingGesture` (no pointerdown / keydown yet; initial value from `navigator.userActivation.hasBeenActive`) and `wantsSound` (☰ Sound on and the source video heard, or a heard TV screen with sound: source video present, or a running generator board via `makesSoundPath`). The click itself is the gesture that unmutes / resumes the AudioContext.
 - Panels with sound: with a firmware that has an audio driver, the Source TV and each TV screen whose path has one
   get an **Audio / Muted** button (next to Color / B&W). One panel is heard at a time (unmuting one mutes the
   others; choice in local storage `analog-video-lab:audible`); default: the first program whose board makes its own

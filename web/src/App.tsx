@@ -193,6 +193,26 @@ function App() {
     },
   } : undefined
 
+  /** No click or key press on the page yet: browsers hold sound back until then (autoplay rule). */
+  const [awaitingGesture, setAwaitingGesture] = useState(() => !(navigator.userActivation?.hasBeenActive ?? false))
+  useEffect(() => {
+    if (!awaitingGesture) return
+    const done = () => setAwaitingGesture(false)
+    document.addEventListener('pointerdown', done, true)
+    document.addEventListener('keydown', done, true)
+    return () => {
+      document.removeEventListener('pointerdown', done, true)
+      document.removeEventListener('keydown', done, true)
+    }
+  }, [awaitingGesture])
+  /** A screen would be heard now: the source video (always heard without an audio firmware), or a TV screen whose
+   *  sound is on and that has sound (the source's audio through its boards, or a running board that makes sound). */
+  const heard = (panel: string) => audible[panel] ?? defaultAudible(panel, loaded?.lab)
+  const wantsSound = soundOn && (
+    (sourceVideo !== null && (!withAudio.has(SOURCE) || heard(SOURCE)))
+    || screens.some((program) => withAudio.has(program.id) && heard(program.id)
+      && (sourceVideo !== null || (makesSoundPath(loaded?.lab, program) && running[program.id]))))
+
   useEffect(() => { uiFpsRef.current = uiFps }, [uiFps])
 
   // A firmware folder named in the page URL (`#firmware=<folder>`, e.g. `#firmware=phasor`) loads and starts at once;
@@ -563,6 +583,9 @@ function App() {
       {/* Remounted per message, so its fade-out (5 s, CSS) restarts. */}
       <div className="status" key={status} role="status"><i />{status}</div>
       <div className="app-menu" ref={menuRef}>
+        {/* Any click or key press on the page lets the sound play (this button is only the hint where to click). */}
+        {awaitingGesture && wantsSound && <button className="sound-hint" title="The browser holds the sound back until the page is clicked" onClick={() => setAwaitingGesture(false)}>
+          <b aria-hidden="true">🔇</b><span>Click to enable sound</span></button>}
         <button className="config-menu" aria-label="Menu" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>☰</button>
         {menuOpen && <div className="menu-popup" role="menu">
           <button role="menuitemcheckbox" aria-checked={firmwareOpen} onClick={menuAction(() => setFirmwareOpen((open) => !open))}>Firmware</button>

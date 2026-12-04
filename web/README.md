@@ -97,7 +97,8 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   a sound button and is the one heard by default. One panel is heard at a time: the Source TV at first, and unmuting another panel mutes
   the rest, so the sound is never doubled. The choice is remembered in this browser (local storage
   `analog-video-lab:audible`), so after a reload with **Auto-start emulators** the same panel (e.g. *Decoded*) is
-  heard again (browsers keep audio paused until the first click on the page). ☰ **Sound** stays the master switch (switching a panel's audio on
+  heard again (browsers keep audio paused until the first click on the page; while a screen should be heard, a
+  pulsing **🔇 Click to enable sound** button left of ☰ shows it until any click or key press on the page). ☰ **Sound** stays the master switch (switching a panel's audio on
   turns it on). Boards without audio (V41,
   overlay) shows no button and the Source TV is always heard (also after an audio firmware muted it).
 - Per panel: **TV / Raw** (visible picture, or all 625 lines including sync, burst and VBI, interlaced) and
