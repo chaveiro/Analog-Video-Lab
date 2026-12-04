@@ -1,8 +1,8 @@
 import { useMemo, useState, type CSSProperties } from 'react'
 import { sameBytes } from '../avr-emulator/avrBoard'
-import { BOARDS, DEFAULT_FIRMWARE, FIRMWARE, type FirmwareEntry } from '../lab/manifests'
-import { formatClock, resolveLab, type BoardOverrides, type LabProgram, type Severity } from '../lab/labConfig'
-import type { LabRuntimeApi } from '../lab/useLabRuntime'
+import { BOARDS, DEFAULT_FIRMWARE, FIRMWARE, firmwareEntry, type FirmwareEntry } from '../lab/manifests'
+import { MAX_EMULATORS, formatClock, resolveChain, resolveLab, tvNumber, type BoardOverrides, type LabProgram, type Severity } from '../lab/labConfig'
+import type { LabRuntimeApi, LoadedFirmware } from '../lab/useLabRuntime'
 import { EepromEditor, FlashImage } from './FirmwareConfig'
 import type { PanelChrome } from './panelChrome'
 
@@ -10,6 +10,37 @@ import type { PanelChrome } from './panelChrome'
 type View = { kind: 'firmware'; folder: string } | { kind: 'flash' } | { kind: 'eeprom' }
 
 const SEVERITY_MARK: Record<Severity, string> = { ok: '✓', info: '·', warning: '⚠', error: '✗' }
+/** No board choice (one constant: the details memoize on it). */
+const NO_OVERRIDES: BoardOverrides = {}
+
+/** Programs of each firmware folder still in the loaded chain (removed ones are no longer loaded), out of all its
+ *  programs there (a folder chained twice counts twice). */
+function loadedFolders(loaded: LoadedFirmware | null): Map<string, { loaded: number; total: number }> {
+  const folders = new Map<string, { loaded: number; total: number }>()
+  for (const link of loaded?.links ?? []) {
+    const count = folders.get(link.folder) ?? { loaded: 0, total: 0 }
+    count.total += firmwareEntry(link.folder)?.manifest.firmware.length ?? 0
+    folders.set(link.folder, count)
+  }
+  for (const program of loaded?.lab.programs ?? []) {
+    const count = folders.get(program.folder)
+    if (count) count.loaded++
+  }
+  for (const [folder, count] of folders) if (count.loaded === 0) folders.delete(folder)
+  return folders
+}
+
+/** What "Chain firmware" would do with `entry` (on `boards`) after the loaded chain. */
+function chainCheck(loaded: LoadedFirmware | null, entry: FirmwareEntry, boards: BoardOverrides): { allowed: boolean; title: string } {
+  if (!loaded) return { allowed: false, title: 'Load a firmware first: this one is then chained after it' }
+  const chained = resolveChain([...loaded.links, { folder: entry.folder, boards }], loaded.order, loaded.removed)
+  if (!chained) return { allowed: false, title: `Firmware ${entry.folder} not found` }
+  const count = chained.programs.length
+  if (count > MAX_EMULATORS) return { allowed: false, title: `The chain would run ${count} emulators: the lab runs at most ${MAX_EMULATORS}` }
+  if (chained.errors) return { allowed: false, title: `Chained, it has ${chained.errors} error${chained.errors > 1 ? 's' : ''}: ${chained.issues.find((each) => each.severity === 'error')?.message ?? 'see its programs'}` }
+  const last = Math.max(0, ...loaded.lab.programs.map((program) => tvNumber(program.output)))
+  return { allowed: true, title: `Add ${entry.manifest.name} after ${loaded.lab.entry.manifest.name}: its source input is TV${last}, its screens come after it` }
+}
 
 /** Checks of one program on its board: pins (firmware vs board vs MCU) and who handles each board signal. */
 function ProgramCard({ program, onBoardChange }: { program: LabProgram; onBoardChange: (board: string) => void }) {
@@ -62,8 +93,8 @@ function ProgramCard({ program, onBoardChange }: { program: LabProgram; onBoardC
   </section>
 }
 
-/** A firmware folder: description, the checks of each program on the chosen boards, and Load. */
-function FirmwareDetails({ entry, overrides, onOverridesChange, loadedHere, loading, onLoad }: {
+/** A firmware folder: description, the checks of each program on the chosen boards, Load and Chain. */
+function FirmwareDetails({ entry, overrides, onOverridesChange, loadedHere, loading, onLoad, chain, onChain }: {
   entry: FirmwareEntry
   overrides: BoardOverrides
   onOverridesChange: (overrides: BoardOverrides) => void
@@ -71,6 +102,9 @@ function FirmwareDetails({ entry, overrides, onOverridesChange, loadedHere, load
   loadedHere: boolean
   loading: boolean
   onLoad: () => void
+  /** "Chain firmware": whether it can be chained after the loaded firmware, and why not / what it does. */
+  chain: { allowed: boolean; title: string }
+  onChain: () => void
 }) {
   const lab = useMemo(() => resolveLab(entry, overrides), [entry, overrides])
   const programs = [...lab.programs].sort((a, b) => a.index - b.index)
@@ -98,6 +132,7 @@ function FirmwareDetails({ entry, overrides, onOverridesChange, loadedHere, load
           title={lab.errors ? 'Fix the errors first' : 'Load this firmware on the chosen boards (flash and EEPROM from firmware.json)'}>
           {loading ? 'Loading…' : loadedHere ? 'Reload firmware' : 'Load firmware'}
         </button>
+        <button className="eeprom-action" disabled={!chain.allowed || loading} onClick={onChain} title={chain.title}>Chain firmware</button>
       </div>
     </div>
     {lab.issues.length > 0 && <ul className="fw-issues">
@@ -117,19 +152,36 @@ function FirmwareDetails({ entry, overrides, onOverridesChange, loadedHere, load
 export function FirmwarePanel({ runtime, sectionProps, headerProps, onClose }: PanelChrome & { runtime: LabRuntimeApi }) {
   const { loaded, loading, runningEeprom, running } = runtime
   const [open, setOpen] = useState(false)
-  const [view, setView] = useState<View>(() => ({ kind: 'firmware', folder: loaded?.lab.entry.folder ?? DEFAULT_FIRMWARE }))
+  /** Firmware folders with programs in the loaded chain (partly when some were removed with their TV's ×). */
+  const folders = useMemo(() => loadedFolders(loaded), [loaded])
+  const firstLoaded = () => folders.keys().next().value ?? DEFAULT_FIRMWARE
+  const [view, setView] = useState<View>(() => ({ kind: 'firmware', folder: firstLoaded() }))
+  // The loaded firmware changed (page start, Load, Chain, a program removed): the menu shows a loaded one, the first
+  // of the chain after a first load, unless the one shown is still loaded.
+  const loadedKey = [...folders.keys()].join(',')
+  const [shownKey, setShownKey] = useState(loadedKey)
+  if (loadedKey !== shownKey) {
+    setShownKey(loadedKey)
+    if (view.kind === 'firmware' && folders.size && (shownKey === '' || !folders.has(view.folder))) setView({ kind: 'firmware', folder: firstLoaded() })
+  }
   /** Board choices per firmware folder, while the user explores (the loaded firmware's are the start). */
   const [choices, setChoices] = useState<Record<string, BoardOverrides>>({})
-  const boardsFor = (folder: string) => choices[folder] ?? (loaded?.lab.entry.folder === folder ? loaded.overrides : {})
-  const programs = loaded?.lab.programs ?? []
+  const boardsFor = (folder: string) => choices[folder] ?? loaded?.links.find((link) => link.folder === folder)?.boards ?? NO_OVERRIDES
+  // In TV screen order, as on the page.
+  const programs = useMemo(() => [...(loaded?.lab.programs ?? [])].sort((a, b) => tvNumber(a.output) - tvNumber(b.output)), [loaded?.lab])
   const pending = programs.some((program) => runningEeprom?.[program.id] && loaded && !sameBytes(loaded.eeprom[program.id], runningEeprom[program.id]))
   const entry = view.kind === 'firmware' ? FIRMWARE.find((each) => each.folder === view.folder) : undefined
+  const entryBoards = entry ? boardsFor(entry.folder) : NO_OVERRIDES
+  // Resolving the chain checks every pin: once per change, not on every emulator snapshot.
+  const chain = useMemo(() => entry ? chainCheck(loaded, entry, entryBoards) : null, [loaded, entry, entryBoards])
   const sameBoards = (a: BoardOverrides, b: BoardOverrides) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort())
 
   const load = (folder: string) => {
     const wasRunning = programs.some((program) => running[program.id])
     void runtime.loadFirmware(folder, boardsFor(folder), wasRunning)
   }
+  // The emulators loaded run on; the chained ones start if they run.
+  const chainTo = (folder: string) => void runtime.chainFirmware(folder, boardsFor(folder))
 
   const boards = [...new Set(programs.map((program) => program.board?.name ?? program.boardId))].join(', ')
   return <section aria-label="Firmware" {...sectionProps}>
@@ -146,9 +198,11 @@ export function FirmwarePanel({ runtime, sectionProps, headerProps, onClose }: P
           <span>Available firmware</span>
           {FIRMWARE.map((each) => {
             const active = view.kind === 'firmware' && view.folder === each.folder
-            const isLoaded = loaded?.lab.entry.folder === each.folder
+            const count = folders.get(each.folder)
+            const partial = count !== undefined && count.loaded < count.total
             return <button key={each.folder} className={active ? 'active' : ''} aria-current={active} title={each.path} onClick={() => setView({ kind: 'firmware', folder: each.folder })}>
-              {each.manifest.name}{isLoaded && <i className="tab-loaded" title="Loaded" />}
+              {each.manifest.name}{count && <i className={`tab-loaded${partial ? ' partial' : ''}`}
+                title={partial ? `Partly loaded: ${count.loaded} of its ${count.total} programs in the chain` : 'Loaded'} />}
             </button>
           })}
         </div>
@@ -161,13 +215,14 @@ export function FirmwarePanel({ runtime, sectionProps, headerProps, onClose }: P
         </div>}
       </nav>
       <div className="panel-content">
-        {entry && <FirmwareDetails key={entry.folder} entry={entry} overrides={boardsFor(entry.folder)}
+        {entry && chain && <FirmwareDetails key={entry.folder} entry={entry} overrides={entryBoards}
           onOverridesChange={(overrides) => setChoices((current) => ({ ...current, [entry.folder]: overrides }))}
-          loadedHere={loaded?.lab.entry.folder === entry.folder && sameBoards(loaded.overrides, boardsFor(entry.folder))}
-          loading={loading} onLoad={() => load(entry.folder)} />}
+          loadedHere={loaded?.links.length === 1 && loaded.links[0].folder === entry.folder && loaded.removed.length === 0 && sameBoards(loaded.links[0].boards, entryBoards)}
+          loading={loading} onLoad={() => load(entry.folder)}
+          chain={chain} onChain={() => chainTo(entry.folder)} />}
         {view.kind === 'firmware' && !entry && <div className="core-empty">No firmware folder {view.folder}.</div>}
         {view.kind === 'flash' && loaded && <div className="firmware-selection" style={{ '--columns': Math.min(3, programs.length) } as CSSProperties}>
-          {programs.map((program) => <FlashImage key={program.id} program={program} folder={loaded.lab.entry.folder} source={loaded.hexSource[program.id] ?? ''} hex={loaded.hex[program.id] ?? ''}
+          {programs.map((program) => <FlashImage key={program.id} program={program} folder={program.folder} source={loaded.hexSource[program.id] ?? ''} hex={loaded.hex[program.id] ?? ''}
             onReload={() => void runtime.reloadProgramHex(program.id)}
             onUpload={async (file) => runtime.setProgramHex(program.id, await file.text(), file.name)} />)}
         </div>}

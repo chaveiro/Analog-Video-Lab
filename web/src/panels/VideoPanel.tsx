@@ -167,9 +167,13 @@ export function VideoPanel({
   onViewChange,
   audio,
   onClose,
+  closeTitle,
   closed = false,
   rasterCursor = null,
+  grip,
   headerProps,
+  dropProps,
+  dropSide = null,
   onConnectRenderer,
   onSourceVideo,
 }: {
@@ -192,13 +196,21 @@ export function VideoPanel({
   onViewChange?: (view: PanelView) => void
   /** Audio button, when the firmware handles audio on this panel's path. */
   audio?: PanelAudio
-  /** × in the header: close the panel (reopened from its toolbar TV button). */
+  /** × in the header: close the panel (the Source TV: reopened from its toolbar TV button; a TV screen: removed from
+   *  the chain). */
   onClose?: () => void
+  /** Tooltip of the × (default: close, reopen from the toolbar). */
+  closeTitle?: string
   /** Closed but kept on the page, hidden (the Source TV: its player keeps feeding the firmware). */
   closed?: boolean
   rasterCursor?: { x: number; y: number } | null
-  /** Drag handle props: dragging a video header moves the whole video row. */
+  /** Grip at the start of the header: dragging it moves the whole video row up or down. */
+  grip?: HTMLAttributes<HTMLElement>
+  /** Header drag (TV screens): move this screen to another place in the chain. */
   headerProps?: HTMLAttributes<HTMLElement>
+  /** Drop handlers for a dragged TV screen, and the side of this panel it would go to (a line is drawn there). */
+  dropProps?: HTMLAttributes<HTMLElement>
+  dropSide?: 'before' | 'after' | null
   /** Hands a render worker's channel port to the firmware worker (TV screens). */
   onConnectRenderer?: ConnectRenderer
   /** Original panel: receives its source `<video>` element (null when it is removed). */
@@ -222,8 +234,8 @@ export function VideoPanel({
     else void screenRef.current?.requestFullscreen().catch(() => undefined)
   }
 
-  return <section className={`video-panel ${isOriginal ? 'original' : 'tv'}${closed ? ' closed' : ''}`} aria-hidden={closed || undefined}>
-    <header {...headerProps}><span>{title}</span><div className="panel-tools">{view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} />}{audio && <AudioToggle title={title} audio={audio} />}{document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}{onClose && <button className="panel-close" aria-label={`Close ${title}`} title={`Close ${title} (reopen it from its TV button on the toolbar)`} onClick={onClose}>×</button>}</div></header>
+  return <section className={`video-panel ${isOriginal ? 'original' : 'tv'}${closed ? ' closed' : ''}${dropSide ? ` tv-drop-${dropSide}` : ''}`} aria-hidden={closed || undefined} {...dropProps}>
+    <header {...headerProps}><span>{grip && <span className="row-grip" aria-label="Move the video row" {...grip} title="Drag to move the video row up or down">⠿</span>}{title}</span><div className="panel-tools">{view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} />}{audio && <AudioToggle title={title} audio={audio} />}{document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}{onClose && <button className="panel-close" aria-label={`Close ${title}`} title={closeTitle ?? `Close ${title} (reopen it from its TV button on the toolbar)`} onClick={onClose}>×</button>}</div></header>
     <div className="screen" ref={screenRef} onDoubleClick={isOriginal ? undefined : toggleFullscreen}>
       {isOriginal && stillUrl
         ? <div className="bitmap-source"><img src={stillUrl} alt={sourceLabel} onLoad={(event) => setMediaSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} /></div>

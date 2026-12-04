@@ -395,10 +395,51 @@ main h3 {
   }
 }
 
-/* Sections reorder by dragging their header. */
+/* Sections reorder by dragging their header (the video row by the grip at the start of each video header); a TV
+   screen's header drags that screen to another place in the chain. */
 .panels .video-panel header,
 .page-panel > header {
   cursor: grab;
+}
+
+.panels .video-panel.original header {
+  cursor: default;
+}
+
+.panels .video-panel header .row-grip {
+  margin-right: 8px;
+  padding: 0 2px;
+  color: #5f7378;
+  cursor: grab;
+
+  &:hover {
+    color: var(--cyan);
+  }
+}
+
+/* Where a dragged TV screen would go: a line in the gap before / after the panel under the pointer. */
+.panels .video-panel {
+  position: relative;
+}
+
+.panels .video-panel.tv-drop-before::before,
+.panels .video-panel.tv-drop-after::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--cyan);
+  box-shadow: 0 0 8px rgba(80, 227, 194, 0.6);
+}
+
+.panels .video-panel.tv-drop-before::before {
+  left: -8px;
+}
+
+.panels .video-panel.tv-drop-after::after {
+  right: -8px;
 }
 
 .drop-slot {
@@ -541,6 +582,11 @@ main h3 {
   }
   button[aria-checked='true']::before {
     content: '✓';
+  }
+  button.menu-separated {
+    margin-top: 4px;
+    border-top: 1px solid #26313a;
+    border-radius: 0 0 5px 5px;
   }
 }
 
@@ -2284,6 +2330,13 @@ main h3 {
   height: 7px;
   border-radius: 50%;
   background: var(--cyan);
+}
+
+/* Some of its programs were removed from the chain: a ring. */
+.panel-menu .tab-loaded.partial {
+  box-sizing: border-box;
+  border: 1.5px solid var(--cyan);
+  background: transparent;
 }
 
 .firmware-choice-source {

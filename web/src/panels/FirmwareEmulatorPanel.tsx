@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import type { LabSnapshot, RunState } from '../avr-emulator/labRuntime'
-import type { LabConfig } from '../lab/labConfig'
+import { tvNumber, type LabConfig } from '../lab/labConfig'
 import type { VideoStandardDriver } from '../video-driver/videoDriver'
 import { FirmwareCoreStatus, RunControls, RuntimeMetrics, type UiFps } from './FirmwareStatus'
 import type { PanelChrome } from './panelChrome'
@@ -41,7 +41,8 @@ export function FirmwareEmulatorPanel({
     onCpuStats?.(cpuShown)
     return () => onCpuStats?.(false)
   }, [cpuShown, onCpuStats])
-  const programs = lab?.programs ?? []
+  // In TV screen order (tv1, tv2, ...), as on the page.
+  const programs = [...(lab?.programs ?? [])].sort((a, b) => tvNumber(a.output) - tvNumber(b.output))
   const mcus = [...new Set(programs.map((program) => program.manifest.mcu))].join(', ') || 'AVR'
   const audio = [...new Set(programs.map((program) => program.audioDriver))].join(', ') || 'none'
 

@@ -7,7 +7,11 @@ import { loadImagePixels } from './sourceRaster'
 import { DEFAULT_VIDEO_DRIVER, videoDriverFor } from './video-driver/videoStandard'
 import { chainTimelines, SOURCE } from './lab/labConfig'
 import { DEFAULT_FIRMWARE, firmwareEntry } from './lab/manifests'
-import { storedFirmware, useLabRuntime } from './lab/useLabRuntime'
+import { storedChain, storedFirmware, useLabRuntime } from './lab/useLabRuntime'
+import {
+  DEFAULT_SECTION_ORDER, LINK_AUDIO, LINK_CHAIN, LINK_CLOSED, LINK_FIRMWARE, LINK_FPS, LINK_LAYOUT, LINK_MODE, LINK_OPEN, LINK_ORDER,
+  LINK_REMOVED, LINK_REQUEST, LINK_SOURCE, LINK_VIEWS, linkShows, pageLink, type SectionId,
+} from './pageLink'
 import { audioPanels, defaultAudible, makesSoundPath, useLabAudio } from './lab/useLabAudio'
 import { FirmwareEmulatorPanel } from './panels/FirmwareEmulatorPanel'
 import { FirmwarePanel } from './panels/FirmwarePanel'
@@ -20,47 +24,31 @@ import type { PanelChrome } from './panels/panelChrome'
 /** The documentation (Markdown and pictures) loads only when opened. */
 const DocumentationPanel = lazy(() => import('./panels/DocumentationPanel').then((module) => ({ default: module.DocumentationPanel })))
 
-/** Page sections the user can reorder by dragging their header. */
-type SectionId = 'videos' | 'firmware' | 'emulator' | 'scope'
+/** Page sections the user can reorder by dragging their header (the video row by its grip). */
 const SECTION_DRAG_TYPE = 'application/x-pal-lab-section'
+/** A TV screen dragged by its header to another place in the chain. */
+const TV_DRAG_TYPE = 'application/x-avl-tv'
 /** Scope trace colours of the TV screens, in screen order (the source trace is white). */
 const TRACE_COLORS = ['#50e3c2', '#ff8c42', '#c792ea', '#ffd166', '#7aa2f7']
 const DEFAULT_VIEW: PanelView = { displayMode: 'tv', colorMode: 'color' }
-/** tv1..tv5 -> 1..5, for screen order. */
+const UI_FPS_VALUES: readonly number[] = [50, 25, 15, 10, 5, 1]
+/** tv1..tvN -> 1..N, for screen order. */
 const tvNumber = (output: string) => Number(output.slice(2)) || 0
-
-/** Page-link parameters, after the `#` of the address (`#firmware=phasor&open=all`): changing them does not ask the
- *  server for another page. */
-const LINK_PARAMS = new URLSearchParams(window.location.hash.replace(/^#/, ''))
-/** Firmware folder named by the page link (`#firmware=<folder>`); the parameters turn '+' into a space, and folder
- *  names have no spaces, so `#firmware=v41-encoder+decoder` works unescaped. */
-const LINK_REQUEST = LINK_PARAMS.get('firmware')?.trim().replaceAll(' ', '+') || null
-/** That folder when it exists: it loads and starts at once, with only its TV screens shown (nothing is stored). */
-const LINK_FIRMWARE = LINK_REQUEST && firmwareEntry(LINK_REQUEST) ? LINK_REQUEST : null
-
-/** Panels the page link opens (`#open=firmware,emulator,scope,source,documentation,about`, or `all` for the four
- *  page panels), whatever the stored settings or a `#firmware=` link say; nothing is stored. */
-const OPEN_ALIASES: Record<string, string[]> = {
-  all: ['firmware', 'emulator', 'scope', 'source'],
-  mcu: ['emulator'],
-  docs: ['documentation'],
-}
-const LINK_OPEN = new Set((LINK_PARAMS.get('open') ?? '').split(',')
-  .map((name) => name.trim().toLowerCase()).filter(Boolean).flatMap((name) => OPEN_ALIASES[name] ?? [name]))
-/** Initially shown: forced by `#open=`, else hidden by a `#firmware=` link, else shown. */
-const linkShows = (panel: string) => LINK_OPEN.has(panel) || !LINK_FIRMWARE
 
 /** Mute / unmute the source player (a DOM element, outside React state). */
 function setMuted(video: HTMLVideoElement, muted: boolean) {
   video.muted = muted
 }
 
-/** An on/off ☰ menu setting remembered in this browser's local storage (on unless stored as 'off'). */
-function useStoredFlag(key: string): [boolean, Dispatch<SetStateAction<boolean>>] {
+/** An on/off ☰ menu setting remembered in this browser's local storage (on unless stored as 'off'). Opened from a
+ *  page link: `initial` (default on), and nothing read or written. */
+function useStoredFlag(key: string, initial = true): [boolean, Dispatch<SetStateAction<boolean>>] {
   const [on, setOn] = useState(() => {
+    if (LINK_MODE) return initial
     try { return localStorage.getItem(key) !== 'off' } catch { return true }
   })
   useEffect(() => {
+    if (LINK_MODE) return
     try { localStorage.setItem(key, on ? 'on' : 'off') } catch { /* storage unavailable */ }
   }, [key, on])
   return [on, setOn]
@@ -69,15 +57,18 @@ function useStoredFlag(key: string): [boolean, Dispatch<SetStateAction<boolean>>
 /** Last source link loaded in this browser (preset or typed; files cannot be reopened, so they are not kept). */
 const SOURCE_KEY = 'analog-video-lab:source'
 const storedSource = (): string | null => {
+  if (LINK_MODE) return null
   try { return localStorage.getItem(SOURCE_KEY) } catch { return null }
 }
 const storeSource = (url: string) => {
+  if (LINK_MODE) return
   try { localStorage.setItem(SOURCE_KEY, url) } catch { /* storage unavailable */ }
 }
 
 /** Which panels are heard (panel id → on), remembered in this browser so a reload starts with the same sound. */
 const AUDIBLE_KEY = 'analog-video-lab:audible'
 const storedAudible = (): Record<string, boolean> => {
+  if (LINK_MODE) return LINK_AUDIO ? { [SOURCE]: LINK_AUDIO === SOURCE, [LINK_AUDIO]: LINK_AUDIO !== 'none' } : {}
   try {
     const value = JSON.parse(localStorage.getItem(AUDIBLE_KEY) ?? '{}') as unknown
     return value && typeof value === 'object' ? value as Record<string, boolean> : {}
@@ -113,24 +104,15 @@ function App() {
   /** Latest source frame shown by the scope, readouts and output canvases (live while a video plays). */
   const [sourcePixels, setSourcePixels] = useState<Uint8ClampedArray | null>(null)
   /** View of each TV screen, by program id. */
-  const [panelViews, setPanelViews] = useState<Record<string, PanelView>>({})
+  const [panelViews, setPanelViews] = useState<Record<string, PanelView>>(LINK_VIEWS)
   const [menuOpen, setMenuOpen] = useState(false)
   /** The link box is shown only after "Url" is clicked. */
   const [linkOpen, setLinkOpen] = useState(false)
-  const [scopeStored, setScopeStored] = useStoredFlag('analog-video-lab:scope')
-  /** Scope shown by the page link (`#open=scope`: true; a `#firmware=` link: false) instead of the stored setting,
-   *  which stays untouched until the user switches the Scope from the ☰ menu or its ×. */
-  const [scopeLinkOverride, setScopeLinkOverride] = useState<boolean | null>(
-    LINK_OPEN.has('scope') ? true : LINK_FIRMWARE ? false : null)
-  const scopeOpen = scopeLinkOverride ?? scopeStored
-  const setScopeOpen = (open: boolean) => {
-    setScopeLinkOverride(null)
-    setScopeStored(open)
-  }
+  const [scopeOpen, setScopeOpen] = useStoredFlag('analog-video-lab:scope', linkShows('scope'))
   /** Full-height panel over the page, opened from the ☰ menu (one at a time). */
   const [overlay, setOverlay] = useState<'about' | 'documentation' | null>(
-    LINK_OPEN.has('about') ? 'about' : LINK_OPEN.has('documentation') ? 'documentation' : null)
-  const [sectionOrder, setSectionOrder] = useState<SectionId[]>(['firmware', 'emulator', 'videos', 'scope'])
+    LINK_OPEN?.has('about') ? 'about' : LINK_OPEN?.has('documentation') ? 'documentation' : null)
+  const [sectionOrder, setSectionOrder] = useState<SectionId[]>(LINK_LAYOUT ?? DEFAULT_SECTION_ORDER)
   /** Section being dragged by its header, and the drop slot under the pointer (see `moveToSlot`). */
   const [dragging, setDragging] = useState<SectionId | null>(null)
   const [dropSlot, setDropSlot] = useState<number | null>(null)
@@ -138,9 +120,9 @@ function App() {
   /** Source TV shown (closed, it stays on the page hidden: its player keeps feeding the firmware); the source
    *  controls of the toolbar are shown with it. Hidden at first when the page link names a firmware. */
   const [sourceOpen, setSourceOpen] = useState(linkShows('source'))
-  /** TV screens closed with their ×, by output (tv1..tv5); reopened from the toolbar TV buttons. */
-  const [closedTvs, setClosedTvs] = useState<Record<string, boolean>>({})
-  const [uiFps, setUiFps] = useState<UiFps>(25)
+  /** TV screens closed with their ×, by program id; reopened from the toolbar TV buttons. */
+  const [closedTvs, setClosedTvs] = useState<Record<string, boolean>>(() => Object.fromEntries([...LINK_CLOSED].map((id) => [id, true])))
+  const [uiFps, setUiFps] = useState<UiFps>(LINK_FPS !== null && UI_FPS_VALUES.includes(LINK_FPS) ? LINK_FPS as UiFps : 25)
   const sourcePixelsRef = useRef<Uint8ClampedArray | null>(null)
   /** The source player was muted by the autoplay fallback (not by the user). */
   const autoMutedRef = useRef(false)
@@ -176,12 +158,20 @@ function App() {
   /** Sound per panel (SOURCE or a program id): the source audio through the firmware's audio stages. */
   const [audible, setAudible] = useState<Record<string, boolean>>(storedAudible)
   useEffect(() => {
+    if (LINK_MODE) return
     try { localStorage.setItem(AUDIBLE_KEY, JSON.stringify(audible)) } catch { /* storage unavailable */ }
   }, [audible])
   /** The scope shows audio traces (keeps the audio chains running even when muted). */
   const [scopeAudio, setScopeAudio] = useState(false)
   const { readAudio } = useLabAudio({ video: sourceVideo, lab: loaded?.lab, snapshot, driver, audible, sound: soundOn, scopeAudio: scopeOpen && scopeAudio })
   const withAudio = useMemo(() => audioPanels(loaded?.lab), [loaded?.lab])
+  // A page link naming the heard panel: that one only (the defaults would add another, e.g. a sound generator's).
+  const linkAudioAppliedRef = useRef(false)
+  useEffect(() => {
+    if (!LINK_AUDIO || linkAudioAppliedRef.current || withAudio.size === 0) return
+    linkAudioAppliedRef.current = true
+    setAudible(Object.fromEntries([...withAudio].map((panel) => [panel, panel === LINK_AUDIO])))
+  }, [withAudio])
   const panelAudio = (panel: string) => withAudio.has(panel) ? {
     on: audible[panel] ?? defaultAudible(panel, loaded?.lab),
     onToggle: () => {
@@ -215,13 +205,13 @@ function App() {
 
   useEffect(() => { uiFpsRef.current = uiFps }, [uiFps])
 
-  // A firmware folder named in the page URL (`#firmware=<folder>`, e.g. `#firmware=phasor`) loads and starts at once;
-  // otherwise the firmware chosen last in this browser (or the default one) loads when the page opens, and ☰ Auto-start
-  // emulators starts it.
-  const loadFirmwareRef = useRef(lab.loadFirmware)
+  // Firmware named in the page URL (`#firmware=<folder>` or a chain `#firmware=<a>,<b>`) loads and starts at once;
+  // otherwise the firmware (chain) chosen last in this browser, or the default one, loads when the page opens, and
+  // ☰ Auto-start emulators starts it.
+  const loadChainRef = useRef(lab.loadChain)
   const autoStartRef = useRef(autoStart)
   useEffect(() => {
-    loadFirmwareRef.current = lab.loadFirmware
+    loadChainRef.current = lab.loadChain
     autoStartRef.current = autoStart
   })
   const initialLoadRef = useRef(false)
@@ -229,17 +219,19 @@ function App() {
     if (initialLoadRef.current) return
     initialLoadRef.current = true
     const stored = storedFirmware()
-    const requested = LINK_REQUEST
-    const load = loadFirmwareRef.current
+    const load = loadChainRef.current
     void (async () => {
-      if (requested) {
-        // The boards chosen last in this browser apply if it was this firmware; the link's firmware is not stored.
-        const boards = stored?.folder === requested ? stored.boards : {}
-        if (!LINK_FIRMWARE) setStatus(`Firmware "${requested}" from the page link not found: loading the last one used`)
-        else if (await load(requested, boards, true, false)) return
+      if (LINK_REQUEST) {
+        // The link's chain, boards and TV order (nothing of this browser's memory; nothing stored).
+        if (!LINK_FIRMWARE) setStatus(`Firmware "${LINK_REQUEST}" from the page link not found: loading the default one`)
+        else if (await load(LINK_CHAIN, true, false, LINK_ORDER, LINK_REMOVED)) return
       }
-      if (stored && firmwareEntry(stored.folder) && await load(stored.folder, stored.boards, autoStartRef.current)) return
-      if (DEFAULT_FIRMWARE) await load(DEFAULT_FIRMWARE, {}, autoStartRef.current)
+      if (stored && firmwareEntry(stored.folder)) {
+        // The stored chain; if a chained folder is gone or no longer fits, the first firmware alone.
+        if (stored.chain.length && await load(storedChain(stored), autoStartRef.current)) return
+        if (await load([{ folder: stored.folder, boards: stored.boards }], autoStartRef.current)) return
+      }
+      if (DEFAULT_FIRMWARE) await load([{ folder: DEFAULT_FIRMWARE, boards: {} }], autoStartRef.current)
     })()
   }, [])
 
@@ -311,11 +303,11 @@ function App() {
     () => sourcePresets.some((preset) => preset.url === sourceUrl) ? sourceUrl : '',
     [sourcePresets, sourceUrl],
   )
-  /** Default source: the link loaded last in this browser, else the first config entry, loaded as if picked in the
-   *  dropdown, unless a source was already chosen or ☰ Auto-load source is off. */
+  /** Default source: the page link's, else the link loaded last in this browser, else the first config entry, loaded
+   *  as if picked in the dropdown, unless a source was already chosen or ☰ Auto-load source is off. */
   const loadDefaultSource = (presets: SourcePreset[]) => {
-    const url = storedSource() ?? presets[0]?.url
-    if (url && autoLoad && !sourceUrl && !convertingRef.current) pickPreset(url, presets)
+    const url = LINK_SOURCE ?? storedSource() ?? presets[0]?.url
+    if (url && (autoLoad || LINK_SOURCE) && !sourceUrl && !convertingRef.current) pickPreset(url, presets)
   }
   const loadDefaultSourceRef = useRef(loadDefaultSource)
   useEffect(() => { loadDefaultSourceRef.current = loadDefaultSource })
@@ -454,11 +446,90 @@ function App() {
   }, [menuOpen])
 
   const menuAction = (action: () => void) => () => { action(); setMenuOpen(false) }
+  /** ☰ Copy link: the current set-up as a page link (see pageLink.ts), to the clipboard. */
+  const copyLink = () => {
+    const heardPanel = [...withAudio].find((panel) => heard(panel))
+    const url = pageLink({
+      links: loaded?.links ?? [],
+      order: loaded?.order ?? null,
+      removed: loaded?.removed ?? [],
+      open: [firmwareOpen && 'firmware', emulatorOpen && 'emulator', scopeOpen && 'scope', sourceOpen && 'source'].filter((name): name is string => Boolean(name)),
+      closed: screens.filter((program) => closedTvs[program.id]).map((program) => program.id),
+      source: sourceUrl,
+      views: Object.fromEntries(screens.flatMap((program) => panelViews[program.id] ? [[program.id, panelViews[program.id]]] : [])),
+      audio: withAudio.size ? heardPanel ?? 'none' : null,
+      layout: sectionOrder,
+      fps: uiFps,
+    })
+    const local = sourceUrl.startsWith('blob:') ? ' (the local file is not in it)' : ''
+    navigator.clipboard.writeText(url)
+      .then(() => setStatus(`Link to this set-up copied${local}`))
+      .catch(() => window.prompt('Copy this link', url))
+  }
   /** Show / hide a video panel. */
   const toggleSourceTv = () => setSourceOpen(!sourceOpen)
-  const toggleTv = (program: { output: string }) =>
-    setClosedTvs((closed) => ({ ...closed, [program.output]: !closed[program.output] }))
-  const openScreens = screens.filter((program) => !closedTvs[program.output])
+  const toggleTv = (program: { id: string }) =>
+    setClosedTvs((closed) => ({ ...closed, [program.id]: !closed[program.id] }))
+  const openScreens = screens.filter((program) => !closedTvs[program.id])
+
+  /** TV screen dragged by its header, and the place it would go (before / after a TV screen). */
+  const [tvDrag, setTvDrag] = useState<string | null>(null)
+  const [tvDrop, setTvDrop] = useState<{ id: string; after: boolean } | null>(null)
+  /** Screen order with `dragged` put before / after `target` (dropped on itself: unchanged). */
+  const movedOrder = (dragged: string, target: string, after: boolean) => {
+    const ids = screens.map((program) => program.id)
+    if (dragged === target) return ids
+    const rest = ids.filter((id) => id !== dragged)
+    const index = rest.indexOf(target) + (after ? 1 : 0)
+    return [...rest.slice(0, index), dragged, ...rest.slice(index)]
+  }
+  /** The pointer went down on a header button (×, views, sound, full screen): a click, not a drag. */
+  const headerButtonRef = useRef(false)
+  /** Header props of a TV screen: drag it to another place in the chain. */
+  const tvHandle = (id: string): HTMLAttributes<HTMLElement> => ({
+    draggable: true,
+    title: 'Drag to another place in the chain (each TV is then fed by the one on its left)',
+    onPointerDown: (event) => { headerButtonRef.current = (event.target as HTMLElement).closest('button, select, input') !== null },
+    onDragStart: (event) => {
+      // The ⠿ grip moves the whole video row (its own drag); a header button is clicked, not dragged.
+      if ((event.target as HTMLElement).closest('.row-grip')) return
+      if (headerButtonRef.current) {
+        event.preventDefault()
+        return
+      }
+      event.dataTransfer.setData(TV_DRAG_TYPE, id)
+      event.dataTransfer.effectAllowed = 'move'
+      setTvDrag(id)
+    },
+    onDragEnd: () => {
+      setTvDrag(null)
+      setTvDrop(null)
+    },
+  })
+  /** Drop props of a TV screen: its left half puts the dragged one before it, its right half after it. */
+  const tvDropZone = (id: string): HTMLAttributes<HTMLElement> => {
+    const side = (event: DragEvent<HTMLElement>) => {
+      const rect = event.currentTarget.getBoundingClientRect()
+      return event.clientX > rect.left + rect.width / 2
+    }
+    return {
+      onDragOver: (event) => {
+        if (!tvDrag || tvDrag === id || !event.dataTransfer.types.includes(TV_DRAG_TYPE)) return
+        event.preventDefault()
+        const after = side(event)
+        setTvDrop((current) => current?.id === id && current.after === after ? current : { id, after })
+      },
+      onDrop: (event) => {
+        if (!tvDrag || !event.dataTransfer.types.includes(TV_DRAG_TYPE)) return
+        event.preventDefault()
+        const order = movedOrder(tvDrag, id, side(event))
+        setTvDrag(null)
+        setTvDrop(null)
+        if (order.join() === screens.map((program) => program.id).join()) return
+        lab.reorderScreens(order)
+      },
+    }
+  }
 
   /** Scope traces: the source, then the signal of every TV screen (the mux chain from the source to it); none while
    *  the scope is closed. */
@@ -554,17 +625,24 @@ function App() {
 
   const sections: Record<SectionId, ReactNode> = {
     videos: <section key="videos" {...dropZone('videos', 'panels')} style={{ '--columns': Math.max(1, Math.min(3, (sourceOpen ? 1 : 0) + openScreens.length)) } as CSSProperties}>
-      <VideoPanel title="Source TV" driver={driver} driverName={driverName} onSourceVideo={setSourceVideo} sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} audio={sourceVideo ? panelAudio(SOURCE) : undefined} onClose={toggleSourceTv} closed={!sourceOpen} rasterCursor={scopeOpen && scopeCursor ? driver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} headerProps={dragHandle('videos')} />
+      <VideoPanel title="Source TV" driver={driver} driverName={driverName} onSourceVideo={setSourceVideo} sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} audio={sourceVideo ? panelAudio(SOURCE) : undefined} onClose={toggleSourceTv} closed={!sourceOpen} rasterCursor={scopeOpen && scopeCursor ? driver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} grip={dragHandle('videos')} />
       {openScreens.map((program) => {
         const upstream = program.chain.map((id) => loaded?.lab.programs.find((each) => each.id === id)?.name ?? id)
-        return <VideoPanel key={`${loaded?.lab.entry.folder}:${program.id}`} title={program.title} driver={driver} driverName={driverName}
+        return <VideoPanel key={program.id} title={program.title} driver={driver} driverName={driverName}
           screen={{ id: program.id, chain: [...program.chain, program.id], output: program.output }} valid={snapshot?.boards[program.id]?.valid ?? false}
           idleHint={`Run ${program.name}${upstream.length ? ` (fed by ${upstream.join(' → ')})` : ''} to show its ${program.output.toUpperCase()} output`}
           sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels}
           view={panelViews[program.id] ?? DEFAULT_VIEW} onViewChange={(view) => setPanelViews((views) => ({ ...views, [program.id]: view }))}
           audio={sourceVideo || makesSoundPath(loaded?.lab, program) ? panelAudio(program.id) : undefined}
-          onConnectRenderer={connectRenderer} onClose={() => toggleTv(program)}
-          rasterCursor={scopeOpen && scopeCursor ? driver.screenPosition(scopeCursor.line, scopeCursor.u, (panelViews[program.id] ?? DEFAULT_VIEW).displayMode) : null} headerProps={dragHandle('videos')} />
+          onConnectRenderer={connectRenderer}
+          // The only TV screen unloads the firmware (nothing left in the chain).
+          onClose={() => lab.removeScreen(program.id)}
+          closeTitle={screens.length > 1
+            ? `Remove ${program.name} (${program.board?.name ?? program.boardId}) from the chain: the TV on its right is then fed by the one on its left (load the firmware again to restore it)`
+            : `Unload ${program.name} (${program.board?.name ?? program.boardId}): no firmware is loaded then (load one from the Firmware Loader)`}
+          rasterCursor={scopeOpen && scopeCursor ? driver.screenPosition(scopeCursor.line, scopeCursor.u, (panelViews[program.id] ?? DEFAULT_VIEW).displayMode) : null}
+          grip={dragHandle('videos')} headerProps={tvHandle(program.id)} dropProps={tvDropZone(program.id)}
+          dropSide={tvDrop?.id === program.id && tvDrag !== program.id ? (tvDrop.after ? 'after' : 'before') : null} />
       })}
     </section>,
 
@@ -596,6 +674,7 @@ function App() {
           <button role="menuitemcheckbox" aria-checked={autoStart} title="Start the loaded firmware's emulators when the page opens (remembered in this browser)" onClick={menuAction(() => setAutoStart((on) => !on))}>Auto-start emulators</button>
           <button role="menuitemcheckbox" aria-checked={overlay === 'documentation'} onClick={menuAction(() => setOverlay((open) => open === 'documentation' ? null : 'documentation'))}>Documentation</button>
           <button role="menuitemcheckbox" aria-checked={overlay === 'about'} onClick={menuAction(() => setOverlay((open) => open === 'about' ? null : 'about'))}>About</button>
+          <button role="menuitem" className="menu-separated" title="Copy a link that opens the lab exactly as it is now (firmware, boards, TV order, panels, source, views, sound, layout)" onClick={menuAction(copyLink)}>Copy link</button>
         </div>}
       </div>
     </header>
@@ -634,7 +713,7 @@ function App() {
         : <button className="run" disabled={!loaded} onClick={() => lab.start()} title="Start every emulator of the loaded firmware">▶ Start Emulators</button>}
       {screens.length > 0 && <div className="tv-toggles" role="group" aria-label="TV screens">
         {screens.map((program) => {
-          const open = !closedTvs[program.output]
+          const open = !closedTvs[program.id]
           return <button key={program.output} className="tv-toggle" aria-pressed={open}
             title={`${open ? 'Hide' : 'Show'} ${program.output.toUpperCase()}: ${program.title}`} onClick={() => toggleTv(program)}>
             <TvIcon /><span>{program.output.toUpperCase()}</span>

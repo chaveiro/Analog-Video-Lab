@@ -4,7 +4,8 @@ import { parseEepromHex } from '../avr-emulator/ihex'
 import type { LabSnapshot, RunState } from '../avr-emulator/labRuntime'
 import type { LabReply, LabRequest } from '../avr-emulator/labWorker'
 import { firmwareEntry, readFirmwareFile } from './manifests'
-import { resolveLab, runtimePrograms, type BoardOverrides, type LabConfig } from './labConfig'
+import { arrangeChain, chainEntry, resolveLab, runtimePrograms, tvNumber, type BoardOverrides, type ChainLink, type LabConfig, type LabProgram } from './labConfig'
+import { LINK_MODE } from '../pageLink'
 
 /**
  * The loaded firmware and its emulators, for the UI: loads a firmware folder (its flash and EEPROM images, from the
@@ -15,27 +16,40 @@ import { resolveLab, runtimePrograms, type BoardOverrides, type LabConfig } from
 /** A firmware as loaded: resolved programs, the flash image of each and where it came from, edited EEPROMs. */
 export type LoadedFirmware = {
   lab: LabConfig
-  overrides: BoardOverrides
+  /** The firmware folders, the first loaded and the ones chained after it, with their board choices. */
+  links: ChainLink[]
+  /** TV screens dragged into this order (program ids; one linear chain), or null: as the firmware wires them. */
+  order: string[] | null
+  /** Programs taken out of the chain with their TV's × (program ids; the others then form one linear chain). */
+  removed: string[]
   hex: Record<string, string>
   /** Origin of each flash image (firmware.json file or an uploaded file). */
   hexSource: Record<string, string>
   eeprom: Record<string, Uint8Array<ArrayBuffer>>
 }
 
-/** The firmware chosen last, remembered in this browser. */
+/** The firmware chosen last (and the firmware chained after it), remembered in this browser. */
 const STORAGE_KEY = 'analog-video-lab:firmware'
-export type StoredFirmware = { folder: string; boards: BoardOverrides }
+export type StoredFirmware = { folder: string; boards: BoardOverrides; chain: ChainLink[] }
 
 export function storedFirmware(): StoredFirmware | null {
+  if (LINK_MODE) return null
   try {
-    const value = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as StoredFirmware | null
-    return value && typeof value.folder === 'string' ? { folder: value.folder, boards: value.boards ?? {} } : null
+    const value = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Partial<StoredFirmware> | null
+    if (!value || typeof value.folder !== 'string') return null
+    const chain = Array.isArray(value.chain) ? value.chain.filter((link) => typeof link?.folder === 'string').map((link) => ({ folder: link.folder, boards: link.boards ?? {} })) : []
+    return { folder: value.folder, boards: value.boards ?? {}, chain }
   } catch {
     return null
   }
 }
 
+/** The stored firmware as a chain: the folder first, then the chained ones. */
+export const storedChain = (stored: StoredFirmware): ChainLink[] => [{ folder: stored.folder, boards: stored.boards }, ...stored.chain]
+
 function storeFirmware(value: StoredFirmware) {
+  // A page opened from a link leaves this browser's memory alone.
+  if (LINK_MODE) return
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(value)) } catch { /* storage unavailable */ }
 }
 
@@ -153,43 +167,147 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
 
   /** Load a firmware folder on the given boards (flash and EEPROM from its firmware.json); `start` runs it;
    *  `remember` = false leaves the last firmware stored in this browser as it was (a page link's firmware). */
-  const loadFirmware = async (folder: string, overrides: BoardOverrides = {}, startAfter = false, remember = true): Promise<boolean> => {
-    const entry = firmwareEntry(folder)
-    if (!entry) {
-      setStatus(`Firmware ${folder} not found`)
+  const loadFirmware = (folder: string, overrides: BoardOverrides = {}, startAfter = false, remember = true): Promise<boolean> =>
+    loadChain([{ folder, boards: overrides }], startAfter, remember)
+
+  /** The chain of `links` (without the removed programs, in a dragged TV order if any) resolved and checked, or why
+   *  it cannot run. */
+  const resolveLinks = (links: readonly ChainLink[], order: string[] | null, removed: string[]): LabConfig | string => {
+    const chained = chainEntry(links)
+    if ('error' in chained) return chained.error
+    const lab = resolveLab(arrangeChain(chained.entry, order, removed), chained.overrides)
+    if (lab.errors === 0) return lab
+    const first = [...lab.issues, ...lab.programs.flatMap((program) => program.issues)].find((each) => each.severity === 'error')
+    return `${lab.entry.manifest.name} cannot run: ${first?.message ?? `${lab.errors} errors`} (see the Firmware Loader panel)`
+  }
+
+  /** Flash and EEPROM images of `programs` from their firmware.json. */
+  const readImages = async (programs: readonly LabProgram[]) => {
+    const images = await Promise.all(programs.map(async (program) => {
+      const { hex, eeprom } = program.manifest
+      const size = program.mcu?.eepromBytes ?? 64
+      return {
+        id: program.id,
+        hex: await readFirmwareFile(program.folder, hex),
+        eeprom: eeprom ? eepromFromHex(await readFirmwareFile(program.folder, eeprom), size) : erasedEeprom(size),
+      }
+    }))
+    return {
+      hex: Object.fromEntries(images.map((image) => [image.id, image.hex])),
+      hexSource: Object.fromEntries(programs.map((program) => [program.id, program.manifest.hex])),
+      eeprom: Object.fromEntries(images.map((image) => [image.id, image.eeprom])),
+    }
+  }
+
+  /**
+   * The loaded firmware in another chain (reordered, programs removed or chained): only the boards' inputs and
+   * outputs change. Running emulators are not reset: the boards kept run on with their state, new ones start
+   * (running if the others run), removed ones stop.
+   */
+  const rewire = (next: LoadedFirmware) => {
+    setLoaded(() => next)
+    if (!workerRef.current) return
+    post({ type: 'rewire', programs: runtimePrograms(next.lab, next.hex, next.eeprom) })
+    const ids = next.lab.programs.map((program) => program.id)
+    setRunning((state) => {
+      const any = Object.values(state).some(Boolean)
+      return Object.fromEntries(ids.map((id) => [id, state[id] ?? any]))
+    })
+    setRunningEeprom((state) => state && Object.fromEntries(ids.map((id) => [id, state[id] ?? next.eeprom[id]])))
+  }
+  /** The chain from the source, in screen order. */
+  const chainText = (lab: LabConfig) => `source → ${[...lab.programs].sort((a, b) => tvNumber(a.output) - tvNumber(b.output)).map((program) => program.title).join(' → ')}`
+
+  /** Chain a firmware after the loaded one(s): its source input is fed by the last TV screen of the chain. Its
+   *  images are read; the emulators already loaded keep theirs (uploaded or edited ones too) and run on. */
+  const chainFirmware = async (folder: string, boards: BoardOverrides = {}): Promise<boolean> => {
+    const current = loadedRef.current
+    if (!current) {
+      setStatus('Load a firmware first, then chain another after it')
       return false
     }
-    const lab = resolveLab(entry, overrides)
-    if (lab.errors > 0) {
-      setStatus(`${entry.manifest.name} cannot run: ${lab.errors} error${lab.errors > 1 ? 's' : ''} (see the Firmware Loader panel)`)
+    const links = [...current.links, { folder, boards }]
+    const lab = resolveLinks(links, current.order, current.removed)
+    if (typeof lab === 'string') {
+      setStatus(lab)
       return false
     }
     setLoading(true)
     try {
-      const images = await Promise.all(lab.programs.map(async (program) => {
-        const { hex, eeprom } = program.manifest
-        const size = program.mcu?.eepromBytes ?? 64
-        return {
-          id: program.id,
-          hex: await readFirmwareFile(folder, hex),
-          eeprom: eeprom ? eepromFromHex(await readFirmwareFile(folder, eeprom), size) : erasedEeprom(size),
-        }
-      }))
-      stopWorker()
-      setLoaded(() => ({
+      const images = await readImages(lab.programs.filter((program) => !(program.id in current.hex)))
+      rewire({
+        ...current,
         lab,
-        overrides,
-        hex: Object.fromEntries(images.map((image) => [image.id, image.hex])),
-        hexSource: Object.fromEntries(lab.programs.map((program) => [program.id, program.manifest.hex])),
-        eeprom: Object.fromEntries(images.map((image) => [image.id, image.eeprom])),
-      }))
-      if (remember) storeFirmware({ folder, boards: overrides })
+        links,
+        hex: { ...current.hex, ...images.hex },
+        hexSource: { ...current.hexSource, ...images.hexSource },
+        eeprom: { ...current.eeprom, ...images.eeprom },
+      })
+      storeFirmware({ folder: links[0].folder, boards: links[0].boards, chain: links.slice(1) })
+      setStatus(`${firmwareEntry(folder)?.manifest.name ?? folder} chained: ${chainText(lab)}`)
+      return true
+    } catch (error) {
+      setStatus(`Cannot chain ${folder}: ${error instanceof Error ? error.message : String(error)}`)
+      return false
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  /** The loaded chain with a new TV order / removed programs (see `rewire`). */
+  const rearrange = (order: string[] | null, removed: string[], done: (lab: LabConfig) => string) => {
+    const current = loadedRef.current
+    if (!current) return
+    const lab = resolveLinks(current.links, order, removed)
+    if (typeof lab === 'string') {
+      setStatus(lab)
+      return
+    }
+    rewire({ ...current, lab, order, removed })
+    setStatus(done(lab))
+  }
+
+  /** TV screens in a new order (program ids): one linear chain, each fed by the screen on its left. */
+  const reorderScreens = (order: string[]) =>
+    rearrange(order, loadedRef.current?.removed ?? [], (lab) => `TV screens reordered: ${chainText(lab)}`)
+
+  /** Take a program (its TV screen, emulator and board) out of the chain; the others form one linear chain in their
+   *  screen order. The last one unloads the firmware (no emulator, no TV screen). */
+  const removeScreen = (id: string) => {
+    const current = loadedRef.current
+    const program = current?.lab.programs.find((each) => each.id === id)
+    if (!current || !program) return
+    if (current.lab.programs.length <= 1) {
+      stopWorker()
+      setLoaded(() => null)
+      setStatus(`${program.name} (${program.board?.name ?? program.boardId}) unloaded: no firmware loaded · load one from the Firmware Loader`)
+      return
+    }
+    rearrange(current.order?.filter((each) => each !== id) ?? null, [...current.removed, id],
+      (lab) => `${program.name} (${program.board?.name ?? program.boardId}) removed from the chain: ${chainText(lab)} · load the firmware again to restore it`)
+  }
+
+  /** Load firmware folders chained one after the other (one folder: that firmware), without the removed programs and
+   *  in a dragged TV order if any: new emulators (the running ones are reset). */
+  const loadChain = async (links: ChainLink[], startAfter = false, remember = true, order: string[] | null = null, removed: string[] = []): Promise<boolean> => {
+    const lab = resolveLinks(links, order, removed)
+    if (typeof lab === 'string') {
+      setStatus(lab)
+      return false
+    }
+    const name = lab.entry.manifest.name
+    setLoading(true)
+    try {
+      const images = await readImages(lab.programs)
+      stopWorker()
+      setLoaded(() => ({ lab, links, order, removed, ...images }))
+      if (remember) storeFirmware({ folder: links[0].folder, boards: links[0].boards, chain: links.slice(1) })
       const boards = [...new Set(lab.programs.map((program) => program.board?.name ?? program.boardId))].join(', ')
-      setStatus(`${entry.manifest.name} loaded on ${boards}${lab.warnings ? ` · ${lab.warnings} warning${lab.warnings > 1 ? 's' : ''}` : ''}`)
+      setStatus(`${name} loaded on ${boards}${lab.warnings ? ` · ${lab.warnings} warning${lab.warnings > 1 ? 's' : ''}` : ''}`)
       if (startAfter) start()
       return true
     } catch (error) {
-      setStatus(`Cannot load ${entry.manifest.name}: ${error instanceof Error ? error.message : String(error)}`)
+      setStatus(`Cannot load ${name}: ${error instanceof Error ? error.message : String(error)}`)
       return false
     } finally {
       setLoading(false)
@@ -213,7 +331,7 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
     const program = current?.lab.programs.find((each) => each.id === id)
     if (!current || !program) return
     try {
-      setProgramHex(id, await readFirmwareFile(current.lab.entry.folder, program.manifest.hex), program.manifest.hex)
+      setProgramHex(id, await readFirmwareFile(program.folder, program.manifest.hex), program.manifest.hex)
     } catch (error) {
       setStatus(error instanceof Error ? error.message : String(error))
     }
@@ -261,7 +379,7 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
 
   return {
     loaded, loading, snapshot, running, droppedFrames, runningEeprom,
-    loadFirmware, start, pause, toggle, reset, setProgramHex, reloadProgramHex, setProgramEeprom, applyEeprom, connectRenderer, postSource,
+    loadFirmware, chainFirmware, loadChain, reorderScreens, removeScreen, start, pause, toggle, reset, setProgramHex, reloadProgramHex, setProgramEeprom, applyEeprom, connectRenderer, postSource,
   }
 }
 

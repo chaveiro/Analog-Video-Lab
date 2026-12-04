@@ -110,8 +110,15 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   centred.
 - **Showing and hiding the screens:** the TV button at the left of the toolbar (before the presets) shows or hides
   the Source TV together with the source controls (presets, **Url**, **File**); on the right of the toolbar one TV button per screen of the loaded firmware (**TV1**, **TV2**, …)
-  shows or hides that screen (a closed screen's × is undone there). A closed Source TV keeps playing hidden (its
-  player feeds the firmware); a closed TV screen stops drawing, while its emulator, scope trace and sound go on.
+  shows or hides that screen. A closed Source TV keeps playing hidden (its
+  player feeds the firmware); a hidden TV screen stops drawing, while its emulator, scope trace and sound go on.
+- **Removing a TV screen:** the × of a TV screen takes its program (emulator and board) out of the chain. The
+  screens left form one linear chain in their order (the TV on its right is then fed by the one on its left) and are
+  renumbered. Only the boards' inputs and outputs change: the emulators are not reset (running ones run on with
+  their state, flash images and EEPROMs included). The × of the only TV screen unloads the firmware (no emulator,
+  no TV screen). Loading the firmware again from the
+  Firmware Loader restores a removed one; the removal is
+  not stored (**☰ Copy link** keeps it, `removed=`). The Source TV's × only hides it.
 - **TV** behaves like a receiver: it checks the panel's sync pulses against PAL (4.7 µs line sync, 2.35 µs
   equalizing and 27.3 µs broad pulses at their half-line positions, with receiver tolerances: 4.0–5.4, 1.8–3.4
   and 25.5–29.0 µs; a constant line-phase offset is accepted).
@@ -141,6 +148,15 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
     firmware on a board that wires its ports differently drives whatever the board has there. Errors (unknown
     board, MCU, driver, bad inputs / outputs) block it. The last loaded firmware and boards are remembered
     (local storage `analog-video-lab:firmware`).
+  - **Chain firmware** adds the selected firmware after the loaded one(s), on its chosen boards: its programs get
+    the next TV screens (its `tv1` becomes the first free screen, and so on), its `source` input becomes the last TV
+    screen of the chain so far (e.g. the V41 *Decoded* screen feeds a chained CV11 encoder: source → TV1 → TV2 →
+    TV3 → TV4), its other inputs follow the renumbering, and a firmware with no video input (the Phasor) just adds
+    its screen. A program id already in the chain gets a number (`encoder-2`, screen *Encoded 2*), so the same
+    firmware can be chained again. The button is off (its tooltip says why) without a loaded firmware or when the
+    chain would need more than the lab's emulators / TV screens (`MAX_EMULATORS`, 5). Chaining does not reset the
+    emulators already loaded (they run on; the new ones start if they run). **Load firmware** starts a new
+    chain (new emulators); the chain is remembered like a single firmware.
 - **Loaded → Flash images:** per program, the image in use (the `firmware.json` file or an uploaded HEX), **Use
   <file>** to go back to it, **Upload HEX**. A new image for a running program reprograms its flash and resets it
   (EEPROM kept).
@@ -204,20 +220,25 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   kept), else the first preset, when the page opens, and **Auto-start emulators** starts
   the loaded firmware's emulators when the page opens. Both are on by default and remembered the same way
   (`analog-video-lab:auto-load`, `analog-video-lab:auto-start`; the last link: `analog-video-lab:source`).
-- **Page link with a firmware:** `#firmware=<folder>` after the address (a folder name under `firmware/`, e.g.
-  `#firmware=phasor` or `#firmware=v41-encoder+decoder`) loads that firmware and starts its emulators as soon as
-  the page opens, whatever **Auto-start emulators** says (the boards chosen last for it in this browser apply). Only
-  its TV screens are shown: the Source TV (with the source controls), the Firmware Loader panel, the MCU Emulator and
-  the Scope start hidden and can be opened from the toolbar TV button and the ☰ menu. Nothing is stored for such a
-  visit (not the firmware, not the hidden panels) unless the user changes a setting, so a reload without the
-  parameter gets the defaults or the settings stored before. An
-  unknown name is reported in the status line and the last firmware used loads instead.
-- **Page link with panels:** `#open=<names>` (comma separated) opens panels whatever the stored settings or a
-  `#firmware=` link say: `firmware`, `emulator` (or `mcu`), `scope`, `source` (the Source TV and its controls),
-  `documentation` (or `docs`), `about`, and `all` for the four page panels (firmware, emulator, scope, source;
-  not Documentation / About). Nothing is stored; e.g.
-  `#firmware=phasor&open=all` starts the Phasor with those four panels shown. The parameters are read when the page
-  opens (edit them, then reload).
+- **Page links** (`web/src/pageLink.ts`): the set-up after the `#` of the address, read when the page opens (edit
+  it, then reload). A page opened with any of these parameters is in *link mode*: it reads nothing of this browser's
+  memory and stores nothing (what the link does not say takes the app's defaults), so a later visit without them
+  is as before. **☰ Copy link** puts the current set-up on the clipboard as such a link (a local video file cannot
+  be in it), to open the lab exactly as it is in another browser.
+  - `firmware=<folder>` (a folder name under `firmware/`, e.g. `phasor`, `v41-encoder+decoder`), or a chain
+    `firmware=v41-encoder+decoder,cv11-encoder+decoder` (each folder chained after the one before): loaded, and its
+    emulators started at once, whatever **Auto-start emulators** says. An unknown name is reported in the status
+    line and the default firmware loads instead.
+  - `boards=<link>:<program id>:<board>,...` board choices (link = position in the chain, from 0);
+    `order=<program id>,...` the TV screens' order (dragged, see below); `removed=<program id>,...` programs
+    taken out of the chain with their TV's ×.
+  - `open=<names>`: the panels shown, `firmware`, `emulator` (or `mcu`), `scope`, `source` (the Source TV and its
+    controls), `documentation` (or `docs`), `about`, `all` (the first four) or `none`. Without it a firmware link
+    shows only the TV screens, any other link every panel.
+  - `closed=<program id>,...` TV screens hidden with their toolbar TV button; `view=<program id>:<tv|raw>-<color|bw>,...` TV
+    views; `audio=<source|program id|none>` the panel heard; `source=<url>` the source link; `layout=<sections>` the
+    page panels' order (`firmware,emulator,videos,scope`); `fps=<n>` the UI refresh rate.
+  - E.g. `#firmware=phasor&open=all` starts the Phasor with the four page panels shown.
 - **Documentation** is a full-height panel over the page that reads the repository's own Markdown files where
   they are (bundled at build time, never copied). The menu on the left is a tree of three sections:
   - **Analog Video Lab**: the [root README](../README.md) with its chapters, then this README and
@@ -242,9 +263,17 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   under the pointer, the wheel or a drag with the mouse or a finger scrolls it (it resumes shortly after), links
   open in a new tab, × or Esc closes it. The top-left logo dances on hover
   and opens About when clicked.
-- Panels start in the order Firmware Loader, MCU Emulator, video row, Scope. Drag a panel header to move the video row, Firmware Loader, MCU Emulator or Scope above or below each other: while
+- Panels start in the order Firmware Loader, MCU Emulator, video row, Scope. Drag a panel header to move the video row (by the ⠿ grip at the start of a video header), Firmware Loader, MCU Emulator or Scope above or below each other: while
   dragging, a dashed line marks every gap where it can go (below the toolbar, between panels, after the last one) and
   a cyan line the one it will drop into (releasing it anywhere on the page, e.g. below the last gap, drops it there).
+- **Reordering the TV screens:** drag a TV screen by its header onto the left or right half of another TV screen (a
+  cyan line shows where it goes; the right half of the last one puts it at the end). The screens then form one
+  linear chain in their new order: TV1 is fed by the source, every other TV by the TV on its left (a firmware with no
+  video input, the Phasor, keeps none and feeds the TV on its right), and the screens are renumbered TV1, TV2, … in
+  that order. Only the boards' inputs and outputs change: the emulators are not reset (running ones run on with
+  their state; a board that gets a new input may take a field or two to lock to it). The order is not stored (a
+  reload gives the firmware's own wiring); **☰ Copy link**
+  keeps it (`order=`).
 
 ## Simulator workflow
 

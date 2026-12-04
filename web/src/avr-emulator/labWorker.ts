@@ -21,6 +21,9 @@ type WorkerScope = {
 /** UI → firmware worker. */
 export type LabRequest =
   | { type: 'configure'; driver: string; programs: RuntimeProgram[] }
+  /** The same boards in another chain (reordered, some removed, new ones chained): boards kept run on with their
+   *  state, new ones start (running if the others run), removed ones stop. */
+  | { type: 'rewire'; programs: RuntimeProgram[] }
   /** Start or pause one program (`id`) or all; a paused board keeps its state. */
   | { type: 'start' | 'stop'; id?: string }
   /** Drop every board; the next start reloads flash and EEPROM. */
@@ -80,6 +83,8 @@ let firmwareWindowStart = performance.now()
 let firmwareWindowCycles = 0
 /** Render workers of the TV screens, fed directly (not through the UI thread). */
 const renderers = new Map<string, MessagePort>()
+/** New chain waiting for the steps in flight to finish (their boards still use the old chain). */
+let pendingRewire: RuntimeProgram[] | null = null
 
 const post = (id: string, message: BoardRequest, transfer: Transferable[] = []) => workers?.get(id)?.postMessage(message, transfer)
 const pixelsCopy = () => (sourcePixels ? sourcePixels.slice().buffer : undefined)
@@ -146,6 +151,7 @@ const onBoardMessage = (id: string, reply: BoardReply) => {
       lastCompleted = reply.step
       completedUntil = state.until
       steps.delete(reply.step)
+      if (pendingRewire && steps.size === 0) rewire(pendingRewire)
     }
   } else if (reply.type === 'snapshot' && snapshotParts) {
     snapshotParts.set(id, reply.snapshot)
@@ -160,20 +166,24 @@ const onBoardMessage = (id: string, reply: BoardReply) => {
   }
 }
 
+/** A board worker for `program`, belonging to the current generation. */
+const createBoardWorker = (program: RuntimeProgram): Worker => {
+  const current = generation
+  const worker = new Worker(new URL('./boardWorker.ts', import.meta.url), { type: 'module' })
+  worker.onmessage = ({ data }: MessageEvent<BoardReply>) => { if (current === generation) onBoardMessage(program.id, data) }
+  // A board that fails (e.g. a board.json naming an unknown board driver) stops the lab with its message.
+  worker.onerror = (event) => {
+    event.preventDefault()
+    if (current === generation) scope.postMessage({ type: 'error', message: `${program.id}: ${event.message || 'board worker failure'}` } satisfies LabReply)
+  }
+  const pixels = pixelsCopy()
+  worker.postMessage({ type: 'start', config: program, driver: driverName, pixels } satisfies BoardRequest, pixels ? [pixels] : [])
+  return worker
+}
+
 const startRuntime = () => {
-  const current = ++generation
-  workers = new Map(programs.map((program) => {
-    const worker = new Worker(new URL('./boardWorker.ts', import.meta.url), { type: 'module' })
-    worker.onmessage = ({ data }: MessageEvent<BoardReply>) => { if (current === generation) onBoardMessage(program.id, data) }
-    // A board that fails (e.g. a board.json naming an unknown board driver) stops the lab with its message.
-    worker.onerror = (event) => {
-      event.preventDefault()
-      if (current === generation) scope.postMessage({ type: 'error', message: `${program.id}: ${event.message || 'board worker failure'}` } satisfies LabReply)
-    }
-    const pixels = pixelsCopy()
-    worker.postMessage({ type: 'start', config: program, driver: driverName, pixels } satisfies BoardRequest, pixels ? [pixels] : [])
-    return [program.id, worker]
-  }))
+  ++generation
+  workers = new Map(programs.map((program) => [program.id, createBoardWorker(program)]))
   sourceTime = 0
   steps.clear()
   nextStep = 0
@@ -181,6 +191,35 @@ const startRuntime = () => {
   completedUntil = 0
   snapshotParts = null
   snapshotAgain = false
+}
+
+/**
+ * Switch to the chain `next` between two steps (none in flight): boards kept get their new input stages and run on,
+ * new boards start (a new board skips the time before it, as a paused one does), removed ones stop.
+ */
+const rewire = (next: RuntimeProgram[]) => {
+  pendingRewire = null
+  const wasRunning = anyRunning()
+  if (workers) {
+    const kept = new Map<string, Worker>()
+    for (const program of next) {
+      const worker = workers.get(program.id)
+      if (worker) worker.postMessage({ type: 'rewire', inputStages: program.inputStages } satisfies BoardRequest)
+      kept.set(program.id, worker ?? createBoardWorker(program))
+    }
+    for (const [id, worker] of workers) {
+      if (kept.has(id)) continue
+      worker.terminate()
+      renderers.get(id)?.close()
+      renderers.delete(id)
+    }
+    workers = kept
+  }
+  programs = next
+  running = Object.fromEntries(next.map((program) => [program.id, running[program.id] ?? wasRunning]))
+  snapshotParts = null
+  snapshotAgain = false
+  requestSnapshot(true)
 }
 
 /** Advance the source time by `length` cycles: boards fed by the source start at once, the others in turn. */
@@ -216,8 +255,8 @@ const ensureLoop = () => {
       cpuAccumulator = driver.frameCycles
     }
     const cpuCycles = Math.floor(cpuAccumulator)
-    // Boards still have steps queued: wait for them instead of running further ahead.
-    if (cpuCycles > 0 && nextStep - lastCompleted - 1 < maxInFlight()) {
+    // Boards still have steps queued: wait for them instead of running further ahead (and before a rewiring).
+    if (cpuCycles > 0 && !pendingRewire && nextStep - lastCompleted - 1 < maxInFlight()) {
       step(cpuCycles)
       cpuAccumulator -= cpuCycles
     }
@@ -239,6 +278,7 @@ const reset = () => {
   workers = null
   generation++
   running = {}
+  pendingRewire = null
   awaitingAck = false
   snapshotParts = null
   snapshotAgain = false
@@ -253,6 +293,11 @@ scope.onmessage = ({ data: message }) => {
       driverName = message.driver
       driver = videoDriverFor(driverName)
       programs = message.programs
+      break
+    // rewire: at once between steps, else once the steps in flight are done (no new step starts meanwhile).
+    case 'rewire':
+      if (steps.size === 0) rewire(message.programs)
+      else pendingRewire = message.programs
       break
     // eeprom: write into the running board (seen on its next EEPROM read) and keep it for later starts.
     case 'eeprom':

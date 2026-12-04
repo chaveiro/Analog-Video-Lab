@@ -92,6 +92,8 @@ export type Board = {
   run(until: number, length: number): void
   /** Append mux switches (in time order) of upstream stage `stage` (0 = next to the source). */
   feedInput(stage: number, writes: MuxWrites): void
+  /** Rewired into another chain: `stages` boards upstream now (their switches follow); the board runs on as it is. */
+  setInputStages(stages: number): void
   /** This board's mux switches since the last call, for the boards downstream. */
   takeWrites(): MuxWrites
   /**
@@ -133,8 +135,78 @@ const MUX_SETTLE_CYCLES = 1
 const OPCODE_SEI = 0x9478
 const OPCODE_RETI = 0x9518
 /** History kept per board, in frames; snapshots carry one frame, which may end a few steps before the board's
- *  time (boards upstream run ahead of the ones they feed). */
-const EVENT_HISTORY_FRAMES = 4
+ *  time (boards upstream run ahead of the ones they feed: up to the chain depth + 2 steps, each up to a frame long
+ *  when the emulators fall behind real time, see labWorker.ts). */
+const EVENT_HISTORY_FRAMES = 8
+
+/**
+ * A board's video input: the source through the mux stages of the boards upstream (stage 0 next to the source), each
+ * stage's switches replayed up to the board's time. Rewiring (another chain) only changes the stages: the board, its
+ * CPU and its output carry on.
+ */
+class VideoInput {
+  count = 0
+  cycles: number[][] = []
+  codes: number[][] = []
+  levels: number[][] = []
+  /** Next switch to apply, per stage. */
+  next = new Int32Array(0)
+  /** Mux code and level in force at each stage. */
+  stageCodes = new Uint8Array(0)
+  stageLevels = new Float32Array(0)
+
+  constructor(stages: number) { this.rewire(stages) }
+
+  /** `stages` stages, each passing the video through until switches of its new upstream board arrive. */
+  rewire(stages: number) {
+    this.count = stages
+    this.cycles = Array.from({ length: stages }, () => [])
+    this.codes = Array.from({ length: stages }, () => [])
+    this.levels = Array.from({ length: stages }, () => [])
+    this.next = new Int32Array(stages)
+    this.stageCodes = new Uint8Array(stages).fill(MUX.video)
+    this.stageLevels = new Float32Array(stages)
+  }
+
+  /** Append the switches (in time order) of stage `stage`. */
+  feed(stage: number, writes: MuxWrites) {
+    if (stage >= this.count) return
+    const cycles = this.cycles[stage]
+    const codes = this.codes[stage]
+    const levels = this.levels[stage]
+    for (let index = 0; index < writes.cycles.length; index++) {
+      cycles.push(writes.cycles[index])
+      codes.push(writes.codes[index])
+      levels.push(writes.levels[index])
+    }
+  }
+
+  /** Apply every switch settled by source time `time`. */
+  advance(time: number) {
+    for (let stage = 0; stage < this.count; stage++) {
+      const cycles = this.cycles[stage]
+      let index = this.next[stage]
+      while (index < cycles.length && cycles[index] + MUX_SETTLE_CYCLES <= time) {
+        this.stageCodes[stage] = this.codes[stage][index]
+        this.stageLevels[stage] = this.levels[stage][index]
+        index++
+      }
+      this.next[stage] = index
+    }
+  }
+
+  /** Drop the switches already applied. */
+  trim() {
+    for (let stage = 0; stage < this.count; stage++) {
+      const applied = this.next[stage]
+      if (applied === 0) continue
+      this.cycles[stage].splice(0, applied)
+      this.codes[stage].splice(0, applied)
+      this.levels[stage].splice(0, applied)
+      this.next[stage] = 0
+    }
+  }
+}
 
 type InterruptConfig = Parameters<CPU['setInterruptFlag']>[0]
 
@@ -420,26 +492,10 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
   }
 
   // Video input: the source through the upstream boards' mux stages, replayed up to this board's time.
-  const stages = config.inputStages
-  const inCycles: number[][] = Array.from({ length: stages }, () => [])
-  const inCodes: number[][] = Array.from({ length: stages }, () => [])
-  const inLevels: number[][] = Array.from({ length: stages }, () => [])
-  const inIndex = new Int32Array(stages)
-  const stageCodes = new Uint8Array(stages).fill(MUX.video)
-  const stageLevels = new Float32Array(stages)
+  const input = new VideoInput(config.inputStages)
   const inputVoltage = () => {
-    const time = st.time
-    for (let stage = 0; stage < stages; stage++) {
-      const cycles = inCycles[stage]
-      let index = inIndex[stage]
-      while (index < cycles.length && cycles[index] + MUX_SETTLE_CYCLES <= time) {
-        stageCodes[stage] = inCodes[stage][index]
-        stageLevels[stage] = inLevels[stage][index]
-        index++
-      }
-      inIndex[stage] = index
-    }
-    return driver.inputVoltageAtCycle(sourcePixels, time, stageCodes, stageLevels, stages)
+    input.advance(st.time)
+    return driver.inputVoltageAtCycle(sourcePixels, st.time, input.stageCodes, input.stageLevels, input.count)
   }
 
   // Board inputs from the video driver: the analog comparator and digital input pins.
@@ -588,14 +644,8 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
       }
       while (st.time < until) stepInstruction(st)
     },
-    feedInput(stage, { cycles, codes, levels }) {
-      if (stage >= stages) return
-      for (let index = 0; index < cycles.length; index++) {
-        inCycles[stage].push(cycles[index])
-        inCodes[stage].push(codes[index])
-        inLevels[stage].push(levels[index])
-      }
-    },
+    feedInput(stage, writes) { input.feed(stage, writes) },
+    setInputStages(stages) { input.rewire(stages) },
     takeWrites() {
       const writes = { cycles: Float64Array.from(outCycles), codes: Uint8Array.from(outCodes), levels: Float32Array.from(outLevels) }
       outCycles = []
@@ -645,14 +695,7 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
       let old = 0
       while (old < audioEvents.length && audioEvents[old].cycle < from) old++
       if (old > 1) audioEvents.splice(0, old - 1)
-      for (let stage = 0; stage < stages; stage++) {
-        const consumed = inIndex[stage]
-        if (consumed === 0) continue
-        inCycles[stage].splice(0, consumed)
-        inCodes[stage].splice(0, consumed)
-        inLevels[stage].splice(0, consumed)
-        inIndex[stage] = 0
-      }
+      input.trim()
     },
     setEeprom(bytes) { eeprom = bytes.slice() },
     loadFirmware(hex) {

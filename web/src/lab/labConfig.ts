@@ -4,7 +4,7 @@ import { mcuPortPins, mcuProfile, parsePortPin, type McuProfile } from '../avr-e
 import type { LabSnapshot, RuntimeProgram } from '../avr-emulator/labRuntime'
 import { EMPTY_TIMELINE, type SignalChain } from '../video-driver/videoDriver'
 import { videoDriverNamed } from '../video-driver/videoStandard'
-import { BOARDS, type BoardManifest, type FirmwareEntry, type FirmwareProgram } from './manifests'
+import { BOARDS, firmwareEntry, type BoardManifest, type FirmwareEntry, type FirmwareProgram } from './manifests'
 import { EMULATOR_SIGNALS, type SignalSupport } from './signals'
 import { boardWiring, type BoardWiring } from './wiring'
 
@@ -16,17 +16,128 @@ import { boardWiring, type BoardWiring } from './wiring'
  */
 
 export const MAX_EMULATORS = 5
-/** The Original picture, as a firmware input. */
+/** The Source TV picture, as a firmware input. */
 export const SOURCE = 'source'
 /** No video input: the board generates its own signal (e.g. the Phasor). */
 export const NO_INPUT = 'none'
-const TV = /^tv[1-5]$/
+/** TV screen number of `name` (tv1 -> 1), or 0 when it is not a TV screen of the lab (tv1..tv`MAX_EMULATORS`). */
+export const tvNumber = (name: string) => {
+  const match = /^tv([1-9]\d*)$/.exec(name)
+  const number = match ? Number(match[1]) : 0
+  return number <= MAX_EMULATORS ? number : 0
+}
+const isTv = (name: string) => tvNumber(name) > 0
+const TV_RANGE = `tv1..tv${MAX_EMULATORS}`
 /** Board phase at power-up per program (source cycles), so boards really have to lock to their input
  *  (firmware/v41-encoder+decoder/sim/harness.py offs_e / offs_d for the first two). */
 const START_PHASES = [123.45, 7.77, 61.3, 211.9, 33.1]
 
 /** Board chosen per program id (the firmware's own board when absent). */
 export type BoardOverrides = Record<string, string>
+
+/** One firmware folder of the loaded chain, with its board choices (by its own program ids). */
+export type ChainLink = { folder: string; boards: BoardOverrides }
+/** A program of a chained firmware: renamed and renumbered, with the folder its images come from. */
+type ChainedProgram = FirmwareProgram & { folder?: string }
+
+/**
+ * Firmware chained one after the other (the first loaded, the others with "Chain firmware"), as one firmware: each
+ * chained one gets the next TV screens (its tvN shifted past the screens used so far), its `source` input becomes
+ * the last screen of the chain so far (the highest TV), its other inputs follow the renumbering, and a program id
+ * already used gets a number (encoder-2, title "Encoded 2"). Board choices are carried over to the new ids.
+ */
+export function chainEntry(links: readonly ChainLink[]): { entry: FirmwareEntry; overrides: BoardOverrides } | { error: string } {
+  const programs: ChainedProgram[] = []
+  const overrides: BoardOverrides = {}
+  const names: string[] = []
+  /** Screen number of a tvN name whatever the limit (resolveLab reports screens past it). */
+  const screen = (name: string) => /^tv\d+$/.test(name) ? Number(name.slice(2)) : 0
+  let first: FirmwareEntry | undefined
+  for (const [index, link] of links.entries()) {
+    const entry = firmwareEntry(link.folder)
+    if (!entry) return { error: `Firmware ${link.folder} not found` }
+    first ??= entry
+    names.push(entry.manifest.name)
+    const used = Math.max(0, ...programs.map((program) => screen(program.output)))
+    const ids = new Set(programs.map((program) => program.id))
+    // Copy number of this folder in the chain (2 for its second time, ...).
+    const copy = links.slice(0, index + 1).filter((each) => each.folder === link.folder).length
+    const renamed = new Map<string, { id: string; number: number | null }>()
+    for (const program of entry.manifest.firmware) {
+      if (!ids.has(program.id)) {
+        renamed.set(program.id, { id: program.id, number: null })
+        continue
+      }
+      let number = Math.max(2, copy)
+      while (ids.has(`${program.id}-${number}`)) number++
+      renamed.set(program.id, { id: `${program.id}-${number}`, number })
+    }
+    const shiftTv = (name: string) => screen(name) ? `tv${screen(name) + used}` : name
+    for (const program of entry.manifest.firmware) {
+      const { id, number } = renamed.get(program.id) ?? { id: program.id, number: null }
+      const suffix = number === null ? '' : ` ${number}`
+      const input = index === 0 ? program.input
+        : program.input === SOURCE ? (used > 0 ? `tv${used}` : SOURCE)
+          : program.input === NO_INPUT ? NO_INPUT
+            : screen(program.input) ? shiftTv(program.input)
+              : renamed.get(program.input)?.id ?? program.input
+      programs.push({
+        ...program,
+        id,
+        name: program.name + suffix,
+        outputName: program.outputName === undefined ? undefined : program.outputName + suffix,
+        input,
+        output: index === 0 ? program.output : shiftTv(program.output),
+        folder: link.folder,
+      })
+      const board = link.boards[program.id]
+      if (board) overrides[id] = board
+    }
+  }
+  if (!first) return { error: 'No firmware' }
+  return {
+    entry: {
+      folder: links.map((link) => link.folder).join(','),
+      path: first.path,
+      manifest: { name: names.join(' → '), description: first.manifest.description, firmware: programs },
+    },
+    overrides,
+  }
+}
+
+/**
+ * TV screens put in `order` (program ids; ids it lacks follow in their screen order): one linear chain, each
+ * program on the next screen (tv1, tv2, ...) and fed by the screen on its left (the first one by the source); a
+ * program with no video input (`none`, e.g. the Phasor) keeps none.
+ */
+export function linearOrder(entry: FirmwareEntry, order: readonly string[]): FirmwareEntry {
+  const screenOf = (program: FirmwareProgram) => /^tv\d+$/.test(program.output) ? Number(program.output.slice(2)) : Infinity
+  const byScreen = [...entry.manifest.firmware].sort((a, b) => screenOf(a) - screenOf(b))
+  const listed = order.flatMap((id) => byScreen.filter((program) => program.id === id))
+  const sorted = [...new Set([...listed, ...byScreen])]
+  const firmware = sorted.map((program, index) => ({
+    ...program,
+    input: program.input === NO_INPUT ? NO_INPUT : index === 0 ? SOURCE : `tv${index}`,
+    output: `tv${index + 1}`,
+  }))
+  return { ...entry, manifest: { ...entry.manifest, firmware } }
+}
+
+/** The chained firmware with the TV screens removed with their × taken out (program ids) and in a dragged order:
+ *  after either, one linear chain (see `linearOrder`); otherwise as the firmware wires them. */
+export function arrangeChain(entry: FirmwareEntry, order: readonly string[] | null, removed: readonly string[]): FirmwareEntry {
+  if (!order && removed.length === 0) return entry
+  const firmware = entry.manifest.firmware.filter((program) => !removed.includes(program.id))
+  return linearOrder({ ...entry, manifest: { ...entry.manifest, firmware } }, order ?? [])
+}
+
+/** Resolve a chain of firmware folders (one folder: that firmware), without the removed screens and in a dragged TV
+ *  order if any, and check it; null if a folder is missing. */
+export function resolveChain(links: readonly ChainLink[], order: readonly string[] | null = null, removed: readonly string[] = []): LabConfig | null {
+  const chained = chainEntry(links)
+  if ('error' in chained) return null
+  return resolveLab(arrangeChain(chained.entry, order, removed), chained.overrides)
+}
 
 export type Severity = 'ok' | 'info' | 'warning' | 'error'
 export type Issue = { severity: Exclude<Severity, 'ok'>; message: string }
@@ -55,6 +166,8 @@ export type LabProgram = {
   /** Position in firmware.json. */
   index: number
   manifest: FirmwareProgram
+  /** Firmware folder its flash / EEPROM images come from (a chained firmware's own). */
+  folder: string
   id: string
   name: string
   boardId: string
@@ -66,7 +179,7 @@ export type LabProgram = {
   videoDriver: string
   audioDriver: string
   mcu: McuProfile | undefined
-  /** TV screen it drives (tv1..tv5) and that screen's title. */
+  /** TV screen it drives (tv1..tv`MAX_EMULATORS`) and that screen's title. */
   output: string
   title: string
   /** Programs upstream of it, source side first (its video input is the last one's output; [] = source). */
@@ -190,9 +303,9 @@ export function resolveLab(entry: FirmwareEntry, overrides: BoardOverrides = {})
   const outputs = new Map<string, FirmwareProgram>()
   for (const program of list) {
     if (ids.has(program.id)) issues.push(issue('error', `Duplicate id ${program.id}`))
-    if (program.id === SOURCE || program.id === NO_INPUT || TV.test(program.id)) issues.push(issue('error', `Id ${program.id} is a screen name`))
+    if (program.id === SOURCE || program.id === NO_INPUT || /^tv\d+$/.test(program.id)) issues.push(issue('error', `Id ${program.id} is a screen name`))
     ids.add(program.id)
-    if (!TV.test(program.output)) issues.push(issue('error', `${program.id}: output ${program.output} is not a TV screen (tv1..tv5)`))
+    if (!isTv(program.output)) issues.push(issue('error', `${program.id}: output ${program.output} is not a TV screen (${TV_RANGE})`))
     else if (outputs.has(program.output)) issues.push(issue('error', `${program.id}: ${program.output} is already the output of ${outputs.get(program.output)?.id}`))
     else outputs.set(program.output, program)
   }
@@ -200,7 +313,7 @@ export function resolveLab(entry: FirmwareEntry, overrides: BoardOverrides = {})
   /** Program feeding `program`, or null for the source (or no input); undefined when the input is not valid. */
   const parentOf = (program: FirmwareProgram): FirmwareProgram | null | undefined => {
     if (program.input === SOURCE || program.input === NO_INPUT) return null
-    if (TV.test(program.input)) return outputs.get(program.input)
+    if (isTv(program.input)) return outputs.get(program.input)
     return list.find((other) => other.id === program.input)
   }
   const chains = new Map<string, string[] | null>()
@@ -246,6 +359,7 @@ export function resolveLab(entry: FirmwareEntry, overrides: BoardOverrides = {})
     return {
       index,
       manifest: program,
+      folder: (program as ChainedProgram).folder ?? entry.folder,
       id: program.id,
       name: program.name,
       boardId,

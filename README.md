@@ -5,6 +5,8 @@ A browser laboratory for analog PAL video (CVBS), and emulator for the preserved
 **Try it online:** <https://chaveiro.github.io/Analog-Video-Lab/> (no install needed). Add `#firmware=<folder>` to
 open a firmware and start it at once, e.g. <https://chaveiro.github.io/Analog-Video-Lab/#firmware=phasor>, and
 `&open=all` (or `firmware`, `emulator`, `scope`, `source`, `documentation`, `about`) to show those panels too.
+**☰ Copy link** copies a link that reopens the lab exactly as it is set up (firmware chain, boards, TV order,
+panels, source, views); TV screens can be dragged into a new chain order.
 
 ![Analog Video Lab: Source TV, encoded and decoded PAL pictures, firmware emulator and full-frame scope](docs/img/analog-video-lab.png)
 
@@ -37,7 +39,8 @@ appears in the lab with no code change:
   pinch, double-click or double-tap a line, or the two-knob range bar); the readout gives time, line, position in the line, zone and
   voltages. With a firmware that handles audio, **Show audio** adds each trace's audio under the video.
 - **Firmware Loader:** pick any firmware folder, see its programs, change the board each runs on, check every firmware
-  pin against the board (and every board signal against the emulator and drivers), load it; replace flash images
+  pin against the board (and every board signal against the emulator and drivers), load it, or chain it after the
+  loaded one (its source input fed by the last TV screen: source → TV1 → TV2 → …); replace flash images
   and edit EEPROMs (bytes or Intel HEX) applied to the running AVRs.
 - **MCU Emulator:** run (▶) / pause (⏸) each program, reset all, runtime metrics (firmware frame rate, dropped frames and
   cycles, mux switches), UI refresh rate, CPU state per program (MCU, clock, board, PC, registers, SREG, ports
