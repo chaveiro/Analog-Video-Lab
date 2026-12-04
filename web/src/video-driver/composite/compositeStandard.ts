@@ -42,9 +42,15 @@ export type CompositeStandard = {
     readonly alternatingV: boolean
     /** Luma weights of R, G, B. */
     readonly luma: { readonly r: number; readonly g: number; readonly b: number }
+    /** Colour difference weights: U = u (B − Y), V = v (R − Y). */
+    readonly differenceWeights: { readonly u: number; readonly v: number }
     /** Colour difference matrix: R − Y = rV·V, G − Y = gU·U + gV·V, B − Y = bU·U. */
     readonly matrix: { readonly rV: number; readonly gU: number; readonly gV: number; readonly bU: number }
+    /** Burst phase, degrees from +U (with an alternating V its V part alternates too: ±this). */
+    readonly burstPhaseDeg: number
   }
+  /** The source encoder (`composite/compositeEncoder.ts`): luma passband and colour difference bandwidth (−3 dB), MHz. */
+  readonly encoder: { readonly lumaMHz: number; readonly chromaMHz: number }
   /** What a real TV accepts (far more than the tolerances): the TV screens (both receivers) lock with these. Widths in
    *  µs, `fieldLines` in lines. */
   readonly receiver: {
@@ -64,7 +70,7 @@ export type Range = readonly [min: number, max: number]
 /**
  * A duration in µs as the lab draws it, and the standard's tolerance for it where it sets one: the allowed range,
  * inclusive (4.7 ± 0.2 µs → `{ us: 4.7, tolerance: [4.5, 4.9] }`). Only the compliance check (the TV screen's
- * Non-standard chip) reads tolerances.
+ * warning sign) reads tolerances.
  */
 export type Duration = { readonly us: number; readonly tolerance?: Range }
 

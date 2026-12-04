@@ -21,6 +21,16 @@ export type ColorMode = 'bw' | 'color'
 /** 2D context a frame is drawn on: a page canvas or an OffscreenCanvas in a render worker. */
 export type FrameContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
+/** How the source's composite is made: the lab's signal `model` (picture luminance, a slow model burst: readable on
+ *  the scope), or the standard's encoder in colour or black and white (a `ColorMode`). */
+export type SourceSignal = 'model' | ColorMode
+
+/** The source at the boards' video inputs: the raster for the signal model (`pixels`; null: no source, mid grey), or
+ *  one frame of the standard encoder's composite (`encoded`, from `CompositeSignalModel.encode`), which wins. */
+export type SourceInput = { readonly pixels: Uint8ClampedArray | null; readonly encoded: Float32Array | null }
+/** No source: the signal model's mid grey. */
+export const NO_SOURCE: SourceInput = { pixels: null, encoded: null }
+
 /** What kind of line it is (the vertical position in the frame). */
 export type LineClass = 'field-sync' | 'vbi' | 'visible' | 'field-blanking'
 /** Where a point sits within a line (coloured on the scope). */
@@ -76,8 +86,9 @@ export interface VideoStandardDriver {
 
   /**
    * Renders the end of a firmware chain as a video frame. `key` names the screen (receiver state such as the
-   * vertical roll is kept per key). Returns the TV receiver's lock state (TV view), or null where no receiver
-   * is modelled (raw view).
+   * vertical roll is kept per key). The source alone (`chain` empty) made by the standard's encoder (`source` not
+   * 'model') is decoded from that composite, as a TV fed by the encoder shows it. Returns the TV receiver's lock state
+   * (TV view), or null where no receiver is modelled (raw view).
    */
   drawFrame(
     ctx: FrameContext,
@@ -86,6 +97,7 @@ export interface VideoStandardDriver {
     displayMode: DisplayMode,
     colorMode: ColorMode,
     key: string,
+    source: SourceSignal,
   ): ReceiverLock | null
 }
 
@@ -104,15 +116,19 @@ export interface CompositeSignalModel {
   // Voltage – the only voltage output of a driver. Scope traces and every
   // voltage readout use it, so a readout always equals the plotted trace.
   // `pixels`: RGBA source raster (rasterWidth × rasterHeight), null = mid grey.
-  /** Signal at (line, u) at the end of `chain` (`[]` = the source). */
-  signalAt(chain: OutputChain, line: number, u: number, pixels: Uint8ClampedArray | null): SignalSample
+  /** Signal at (line, u) at the end of `chain` (`[]` = the source), the source made as `source` says (the encoder's
+   *  plain samples: the sample period holding that time). */
+  signalAt(chain: OutputChain, line: number, u: number, pixels: Uint8ClampedArray | null, source: SourceSignal): SignalSample
 
   /**
    * Composite voltage at a board's video input (e.g. X1 pin 20: pin 20 of the input SCART connector X1) at a
    * source cycle: the source through the first `stages` board output stages (`codes` / `levels`, source side first).
    * Read by the firmware comparator on every `in ACSR`, so it must not allocate.
    */
-  inputVoltageAtCycle(pixels: Uint8ClampedArray | null, cycle: number, codes: ArrayLike<OutputCode>, levels: ArrayLike<number>, stages: number): number
+  inputVoltageAtCycle(source: SourceInput, cycle: number, codes: ArrayLike<OutputCode>, levels: ArrayLike<number>, stages: number): number
+
+  /** One frame of the standard encoder's composite of `pixels` (`SourceInput.encoded`): a new array. */
+  encode(pixels: Uint8ClampedArray | null, colorMode: ColorMode): Float32Array
 }
 
 /** A driver with a composite signal model. */

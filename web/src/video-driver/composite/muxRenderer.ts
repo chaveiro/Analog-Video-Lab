@@ -2,9 +2,9 @@ import { OUTPUT, isFixedOutput, isInvertingOutput, mirroredVoltage, stageVoltage
 import { switchIndexAt, type OutputChain } from '../../board-driver/outputTimeline'
 import { clamp } from '../../math'
 import type { ColorMode, DisplayMode, FrameContext, ReceiverLock } from '../videoDriver'
-import { CLEAN, DEFAULT_LUMINANCE, MODEL_SUBCARRIER_RAD_PER_LINE, type CompositeSignal } from './compositeSignal'
+import { DEFAULT_LUMINANCE, MODEL_SUBCARRIER_RAD_PER_LINE, type CompositeSignal } from './compositeSignal'
 import type { CompositeRaster } from './compositeRaster'
-import type { CompositeTiming } from './compositeTiming'
+import { CLEAN, type CompositeTiming } from './compositeTiming'
 import type { createMuxSync } from './muxSync'
 
 /**
@@ -60,7 +60,8 @@ export function createMuxRenderer(
   const burstMiddle = (lineZones[BURST_ZONE].start + lineZones[BURST_ZONE].end) / 2
   const ACTIVE_ZONE = zoneIndexOf.get('active-video') as number
   const GREY = DEFAULT_LUMINANCE * 255
-  const { cleanPart, cleanVoltage } = signal
+  const { cleanPart } = timing
+  const { cleanVoltage } = signal
 
   /** Display brightness 0..1: raw view plots voltage, TV view maps black..peak white. */
   const displayLevel = (voltage: number, tv: boolean) =>

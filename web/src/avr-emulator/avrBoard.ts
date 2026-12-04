@@ -4,7 +4,7 @@ import { mcuProfile, parsePortPin, type McuProfile, type TimerInterrupt } from '
 import { EventLog } from './eventLog'
 import { OUTPUT, isConnectedOutput } from '../board-driver/boardOutput'
 import type { OutputTimeline } from '../board-driver/outputTimeline'
-import type { VideoStandardDriver } from '../video-driver/videoDriver'
+import { NO_SOURCE, type SourceInput, type VideoStandardDriver } from '../video-driver/videoDriver'
 import { boardDriverNamed } from '../board-driver/boardDrivers'
 import { createOutputState, type BoardMcu, type InputSlicer, type PinWave } from '../board-driver/boardDriver'
 import type { BoardWiring, PortBit } from '../lab/wiring'
@@ -89,7 +89,7 @@ export type Board = {
   readonly id: string
   /** Source time this board has reached. */
   time(): number
-  setSource(pixels: Uint8ClampedArray | null): void
+  setSource(source: SourceInput): void
   /** Run until source time `until`; `length` is this step's span (time a paused board missed is skipped). */
   run(until: number, length: number): void
   /** Append mux switches (in time order) of upstream stage `stage` (0 = next to the source). */
@@ -363,7 +363,7 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
   const timer0Overflow = timerInterrupt(timer0.overflow, timer0.tifr, timer0.timsk)
   const timer0Compare = timer0.ctc ? timerInterrupt(timer0.ctc.compare, timer0.tifr, timer0.timsk) : null
   let eeprom = Uint8Array.from(config.eeprom)
-  let sourcePixels: Uint8ClampedArray | null = null
+  let source: SourceInput = NO_SOURCE
   const TCNT0 = timer0.tcnt
 
   const bitHigh = (bit: { index: number; mask: number } | null) => bit !== null && (ports[bit.index] & bit.mask) !== 0
@@ -499,7 +499,7 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
   const input = new VideoInput(config.inputStages)
   const inputVoltage = () => {
     input.advance(st.time)
-    return composite ? composite.inputVoltageAtCycle(sourcePixels, st.time, input.stageCodes, input.stageLevels, input.count) : 0
+    return composite ? composite.inputVoltageAtCycle(source, st.time, input.stageCodes, input.stageLevels, input.count) : 0
   }
 
   // Board inputs (board driver) from the voltage at the video input: the analog comparator and digital input pins.
@@ -638,7 +638,7 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
   return {
     id: config.id,
     time: () => st.time,
-    setSource(pixels) { sourcePixels = pixels },
+    setSource(next) { source = next },
     run(until, length) {
       // Time spent paused is skipped (the chip was frozen, the watchdog too).
       const pausedFor = until - length - st.time

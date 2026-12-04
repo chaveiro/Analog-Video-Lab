@@ -4,9 +4,15 @@ import { inRanges, lineInSequence, rangeEnd, type CompositeStandard, type Durati
 
 /**
  * Timing of a composite standard on the lab's source time axis: line / frame lengths in ticks, the horizontal zones,
- * what each line is (field sync, VBI, picture), where the composite sits at sync level, and the levels.
+ * what each line is (field sync, VBI, picture), where the composite sits at sync level, what each point of the clean
+ * composite carries, and the levels.
  */
 export type CompositeTiming = ReturnType<typeof createCompositeTiming>
+
+/** What the clean composite carries at a point: sync tip, blanking (field sync lines, porches), the burst, black
+ *  (active video of lines without picture) or the picture. */
+export const CLEAN = { sync: 0, blanking: 1, burst: 2, black: 3, picture: 4 } as const
+export type CleanPart = (typeof CLEAN)[keyof typeof CLEAN]
 
 export function createCompositeTiming(standard: CompositeStandard) {
   const { lines, lineUs, ticksPerUs } = standard
@@ -94,6 +100,20 @@ export function createCompositeTiming(standard: CompositeStandard) {
   /** True while the composite sits at sync tip at (line, u). */
   const inSync = (line: number, u: number): boolean => inSyncSince(line, u * lineUs - hSyncUs, lineZone(u) === 'sync-tip')
 
+  /** Part of the clean composite at a point: at sync level (`inSyncSince`), its line's class, in the burst zone of a
+   *  line with burst, in active video. */
+  function cleanPart(sync: boolean, type: LineClass, burst: boolean, activeVideo: boolean): CleanPart {
+    if (sync) return CLEAN.sync
+    if (type === 'field-sync') return CLEAN.blanking
+    if (burst) return CLEAN.burst
+    if (!activeVideo) return CLEAN.blanking
+    return type === 'visible' ? CLEAN.picture : CLEAN.black
+  }
+
+  /** Part of the clean composite at (line, u), in line zone `zone`. */
+  const cleanPartAt = (line: number, u: number, zone: LineZone = lineZone(u)): CleanPart =>
+    cleanPart(inSyncSince(line, u * lineUs - hSyncUs, zone === 'sync-tip'), lineClass(line), zone === 'color-burst' && burstBlanked[line] !== 1, zone === 'active-video')
+
   /** What the scope cursor is on: the vertical sync pulses, the picture, VBI data or a horizontal zone. */
   function lineZoneName(line: number, u: number): string {
     const position = u * lineUs - hSyncUs >= halfLineUs ? line + 0.5 : line
@@ -108,6 +128,6 @@ export function createCompositeTiming(standard: CompositeStandard) {
   return {
     standard, lines, lineUs, halfLineUs, ticksPerUs, lineCycles, frameCycles,
     lineZones, active, hSyncUs, lineSync, lineSyncUs, fieldSyncPulses, levels, lineZone, lineClass, inSync, inSyncSince, lineZoneName,
-    burstBlanked, equalizingHalfLines, fieldSyncHalfLines,
+    cleanPart, cleanPartAt, burstBlanked, equalizingHalfLines, fieldSyncHalfLines,
   }
 }

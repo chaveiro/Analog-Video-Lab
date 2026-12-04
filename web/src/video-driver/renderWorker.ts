@@ -1,11 +1,12 @@
 import { EMPTY_TIMELINE, type OutputTimeline } from '../board-driver/outputTimeline'
 import { videoDriverFor } from './videoDrivers'
-import type { ColorMode, DisplayMode } from './videoDriver'
+import type { ColorMode, DisplayMode, SourceSignal } from './videoDriver'
 
 /**
- * Renders one TV screen (the output of one firmware program) on an OffscreenCanvas, off the UI thread.
- * Inputs: view settings, the screen's signal path and source pixels from the UI; output timelines straight from
- * the firmware worker over a MessageChannel (they never pass through the UI thread).
+ * Renders one TV screen (the output of one firmware program, or the Source TV) on an OffscreenCanvas, off the UI
+ * thread. Inputs: view settings, the screen's signal path and source pixels from the UI; output timelines straight
+ * from the firmware worker over a MessageChannel (they never pass through the UI thread). The Source TV (an empty
+ * signal path) needs no timelines: it draws when its source or view changes.
  */
 
 type WorkerScope = {
@@ -21,6 +22,8 @@ export type RenderView = {
   chain: string[]
   displayMode: DisplayMode
   colorMode: ColorMode
+  /** How the source's composite is made (the Source TV decodes the standard encoder's). */
+  signal: SourceSignal
 }
 
 /** UI → render worker. */
@@ -69,9 +72,9 @@ const scheduleDraw = () => {
   scheduled = true
   setTimeout(() => {
     scheduled = false
-    if (!context || !view || !timelines) return
+    if (!context || !view || (!timelines && view.chain.length > 0)) return
     const chain = view.chain.map((id) => timelines?.[id] ?? EMPTY_TIMELINE)
-    const lock = videoDriverFor(view.driver).drawFrame(context, chain, pixels, view.displayMode, view.colorMode, view.screen)
+    const lock = videoDriverFor(view.driver).drawFrame(context, chain, pixels, view.displayMode, view.colorMode, view.screen, view.signal)
     frames++
     const message: RenderLockMessage = { type: 'lock', vertical: lock?.vertical ?? null, notes: lock?.notes ?? [] }
     const key = `${message.vertical}|${message.notes.join('|')}`

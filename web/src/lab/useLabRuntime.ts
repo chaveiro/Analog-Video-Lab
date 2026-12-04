@@ -3,6 +3,7 @@ import { erasedEeprom } from '../avr-emulator/avrBoard'
 import { parseEepromHex } from '../avr-emulator/ihex'
 import type { LabSnapshot, RunState } from '../avr-emulator/labRuntime'
 import type { LabReply, LabRequest } from '../avr-emulator/labWorker'
+import type { SourceSignal } from '../video-driver/videoDriver'
 import { firmwareEntry, readFirmwareFile } from './manifests'
 import { arrangeChain, chainEntry, orderWithLastLink, resolveLab, runtimePrograms, tvNumber, type BoardOverrides, type ChainLink, type LabConfig, type LabProgram } from './labConfig'
 import { LINK_MODE } from '../pageLink'
@@ -65,13 +66,15 @@ export function eepromFromHex(text: string, size: number): Uint8Array<ArrayBuffe
   return bytes
 }
 
-export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
+export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef, sourceSignal }: {
   setStatus: (message: string) => void
   uiFps: number
   /** The CPU stats view is open: snapshots carry the boards' CPU state (otherwise it is not taken). */
   cpuStats: boolean
   /** Latest source frame, handed to a new firmware worker. */
   sourcePixelsRef: { readonly current: Uint8ClampedArray | null }
+  /** How the source's composite is made for the boards (the Source TV's signal toggles). */
+  sourceSignal: SourceSignal
 }) {
   const [loaded, setLoadedState] = useState<LoadedFirmware | null>(null)
   /** Mirror of `loaded` for actions that run right after a load (before React re-renders). */
@@ -85,6 +88,7 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
   const workerRef = useRef<Worker | null>(null)
   const uiFpsRef = useRef(uiFps)
   const cpuStatsRef = useRef(cpuStats)
+  const sourceSignalRef = useRef(sourceSignal)
 
   const setLoaded = (update: (current: LoadedFirmware | null) => LoadedFirmware | null) => {
     loadedRef.current = update(loadedRef.current)
@@ -136,10 +140,7 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
     setRunningEeprom({ ...current.eeprom })
     post({ type: 'fps', fps: uiFpsRef.current })
     post({ type: 'details', status: cpuStatsRef.current })
-    if (sourcePixelsRef.current) {
-      const transfer = sourcePixelsRef.current.slice()
-      post({ type: 'source', pixels: transfer.buffer }, [transfer.buffer])
-    }
+    postSource(sourcePixelsRef.current)
     return worker
   }
 
@@ -364,13 +365,16 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
   /** New source frame for the boards (a copy is transferred); null = no source (the default grey picture). */
   const postSource = (pixels: Uint8ClampedArray | null) => {
     if (!workerRef.current) return
-    if (!pixels) {
-      post({ type: 'source', pixels: null })
-      return
-    }
-    const transfer = pixels.slice()
-    post({ type: 'source', pixels: transfer.buffer }, [transfer.buffer])
+    const transfer = pixels?.slice() ?? null
+    post({ type: 'source', pixels: transfer?.buffer ?? null, signal: sourceSignalRef.current }, transfer ? [transfer.buffer] : [])
   }
+
+  // Another source signal: the boards get the current frame made that way.
+  useEffect(() => {
+    if (sourceSignalRef.current === sourceSignal) return
+    sourceSignalRef.current = sourceSignal
+    postSource(sourcePixelsRef.current)
+  }, [sourceSignal, sourcePixelsRef])
 
   // Snapshot rate only: the firmware keeps running in real time in the worker.
   useEffect(() => {

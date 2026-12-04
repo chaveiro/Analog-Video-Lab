@@ -84,6 +84,17 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 ### Video panels
 
 - **Source TV:** the source as loaded (still image or `<video>`), with a cross showing the point under the scope cursor (drawn inverted from the picture under it, so it shows on any background). The TV screens show the same cross: in TV view on the picture, in raw view on the full line and every line.
+  Its **PAL** button (dimmed while off) picks how the source's composite is made (this session only):
+  - **Off** (default): the lab's signal model, picture luminance and a slow model burst, readable on the scope.
+  - **On**: the standard's encoder, a studio encoder (`composite/compositeEncoder.ts`, below). The Source TV then
+    shows that composite as a colour TV decodes it (the composite receiver, in its own render worker; the player plays
+    on hidden), the boards' video inputs (X1 pin 20) read its samples (the real 4.43 MHz subcarrier on the picture,
+    the burst), and the scope plots its plain samples (aliasing shows when zoomed out). The TV screens of 4051 boards
+    are then decoded from the real signal too: the encoded frame through every board's output stages (inverting
+    paths mirror the subcarrier with the picture), into the composite receiver, as a TV on the decoder's output shows
+    it. **Color / B&W** (left of PAL while it is on) makes a colour or a black and white signal (Y' only,
+    no burst: the TV's colour killer). NTSC will use the same buttons. A playing video source also has an
+    **Audio / Muted** button: the Source TV panel's sound with an audio firmware, else the player's (☰ **Sound**).
 - **One TV screen per firmware program** (`tv1`..`tv5`, in screen order), titled from the program's `outputName`
   (e.g. *Encoded* / *Decoded* for the V41 or CV11 encoder + decoder, *Overlay*, *Phasor*). Each picture is rebuilt only from
   the mux switching of the boards on its signal path (from the source to that program), or, for a board that makes
@@ -130,11 +141,13 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   line sync that comes early or late (within 8 µs, e.g. the V41 encoder v2's blocks 2.4 µs early) is
   followed like a TV's horizontal AFC does: those lines shift by that offset, steadily. **Raw** is
   never moved.
-- **Non-standard PAL** chip (TV view, top left): the signal departs from the standard (the tolerances in
+- **Warning sign** (TV screens, first of the panel tools): the signal departs from the standard (the tolerances in
   `palStandard.ts`, next to each duration: 4.5–4.9 µs line syncs, 2.25–2.45 µs equalizing and 27.2–27.4 µs broad
-  pulses; 5 equalizing + 5 broad + 5
-  equalizing pulses per field sync, interlaced 312.5-line fields); its tooltip lists how (e.g. the Phasor: progressive
-  312-line fields, 30 µs broad pulses, 6 pre-equalizing pulses). The TV still shows what it can lock to.
+  pulses; 5 equalizing + 5 broad + 5 equalizing pulses per field sync, interlaced 312.5-line fields; on picture
+  lines a 1.2–1.52 µs front porch, a 2.02–2.48 µs burst when there is one, a 52–52.3 µs active line). Clicking it
+  opens a window listing how (e.g. the Phasor: progressive 312-line fields, 30 µs broad pulses, 6 pre-equalizing
+  pulses; the V41 encoder: a 0.3 µs front porch, a 52.9 µs active line), with a Close button (or Esc). The TV still
+  shows what it can lock to.
 - The label under each picture gives the source (preset, kind, host, raster) or, on a TV screen, the output format
   with the frames its render worker draws per second (TV1 · PAL 625 / 50i · 720×576 · 25.0 fps; at most the UI
   refresh rate, 0 while paused or off screen), then the firmware, program and board it shows (TV Cabo V41 Encoder +
@@ -200,7 +213,9 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 - One continuous trace of the whole frame (625 lines × 64 µs ≈ 40 ms) for **Source TV** and **every TV screen**
   (one checkbox each in the left menu, labelled with the screen title; a screen's trace is drawn while its program
   outputs valid video), with line zones shaded (front porch, sync tip, breezeway, burst,
-  back porch, active video, right blanking) and line boundaries marked.
+  back porch, active video, right blanking) and line boundaries marked. With the Source TV on **PAL** the traces
+  start from the encoder's samples (each point shows the 4 fsc sample holding that time: the subcarrier aliases when
+  zoomed out, a line shows its cycles).
 - Zoom from the full frame to a single line: mouse wheel (around the pointer), **double-click** a line (zoom to
   that line), drag to pan, or the **range bar** (two knobs for the left and right edge, drag the window between
   them, click the track to centre it, **Full frame** to reset).
@@ -320,7 +335,9 @@ Step by step:
    nothing keeps showing the previous source's last frame while the new one loads.
 2. **Raster → clean composite.** The PAL driver turns any `(line, u)` point (line 1–625, `u` = 0..1 of the 64 µs
    line) into a voltage: sync and equalizing / broad pulses, burst, blanking, black and Rec. 601 luminance of the
-   raster pixel shown at that point (fields interlaced: lines 23–310 → even rows, 336–622 → odd rows).
+   raster pixel shown at that point (fields interlaced: lines 23–310 → even rows, 336–622 → odd rows). With the
+   Source TV on **PAL**, the standard's encoder makes the frame instead (an encoder worker, below), and every point
+   is one of its samples.
 3. **Encoder input.** When the encoder firmware reads `ACSR`, the comparator output `ACO` is the clean composite at
    the encoder's own clock time compared with the sync slice level (midway between sync tip and blanking).
 4. **Encoder output.** Every port write is recorded; a write to a port carrying the board's mux select lines (V41:
@@ -368,14 +385,17 @@ flowchart LR
   subgraph B2["boardWorker.ts (program 2, e.g. decoder)"]
     BD2["avrBoard.ts"]
   end
-  subgraph R["renderWorker.ts (one per TV screen)"]
+  subgraph R["renderWorker.ts (one per TV screen, and the Source TV on PAL)"]
     C1["OffscreenCanvas"]
   end
+  ENCW["encoderWorker.ts<br/>(Source TV on PAL)"]
   FF["FFmpeg WASM worker"]
 
   PLAYER -->|"frames"| APP
   APP -->|"configure · start · stop · reset · source · fps · eeprom · firmware · renderer · ack"| LW
   LW -->|"snapshot (typed arrays transferred)"| APP
+  LW -->|"encode (latest frame)"| ENCW
+  ENCW -->|"encoded frame"| LW
   LW -->|"start · step (upstream mux switches) · snapshot · source · eeprom · firmware"| B1
   LW -->|"start · step · snapshot · …"| B2
   B1 -->|"stepped (its mux switches) · snapshot"| LW
@@ -391,6 +411,10 @@ flowchart LR
   the panels only see program ids, names and snapshots.
 - **labWorker.ts:** the firmware worker: the real-time loop, the signal path between the boards and the snapshots.
   It runs no CPU itself.
+- **encoderWorker.ts (Source TV on PAL):** encodes source frames with the standard's encoder for the boards' video
+  inputs, off the firmware worker's loop (tens of ms a frame). One request is in flight; the firmware worker then asks
+  again with the latest frame, so frames that come faster than they encode are dropped. Each board worker gets a copy
+  of the encoded frame.
 - **boardWorker.ts (one per program, up to five):** one board each. A step brings the source time to run to and the
   mux switches of every board upstream of it for that span (its video input), so the boards of a chain run in
   parallel, each a step behind the board feeding it.
@@ -398,7 +422,8 @@ flowchart LR
   (`drawFrame`) on an OffscreenCanvas transferred from the panel. Mux timelines reach it directly from the firmware
   worker over a `MessageChannel`, bypassing the UI thread; draws are coalesced so a late draw renders the newest
   frame, never a backlog. While its canvas is off screen (an `IntersectionObserver` in the panel sends `visible`)
-  it draws nothing; back on screen it draws the latest frame at once.
+  it draws nothing; back on screen it draws the latest frame at once. The Source TV on **PAL** has one too (an empty
+  chain, no timelines): it encodes each new source frame and decodes it with the composite receiver.
 - **FFmpeg worker:** `@ffmpeg/ffmpeg` with the core in `public/ffmpeg/` (loaded through blob URLs); conversions are queued.
 
 ### One frame through the system
@@ -437,7 +462,7 @@ sequenceDiagram
 | `configure` | video driver name, programs (`RuntimeProgram`: id, MCU, clockHz, HEX, EEPROM, board wiring, chain, start phase) | Drops running boards; used when the boards are created. |
 | `start` / `stop` | optional program `id` | Start or pause one program or all; `start` creates the board workers on first use. |
 | `reset` | – | Drop every board, counters and the loop. |
-| `source` | RGBA `ArrayBuffer` (transferred), or `null` = no source | New source raster (a copy goes to every board); `null` drops it (default grey picture). |
+| `source` | RGBA `ArrayBuffer` (transferred), or `null` = no source; `signal` (`model`, or the encoder's `color` / `bw`) | New source raster; `null` drops it (default grey picture). Model: a copy of the raster goes to every board. Encoder: the frame goes to the encoder worker, and its composite to every board when encoded. |
 | `fps` | UI refresh rate | Snapshot rate. |
 | `details` | `status` | Whether snapshots carry each board's CPU state (on only while CPU stats are shown). |
 | `ack` | – | The last snapshot has been drawn; another may be sent. |
@@ -458,19 +483,20 @@ and shows the message as *Firmware worker error*).
 | `channel` | `MessagePort` that receives `{ type: 'timelines', timelines }` (by program id) from the firmware worker |
 | `source` | RGBA `ArrayBuffer`, or `null` = no source (default grey picture) |
 | `visible` | `on`: the screen's canvas is on screen (off screen nothing is drawn) |
-| `view` | video driver name, screen (program id), chain (program ids from the source to the screen), display mode (`tv` / `raw`), colour mode (`color` / `bw`) |
+| `view` | video driver name, screen (program id, `source` for the Source TV), chain (program ids from the source to the screen; empty for the Source TV), display mode (`tv` / `raw`), colour mode (`color` / `bw`), source `signal` |
 
 The render worker answers `lock` (`vertical`: the TV receiver's vertical hold, `null` in raw view; `notes`: where the
-signal departs from the norm, for the *Non-standard* chip) when either changes, and every second `fps` (frames it
-drew in that second, for the label under the screen).
+signal departs from the standard's tolerances, for the warning sign) when either changes, and every second `fps`
+(frames it drew in that second, for the label under the screen). The panel re-renders on a change of the notes only.
 
 | Message (labWorker → boardWorker) | Payload | Effect |
 |---|---|---|
-| `start` | `BoardConfig`, video driver name, source pixels | Create the board. |
+| `start` | `BoardConfig`, video driver name, source (`pixels` raster or `encoded` frame buffers) | Create the board. |
 | `step` | step number, `until`, `length`, `run`, one `OutputWrites` per upstream board (typed arrays, transferred) | Feed the inputs, run to `until` if `run`; answers `stepped` with its own output switches. |
 | `snapshot` | `until`, `frozen` (paused), `status` (take the CPU state) | Answers with the board's state at the end of the step that reached `until` (when frozen, its latched video input over the whole frame). |
 | `rewire` | `inputStages` | The board's video input now has that many upstream stages (board, CPU and output carry on). |
-| `source` / `eeprom` / `firmware` | as from the UI | For that board. |
+| `source` | `pixels` (raster, signal model) or `encoded` (the encoder's frame, Float32Array samples) | The board's video input source (`SourceInput`). |
+| `eeprom` / `firmware` | as from the UI | For that board. |
 
 ### Real-time loop and back-pressure
 
@@ -617,8 +643,9 @@ decoder path (32× oversampling cost 7%; rounding the switch times to 4× sample
 
 A video driver implements `VideoStandardDriver` ([src/video-driver/videoDriver.ts](src/video-driver/videoDriver.ts)):
 time base, raster, positions and `drawFrame` for every standard, plus `composite` (levels, line zones, `signalAt`,
-`inputVoltageAtCycle`) for composite ones – the scope and the boards' video inputs need it, so a driver without it
-has no scope and no video-derived board inputs.
+`inputVoltageAtCycle`, `encode`) for composite ones – the scope and the boards' video inputs need it, so a driver
+without it has no scope and no video-derived board inputs. The source's composite is a `SourceSignal`: `model` (the
+signal model) or the encoder's `color` / `bw`; the boards get a `SourceInput` (the raster, or an encoded frame).
 [src/video-driver/videoDrivers.ts](src/video-driver/videoDrivers.ts) registers them by the name a board.json gives in
 `videoDriver`. Composite standards are data: every PAL number lives in
 [src/video-driver/pal/palStandard.ts](src/video-driver/pal/palStandard.ts) (a `CompositeStandard`), and
@@ -628,12 +655,13 @@ only the standard:
 | Module | Role |
 |---|---|
 | `compositeStandard.ts` | the `CompositeStandard` type, line ranges |
-| `compositeTiming.ts` | source time axis, line zones, line classes, sync tips, the levels (sync slice) |
+| `compositeTiming.ts` | source time axis, line zones, line classes, sync tips, what each point of the clean composite carries (`CLEAN` parts, `cleanPartAt`), the levels (sync slice) |
 | `compositeRaster.ts` | raster rows of the picture lines, raw / TV screen rows |
-| `compositeSignal.ts` | the composite of the source and through board stages: the clean composite (`cleanPart` / `cleanVoltage`, also used by the renderer), scope (`signalAt`), board inputs (`inputVoltageAtCycle`) |
+| `compositeSignal.ts` | the composite of the source and through board stages: the clean composite (`cleanVoltage`, also used by the renderer) or the encoder's, scope (`signalAt`), board inputs (`inputVoltageAtCycle`), `encode` |
+| `compositeEncoder.ts` | the standard's encoder (a studio encoder): the raster as the composite at 4 fsc |
 | `syncSeparator.ts` | the TV screens' sync separator (real-TV `receiver` ranges) and the compliance check (the standard's tolerances) |
 | `muxSync.ts`, `muxRenderer.ts` | TV screen of board chains on the source |
-| `compositeReceiver.ts` | TV screen of chains with a generator board (decoded from the voltage) |
+| `compositeReceiver.ts` | TV screen of chains with a generator board, and of every chain on the encoded source (Source TV on PAL; decoded from the voltage) |
 | `verticalHold.ts` | the TV's vertical oscillator (picture roll), shared by both screens |
 | `compositeDriver.ts` | builds the driver from a standard |
 
@@ -650,7 +678,7 @@ board output with several channels, its own renderer and scope channels.
 | Raster | 720×576 over the 52 µs active line, fields 23–310 and 336–622 interlaced |
 | Sync slice | midway between sync tip and blanking (0.15 V): the boards' sync slicers and the TV's sync separator |
 | Receiver (real TV) | line syncs 3.5–6.5 µs, equalizing 1.5–3.5 µs, broad ≥ 20 µs, field syncs 310–315 lines apart, line syncs followed within 8 µs |
-| Tolerances (compliance chip only; each with its duration in `palStandard.ts`) | line sync 4.7 ± 0.2 µs, equalizing 2.35 ± 0.1 µs, broad 27.3 ± 0.1 µs; front porch 1.2–1.52 µs, burst 2.02–2.48 µs, active line 52–52.3 µs (in the data, not checked); 5 + 5 + 5 equalizing / broad / equalizing pulses per field sync (from the sequences), interlaced 312.5-line fields |
+| Tolerances (warning sign only; each with its duration in `palStandard.ts`) | line sync 4.7 ± 0.2 µs, equalizing 2.35 ± 0.1 µs, broad 27.3 ± 0.1 µs; front porch 1.2–1.52 µs, burst 2.02–2.48 µs, active line 52–52.3 µs (medians of every 24th picture line: the mux model from the chain's switch codes, the composite receiver the burst only, from the subcarrier amplitude); 5 + 5 + 5 equalizing / broad / equalizing pulses per field sync (from the sequences), interlaced 312.5-line fields |
 
 Board output codes (`board-driver/boardOutput.ts`; board.json `mux.inputs[].signal` names, mapped by `mux4051.ts`,
 are the ids stored in output timelines; board level, shared by all video drivers).
@@ -672,9 +700,27 @@ A screen's signal is the clean composite through the output stages of its chain,
 encoder, then decoder). Colour in the pictures is a visual model of how a TV decodes the inverting path: an odd
 number of inverting stages on the picture inverts luma and chroma (a negative); on the line's burst it turns the
 TV's colour reference half a turn, so chroma is decoded inverted (complementary hues, each channel 2·Y − channel);
-both give normal hues on an inverted luma. A correctly decoded chain shows the source's colours unchanged. The real
-4.43 MHz subcarrier is
-not modelled for the source (it would alias on the canvases).
+both give normal hues on an inverted luma. A correctly decoded chain shows the source's colours unchanged. The signal
+model does not carry the real 4.43 MHz subcarrier (it would alias on the canvases); the standard's encoder does.
+
+**Encoder** (`video-driver/composite/compositeEncoder.ts`, the Source TV's **PAL**): a studio encoder after BT.1700
+Part B, Table 1, sampled at 4 fsc (1135 samples a line, 17.734375 MHz; sample *n* of a frame at (*n* + ½) sample
+periods):
+
+| Stage | Model |
+|---|---|
+| Y' (item 8) | 0.299 R' + 0.587 G' + 0.114 B', resampled from the 720-pixel raster (13.85 MHz over the active line) by a Kaiser-windowed sinc: flat (±0.1 dB) to 6 MHz (`encoder.lumaMHz`; item 4 sets no studio limit, D / K transmit 6 MHz), 40 dB down from the raster's first image (7.85 MHz); 18 taps |
+| U', V' (item 9) | 0.493 (B' − Y'), 0.877 (R' − Y'), each through a Gaussian low-pass, −3 dB at 1.3 MHz (`encoder.chromaMHz`), −28 dB at 4 MHz (item 10c: < 3 dB at 1.3 MHz, > 20 dB at 4 MHz), no ringing; 10 taps |
+| C (item 10d) | U' sin ωt ± V' cos ωt, V' changing sign line by line (+ on odd lines, item 10f); on the 4 fsc grid one term is zero at each sample (U' on odd samples, V' on even ones) |
+| Composite | black + (Y' + C) × 0.7 V, made apart as for S-Video and added (no luma notch: the receiver separates them); sync, blanking, equalizing / broad pulses from the standard's timing; burst 300 mV p-p at ±135° to U' (item 10e, `colour.burstPhaseDeg`) except on the burst-blanked lines |
+| B&W | Y' only, no burst |
+
+The frame's sync, blanking and burst are built once per colour mode; a frame fills only the picture lines, one filter
+tap at a time over a whole line. The scope's `signalAt` works one sample out without encoding the frame, summing in
+the same order, so its samples equal the frame's (the regression test checks it). Decoded by the composite receiver,
+EBU bars come back exact and the picture is standard (no warning sign); a 4 MHz multiburst shows the cross-colour of
+a notch decoder, as on a real PAL TV. Cost: about 60 ms a colour frame (40 ms B&W) on the development VM, in the
+encoder worker and the Source TV's render worker.
 
 **Composite receiver** (`video-driver/composite/compositeReceiver.ts`): a chain with a generator stage (a board that makes its whole
 signal, e.g. the Phasor) is decoded from the voltage, as a colour TV does, instead. The frame is sampled at 4 ×
@@ -688,7 +734,12 @@ worked out only on the picture lines of the field(s) shown (half the frame for t
 raw view decodes every line. Per line: clamp and burst vector over a burst gate of 7 cycles (28 samples) that
 opens after the line sync's trailing edge, centred on the standard's burst, as a TV's burst gate does: the
 Phasor's burst comes early and is 10 cycles long, so a fixed, longer window (the earlier 0H + 4.7 µs, 64
-samples) read it 40 % too weak and ACC over-saturated the picture 1.75×. Luma has a fixed gain from the clamp (no
+samples) read it 40 % too weak and ACC over-saturated the picture 1.75×. The clamp and the gate use only the back
+porch samples within 0.25 V of the black level the line's sync tip implies (the V41 decoder puts 1.0 V and 0 V
+pulses in the back porch of some lines: averaged in, they darkened every other line); a burst the gate misses (the
+V41 decoder's syncs come 2.4 µs early) is searched for over 5 µs after the sync. The encoded source repeats, so it
+is decoded from 9.25 lines after a field sync (in the vertical blanking: no sync group or picture line is split by
+the buffer's ends; a picture past the end goes on at the start). Luma has a fixed gain from the clamp (no
 AGC on the sync depth: a TV's composite input does not rescale the picture). The frame's mean burst is the subcarrier
 reference (−U), each line's burst gives its V switch, ACC scales chroma to the nominal burst. Luma is a
 [½ 1 1 1 ½] / 4 notch (zeros at fsc and 2fsc); chroma (composite − luma) is demodulated on the 4-sample grid,
@@ -780,7 +831,8 @@ web/
    │  ├─ composite/          composite TV machinery on a CompositeStandard (signal, sync separator, receivers, renderer)
    │  ├─ pal/                palStandard.ts (every PAL number), palDriver.ts
    │  ├─ ntsc/, vga/         placeholders (not implemented)
-   │  └─ renderWorker.ts     OffscreenCanvas renderer for one TV screen
+   │  ├─ renderWorker.ts     OffscreenCanvas renderer for one TV screen (or the Source TV on PAL)
+   │  └─ encoderWorker.ts    the standard's encoder for the boards' inputs, off the firmware loop
    ├─ board-driver/
    │  ├─ boardDriver.ts      board driver interface (MCU outputs → board video output; board inputs)
    │  ├─ boardOutput.ts      output codes, stage voltage, level pairs, the standard levels boards use
@@ -812,6 +864,7 @@ web/
    └─ panels/
       ├─ panelChrome.ts      shared props of movable / closable panels
       ├─ VideoPanel.tsx      Source TV / TV screen panel
+      ├─ sourceView.ts       the Source TV's signal toggles (PAL on / off, Color / B&W) → SourceSignal
       ├─ ScopePanel.tsx      frame scope, range bar, readouts
       ├─ FirmwarePanel.tsx   firmware list, details, board choice, checks, load; flash images and EEPROMs
       ├─ FirmwareConfig.tsx  flash image card, EEPROM editor

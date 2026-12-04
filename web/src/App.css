@@ -392,6 +392,13 @@ main h3 {
     button.muted:hover {
       border-color: #ff6b6b;
     }
+    /* Off (e.g. the Source TV's PAL button in the signal model): dimmed until clicked. */
+    button.inactive {
+      color: #6f7f86;
+    }
+    button.inactive:hover {
+      color: var(--cyan);
+    }
   }
 }
 
@@ -1047,20 +1054,68 @@ main h3 {
   pointer-events: none;
 }
 
-/* The TV's signal departs from the standard's norm (reasons in the tooltip). */
-.standard-chip {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  z-index: 3;
-  padding: 2px 7px;
-  border: 1px solid #8a7a3b;
-  border-radius: 4px;
-  background: rgba(9, 13, 18, 0.8);
+/* Panel tools: the TV's signal departs from the standard's tolerances (click: the window listing where). */
+.panel-warning {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
   color: #e0c060;
-  font: 600 9px 'IBM Plex Mono', monospace;
-  white-space: nowrap;
-  cursor: help;
+  cursor: pointer;
+
+  .warning-icon {
+    width: 16px;
+    height: 16px;
+  }
+  &:hover {
+    color: #ffd970;
+  }
+}
+
+.standard-dialog {
+  max-width: min(520px, 90vw);
+  padding: 14px 16px;
+  border: 1px solid #8a7a3b;
+  border-radius: 7px;
+  background: #111820;
+  color: #b9c8c7;
+  text-align: left;
+  font: 500 11px 'IBM Plex Mono', monospace;
+
+  &::backdrop {
+    background: rgba(0, 0, 0, 0.45);
+  }
+  h3 {
+    margin: 0 0 8px;
+    color: #e0c060;
+    font-size: 12px;
+  }
+  p {
+    margin: 0 0 8px;
+  }
+  ul {
+    margin: 0 0 12px;
+    padding-left: 18px;
+  }
+  li {
+    margin: 2px 0;
+  }
+  button {
+    display: block;
+    margin-left: auto;
+    padding: 3px 12px;
+    border: 1px solid #36444b;
+    border-radius: 4px;
+    background: #151d24;
+    color: var(--cyan);
+    font: inherit;
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--cyan);
+    }
+  }
 }
 
 /* Format label, centred below the video screen, inside the panel's rounded border. */

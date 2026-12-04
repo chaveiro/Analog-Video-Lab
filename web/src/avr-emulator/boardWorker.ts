@@ -1,5 +1,6 @@
 import { createBoard, type Board, type BoardConfig, type BoardSnapshot, type OutputWrites } from './avrBoard'
 import { videoDriverFor } from '../video-driver/videoDrivers'
+import type { SourceInput } from '../video-driver/videoDriver'
 
 /**
  * One board (one firmware program) in its own worker, driven by the firmware worker (labWorker.ts). Each `step`
@@ -12,10 +13,13 @@ type WorkerScope = {
   postMessage: (message: BoardReply, transfer?: Transferable[]) => void
 }
 
+/** A `SourceInput` as transferable buffers: the RGBA raster or the encoded frame (Float32Array samples). */
+export type SourceBuffers = { pixels: ArrayBuffer | null; encoded: ArrayBuffer | null }
+
 /** Firmware worker → board worker. */
 export type BoardRequest =
-  | { type: 'start'; config: BoardConfig; driver: string; pixels?: ArrayBuffer }
-  | { type: 'source'; pixels: ArrayBuffer | null }
+  | { type: 'start'; config: BoardConfig; driver: string; source: SourceBuffers }
+  | ({ type: 'source' } & SourceBuffers)
   | { type: 'eeprom'; eeprom: number[] }
   | { type: 'firmware'; hex: string }
   /** Rewired into another chain: `inputStages` boards upstream now; the board runs on with its state. */
@@ -36,16 +40,20 @@ const STEP_TIMES_KEPT = 16
 const scope = globalThis as unknown as WorkerScope
 let board: Board | null = null
 const stepTimes = new Map<number, number>()
+const sourceInput = ({ pixels, encoded }: SourceBuffers): SourceInput => ({
+  pixels: pixels && new Uint8ClampedArray(pixels),
+  encoded: encoded && new Float32Array(encoded),
+})
 
 scope.onmessage = ({ data: message }) => {
   if (message.type === 'start') {
     board = createBoard(message.config, videoDriverFor(message.driver))
-    if (message.pixels) board.setSource(new Uint8ClampedArray(message.pixels))
+    board.setSource(sourceInput(message.source))
     stepTimes.clear()
     return
   }
   if (!board) return
-  if (message.type === 'source') board.setSource(message.pixels ? new Uint8ClampedArray(message.pixels) : null)
+  if (message.type === 'source') board.setSource(sourceInput(message))
   else if (message.type === 'eeprom') board.setEeprom(new Uint8Array(message.eeprom))
   else if (message.type === 'firmware') board.loadFirmware(message.hex)
   else if (message.type === 'rewire') board.setInputStages(message.inputStages)

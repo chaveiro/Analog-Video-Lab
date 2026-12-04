@@ -1,6 +1,10 @@
 {
   "sources": [
     {
+      "label": "BBC R&D Real-time test card",
+      "url": "https://vs-dash-ww-rd-live.akamaized.net/pl/testcard2020/avc-mobile.m3u8"
+    },
+    {
       "label": "Telefunken FuBK style",
       "url": "media/test-cards/fubk-style.png"
     },

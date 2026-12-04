@@ -87,7 +87,7 @@ function canvas(widthPx: number, heightPx: number) {
 const result: Record<string, string> = {}
 for (const set of SETS) {
   const runtime = createLabRuntime(set.programs, driver)
-  for (let quarter = 0; quarter < set.frames * 4; quarter++) runtime.step(driver.frameCycles / 4, pixels)
+  for (let quarter = 0; quarter < set.frames * 4; quarter++) runtime.step(driver.frameCycles / 4, { pixels, encoded: null })
   const snapshot = runtime.snapshot()
   for (const each of set.programs) {
     const part = snapshot.boards[each.id]
@@ -100,12 +100,18 @@ for (const set of SETS) {
       clock = 0
       const target = canvas(w, h)
       // Twice: the second frame reuses the receivers' caches and state.
-      const locks = [0, 1].map(() => JSON.stringify(driver.drawFrame(target.context, chain, pixels, displayMode, colorMode, prefix)))
+      const locks = [0, 1].map(() => JSON.stringify(driver.drawFrame(target.context, chain, pixels, displayMode, colorMode, prefix, 'model')))
       result[`${prefix}/frame ${displayMode} ${colorMode} ${w}`] = `${digest(target.pixels())} ${locks.join(' ')}`
     }
+    // The same chain on the standard encoder's source: the encoded frame through its stages, decoded.
+    seed = 1
+    clock = 0
+    const palTarget = canvas(720, 576)
+    const palLock = JSON.stringify(driver.drawFrame(palTarget.context, chain, pixels, 'tv', 'color', `${prefix}-pal`, 'color'))
+    result[`${prefix}/frame tv color 720 encoded source`] = `${digest(palTarget.pixels())} ${palLock}`
     let samples = ''
     for (let line = 1; line <= driver.lines; line += 3) for (let k = 0; k < 64; k++) {
-      const s = composite.signalAt(chain, line, (k + 0.37) / 64, pixels)
+      const s = composite.signalAt(chain, line, (k + 0.37) / 64, pixels, 'model')
       samples += `${s.zone}|${s.level}|${s.voltage.toFixed(6)}|${s.normalized.toFixed(6)}|${s.levelName ?? ''};`
     }
     result[`${prefix}/signalAt`] = digest(samples)
@@ -120,11 +126,39 @@ for (let line = 1; line <= driver.lines; line++) for (let k = 0; k < 32; k++) {
 }
 result['driver/names and positions'] = digest(positions)
 let inputs = ''
+let encodedInputs = ''
+const encoded = composite.encode(pixels, 'color')
 for (const codes of [[], [0], [1], [2], [3], [4], [5], [6], [3, 3], [4, 3], [3, 4], [5, 2], [0, 3, 1], [2, 2, 2]]) {
   const levels = codes.map((_, index) => 0.1 + 0.2 * index)
-  for (let cycle = 0; cycle < driver.frameCycles; cycle += 997) inputs += `${composite.inputVoltageAtCycle(pixels, cycle, codes, levels, codes.length).toFixed(6)};`
+  for (let cycle = 0; cycle < driver.frameCycles; cycle += 997) {
+    inputs += `${composite.inputVoltageAtCycle({ pixels, encoded: null }, cycle, codes, levels, codes.length).toFixed(6)};`
+    encodedInputs += `${composite.inputVoltageAtCycle({ pixels: null, encoded }, cycle, codes, levels, codes.length).toFixed(6)};`
+  }
 }
 result['driver/inputVoltageAtCycle'] = digest(inputs)
+
+// The standard's encoder: its frames, the scope's samples (equal to the frame's), the boards' inputs, the Source TV.
+for (const colorMode of ['color', 'bw'] as const) {
+  const frame = composite.encode(pixels, colorMode)
+  const samplesPerLine = frame.length / driver.lines
+  result[`encoder/${colorMode}/frame`] = digest(frame)
+  let samples = ''
+  for (let line = 1; line <= driver.lines; line += 3) for (let k = 0; k < 64; k++) {
+    const u = (k + 0.37) / 64
+    const s = composite.signalAt([], line, u, pixels, colorMode)
+    if (s.voltage !== frame[(line - 1) * samplesPerLine + Math.floor(u * samplesPerLine)]) throw new Error(`encoder: signalAt differs from the frame at line ${line}, u ${u}`)
+    samples += `${s.zone}|${s.level}|${s.voltage.toFixed(6)}|${s.levelName ?? ''};`
+  }
+  result[`encoder/${colorMode}/signalAt`] = digest(samples)
+  for (const displayMode of ['tv', 'raw'] as const) {
+    seed = 1
+    clock = 0
+    const target = canvas(720, 576)
+    const lock = JSON.stringify(driver.drawFrame(target.context, [], pixels, displayMode, 'color', `source-${colorMode}`, colorMode))
+    result[`encoder/${colorMode}/source tv ${displayMode}`] = `${digest(target.pixels())} ${lock}`
+  }
+}
+result['encoder/inputVoltageAtCycle'] = digest(encodedInputs)
 result['driver/description'] = digest(JSON.stringify([driver.name, driver.formatLabel, driver.lines, driver.frameRate, driver.lineDurationUs,
   driver.cyclesPerSecond, driver.lineCycles, driver.frameCycles, driver.rasterWidth, driver.rasterHeight, driver.pixelAspect, composite.lineZones, composite.levels]))
 

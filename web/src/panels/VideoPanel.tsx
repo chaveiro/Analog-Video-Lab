@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type HTMLAttributes } from 'react'
 import type { RenderMessage, RenderReply } from '../video-driver/renderWorker'
-import type { VideoStandardDriver } from '../video-driver/videoDriver'
+import type { SourceSignal, VideoStandardDriver } from '../video-driver/videoDriver'
 import { isImageUrl } from '../videoSource'
+import { sourceSignalOf, type SourceView } from './sourceView'
 
 export type PanelView = { displayMode: 'raw' | 'tv'; colorMode: 'bw' | 'color' }
 
@@ -10,6 +11,11 @@ export type ConnectRenderer = (screen: string, port: MessagePort) => void
 
 /** A TV screen: the output of one firmware program (`id`) on screen `output` (tv1..tv5); `chain` = program ids from the source to it, ending with `id`. */
 export type TvScreen = { id: string; chain: string[]; output: string }
+
+/** The Source TV as a screen of the render worker: the source alone (no program on its path). */
+const SOURCE_SCREEN: TvScreen = { id: 'source', chain: [], output: 'source' }
+/** The Source TV fed by the standard's encoder: its TV picture, in colour (a black and white signal shows as such). */
+const SOURCE_TV_VIEW: PanelView = { displayMode: 'tv', colorMode: 'color' }
 
 function RasterCursor({ point, width, height }: { point: { x: number; y: number }; width: number; height: number }) {
   const x = point.x * width
@@ -22,10 +28,11 @@ function RasterCursor({ point, width, height }: { point: { x: number; y: number 
 
 /**
  * Original-panel player. The app attaches the source to this element and samples its frames for the
- * firmware, so a link is downloaded and decoded once, by a player that is on the page.
+ * firmware, so a link is downloaded and decoded once, by a player that is on the page (hidden while the Source TV
+ * shows the encoder's signal: it plays on).
  */
-function SourceVideo({ onVideo, onSize }: { onVideo: (video: HTMLVideoElement | null) => void; onSize: (size: { width: number; height: number }) => void }) {
-  return <video ref={onVideo} playsInline controls autoPlay loop onLoadedMetadata={(event) => onSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight })} />
+function SourceVideo({ onVideo, onSize, hidden }: { onVideo: (video: HTMLVideoElement | null) => void; onSize: (size: { width: number; height: number }) => void; hidden: boolean }) {
+  return <video ref={onVideo} hidden={hidden} playsInline controls autoPlay loop onLoadedMetadata={(event) => onSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight })} />
 }
 
 /** A small TV set (antenna, screen): the toolbar buttons that show / hide the Source TV and the TV screens. */
@@ -50,23 +57,61 @@ function PanelViewToggles({ title, view, driver, onChange }: { title: string; vi
 /** A panel's sound: heard or muted (shown only when the firmware handles audio on this panel's path). */
 export type PanelAudio = { on: boolean; onToggle: () => void }
 
+/** Source TV signal toggles: the standard's encoder button (e.g. PAL; inactive: the signal model) and, while it is on,
+ *  colour ↔ black and white on its left. */
+function SourceViewToggles({ view, driver, onChange }: { view: SourceView; driver: VideoStandardDriver; onChange: (view: SourceView) => void }) {
+  const color = view.colorMode === 'color'
+  return <div className="panel-view" role="group" aria-label="Source signal">
+    {view.encoded && <button title={color ? 'Colour signal — click for a black and white signal (no chroma, no burst)' : 'Black and white signal (no chroma, no burst) — click for colour'}
+      onClick={() => onChange({ ...view, colorMode: color ? 'bw' : 'color' })}>{color ? 'Color' : 'B&W'}</button>}
+    <button className={view.encoded ? undefined : 'inactive'} aria-pressed={view.encoded} title={view.encoded
+      ? `${driver.name} encoder on: the source as a studio encoder makes it (Y and C, the real subcarrier), as a TV decodes it — click for the signal model`
+      : `Signal model (picture luminance, a slow model burst: readable on the scope) — click for the ${driver.name} encoder`}
+      onClick={() => onChange({ ...view, encoded: !view.encoded })}>{driver.name}</button>
+  </div>
+}
+
 function AudioToggle({ title, audio }: { title: string; audio: PanelAudio }) {
   return <div className="panel-view" role="group" aria-label={`${title} audio`}>
     <button className={audio.on ? undefined : 'muted'} aria-pressed={audio.on} title={audio.on ? `${title} audio on — click to mute` : `${title} audio muted — click to hear it`} onClick={audio.onToggle}>{audio.on ? 'Audio' : 'Muted'}</button>
   </div>
 }
 
+/** Warning sign: the panel-tools button shown while the TV's signal departs from the standard's tolerances. */
+function WarningIcon() {
+  return <svg className="warning-icon" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M12 3L22 20H2z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+    <path d="M12 9.5v5M12 17v.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+  </svg>
+}
+
+/** Window listing where a TV's signal departs from the standard's tolerances (kept up to date while open). */
+function StandardNotesDialog({ title, driver, notes, onClose }: { title: string; driver: VideoStandardDriver; notes: readonly string[]; onClose: () => void }) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  useEffect(() => dialogRef.current?.showModal(), [])
+  return <dialog ref={dialogRef} className="standard-dialog" aria-labelledby="standard-dialog-title" onClose={onClose}>
+    <h3 id="standard-dialog-title">{title}: non-standard {driver.name} signal</h3>
+    {notes.length > 0
+      ? <>
+        <p>The signal departs from the {driver.name} standard's tolerances; the TV still shows what it can lock to.</p>
+        <ul>{notes.map((note) => <li key={note}>{note}</li>)}</ul>
+      </>
+      : <p>The signal is now within the {driver.name} standard's tolerances.</p>}
+    <button onClick={() => dialogRef.current?.close()}>Close</button>
+  </dialog>
+}
+
 /** Without vertical lock, a TV shows NO SIGNAL after this long (a countdown runs until then). */
 const NO_SIGNAL_DELAY_MS = 10000
 
 /**
- * Firmware output (a TV screen), drawn by its own render worker on an OffscreenCanvas: the UI thread never
- * blocks on the per-pixel signal model, and the screens render in parallel. The output timelines go
- * from the firmware worker to the render worker over a MessageChannel, bypassing the UI thread.
- * In TV view the render worker reports the receiver's vertical lock: while it is lost the picture rolls
- * under a countdown, then NO SIGNAL covers it (the canvas keeps rendering, so a lock shows at once).
+ * A TV screen (a firmware output, or the Source TV fed by the standard's encoder), drawn by its own render worker on
+ * an OffscreenCanvas: the UI thread never blocks on the per-pixel signal model, and the screens render in parallel.
+ * The output timelines go from the firmware worker to the render worker over a MessageChannel (`onConnect`),
+ * bypassing the UI thread. In TV view the render worker reports the receiver's vertical lock: while it is lost the
+ * picture rolls under a countdown, then NO SIGNAL covers it (the canvas keeps rendering, so a lock shows at once).
  */
-function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displayMode, colorMode, onConnect, onFps }: {
+function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, colorMode, signal, onConnect, onFps, onNotes }: {
   screen: TvScreen
   title: string
   driver: VideoStandardDriver
@@ -74,9 +119,14 @@ function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displ
   pixels: Uint8ClampedArray | null
   displayMode: 'raw' | 'tv'
   colorMode: 'bw' | 'color'
-  onConnect: ConnectRenderer
+  /** How the source's composite is made. */
+  signal: SourceSignal
+  /** Firmware outputs: hands the firmware worker the port for this screen's timelines. */
+  onConnect?: ConnectRenderer
   /** Frames drawn per second, from the render worker (null: no canvas). */
   onFps: (fps: number | null) => void
+  /** Where the signal departs from the standard's tolerances (empty: standard), on each change. */
+  onNotes: (notes: readonly string[]) => void
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const workerRef = useRef<Worker | null>(null)
@@ -86,8 +136,6 @@ function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displ
   const [now, setNow] = useState(0)
   /** `lostSince` of the loss the user chose to ignore ("show anyway"); a new loss shows the overlay again. */
   const [ignoredLoss, setIgnoredLoss] = useState<number | null>(null)
-  /** Where the signal departs from the standard's tolerances (TV view; empty: standard). */
-  const [notes, setNotes] = useState<readonly string[]>([])
 
   // The canvas is created here, not in JSX: control of a canvas can be transferred only once.
   useEffect(() => {
@@ -97,9 +145,11 @@ function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displ
     canvas.className = 'firmware-output'
     canvas.width = driver.rasterWidth
     canvas.height = driver.rasterHeight
-    canvas.setAttribute('aria-label', `${title} ${driver.name} firmware output`)
+    canvas.setAttribute('aria-label', `${title} ${driver.name} picture`)
     host.appendChild(canvas)
     const worker = new Worker(new URL('../video-driver/renderWorker.ts', import.meta.url), { type: 'module' })
+    /** The notes last reported, joined: the panel re-renders only when they change, not on every frame. */
+    let notesKey = ''
     worker.onmessage = ({ data }: MessageEvent<RenderReply>) => {
       if (data.type === 'fps') {
         onFps(data.fps)
@@ -108,13 +158,19 @@ function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displ
       const time = performance.now()
       setLostSince((since) => data.vertical === false ? since ?? time : null)
       setNow(time)
-      setNotes(data.notes)
+      const key = data.notes.join('\n')
+      if (key !== notesKey) {
+        notesKey = key
+        onNotes(data.notes)
+      }
     }
     const offscreen = canvas.transferControlToOffscreen()
     worker.postMessage({ type: 'canvas', canvas: offscreen } satisfies RenderMessage, [offscreen])
-    const channel = new MessageChannel()
-    worker.postMessage({ type: 'channel', port: channel.port1 } satisfies RenderMessage, [channel.port1])
-    onConnect(screen.id, channel.port2)
+    if (onConnect) {
+      const channel = new MessageChannel()
+      worker.postMessage({ type: 'channel', port: channel.port1 } satisfies RenderMessage, [channel.port1])
+      onConnect(screen.id, channel.port2)
+    }
     workerRef.current = worker
     // Off screen (scrolled away, hidden) the render worker skips drawing: no CPU for a picture nobody sees.
     const observer = new IntersectionObserver(([entry]) => worker.postMessage({ type: 'visible', on: entry?.isIntersecting ?? true } satisfies RenderMessage))
@@ -125,8 +181,9 @@ function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displ
       canvas.remove()
       workerRef.current = null
       onFps(null)
+      onNotes([])
     }
-  }, [screen.id, title, driver, onConnect, onFps])
+  }, [screen.id, title, driver, onConnect, onFps, onNotes])
 
   useEffect(() => {
     // No source: the render worker drops its frame too (default grey picture, as when the page opens).
@@ -140,8 +197,8 @@ function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displ
 
   const chainKey = screen.chain.join(' ')
   useEffect(() => {
-    post({ type: 'view', driver: driverName, screen: screen.id, chain: chainKey.split(' '), displayMode, colorMode })
-  }, [driverName, screen.id, chainKey, displayMode, colorMode])
+    post({ type: 'view', driver: driverName, screen: screen.id, chain: chainKey ? chainKey.split(' ') : [], displayMode, colorMode, signal })
+  }, [driverName, screen.id, chainKey, displayMode, colorMode, signal])
 
   // Countdown clock while the vertical lock is lost.
   useEffect(() => {
@@ -154,8 +211,6 @@ function FirmwareOutputCanvas({ screen, title, driver, driverName, pixels, displ
 
   return <>
     <div ref={hostRef} className="firmware-output-host" />
-    {notes.length > 0 && <div className="standard-chip" tabIndex={0} title={`Not standard ${driver.name} (the TV still shows what it can lock to):\n• ${notes.join('\n• ')}`}>
-      Non-standard {driver.name}</div>}
     {remaining !== null && (remaining > 0
       ? <div className="vsync-countdown" role="status">Lost Sync {Math.ceil(remaining / 1000)} s</div>
       : <div className="no-signal screen-overlay"><b>NO SIGNAL</b><span>TV cannot lock to this signal</span>
@@ -175,6 +230,8 @@ export function VideoPanel({
   sourceUrl,
   sourceLabel,
   pixels,
+  sourceView,
+  onSourceViewChange,
   view,
   onViewChange,
   audio,
@@ -205,6 +262,9 @@ export function VideoPanel({
   sourceLabel: string
   /** Current source frame, input of the firmware output rendering. */
   pixels: Uint8ClampedArray | null
+  /** How the source's composite is made; the Source TV changes it (its signal toggles). */
+  sourceView: SourceView
+  onSourceViewChange?: (view: SourceView) => void
   /** TV screens only; the original panel shows the source as is. */
   view?: PanelView
   onViewChange?: (view: PanelView) => void
@@ -238,6 +298,13 @@ export function VideoPanel({
   const [fullscreen, setFullscreen] = useState(false)
   /** Frames the TV screen's render worker draws per second (null: not drawing). */
   const [screenFps, setScreenFps] = useState<number | null>(null)
+  /** Where the TV screen's signal departs from the standard's tolerances (empty: standard), and its window. */
+  const [notes, setNotes] = useState<readonly string[]>([])
+  const [notesOpen, setNotesOpen] = useState(false)
+  const signal = sourceSignalOf(sourceView)
+  /** The Source TV shows the standard encoder's signal as a TV decodes it (its player plays on, hidden). */
+  const encodedSource = isOriginal && sourceView.encoded && sourceUrl !== ''
+  const cursorSize = encodedSource ? { width: driver.rasterWidth, height: driver.rasterHeight } : mediaSize
 
   useEffect(() => {
     const update = () => setFullscreen(document.fullscreenElement !== null && document.fullscreenElement === screenRef.current)
@@ -251,26 +318,30 @@ export function VideoPanel({
   }
 
   return <section className={`video-panel ${isOriginal ? 'original' : 'tv'}${closed ? ' closed' : ''}${dropSide ? ` tv-drop-${dropSide}` : ''}`} aria-hidden={closed || undefined} {...dropProps}>
-    <header {...headerProps}><span>{grip && <span className="row-grip" aria-label="Move the video row" {...grip} title="Drag to move the video row up or down">⠿</span>}{title}</span><div className="panel-tools">{view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} />}{audio && <AudioToggle title={title} audio={audio} />}{document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}{onClose && <button className="panel-close" aria-label={`Close ${title}`} title={closeTitle ?? `Close ${title} (reopen it from its TV button on the toolbar)`} onClick={onClose}>×</button>}</div></header>
-    <div className="screen" ref={screenRef} onDoubleClick={isOriginal ? undefined : toggleFullscreen}>
+    <header {...headerProps}><span>{grip && <span className="row-grip" aria-label="Move the video row" {...grip} title="Drag to move the video row up or down">⠿</span>}{title}</span><div className="panel-tools">{notes.length > 0 && <button className="panel-warning" aria-label={`${title}: non-standard ${driver.name} signal`} title={`Non-standard ${driver.name} signal — click for details`} onClick={() => setNotesOpen(true)}><WarningIcon /></button>}{view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} />}{onSourceViewChange && <SourceViewToggles view={sourceView} driver={driver} onChange={onSourceViewChange} />}{audio && <AudioToggle title={title} audio={audio} />}{document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}{onClose && <button className="panel-close" aria-label={`Close ${title}`} title={closeTitle ?? `Close ${title} (reopen it from its TV button on the toolbar)`} onClick={onClose}>×</button>}</div></header>
+    <div className="screen" ref={screenRef} onDoubleClick={isOriginal && !encodedSource ? undefined : toggleFullscreen}>
+      {encodedSource && <ScreenCanvas screen={SOURCE_SCREEN} title={title} driver={driver} driverName={driverName} pixels={pixels}
+        displayMode={SOURCE_TV_VIEW.displayMode} colorMode={SOURCE_TV_VIEW.colorMode} signal={signal} onFps={setScreenFps} onNotes={setNotes} />}
       {isOriginal && stillUrl
-        ? <div className="bitmap-source"><img src={stillUrl} alt={sourceLabel} onLoad={(event) => setMediaSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} /></div>
+        ? !encodedSource && <div className="bitmap-source"><img src={stillUrl} alt={sourceLabel} onLoad={(event) => setMediaSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} /></div>
         : isOriginal && sourceUrl && onSourceVideo
-          ? <SourceVideo onVideo={onSourceVideo} onSize={setMediaSize} />
+          ? <SourceVideo onVideo={onSourceVideo} onSize={setMediaSize} hidden={encodedSource} />
           : isOriginal
             ? <div className="no-signal"><b>NO SOURCE</b><span>Pick a preset, enter a link or load a video</span></div>
             : valid && screen && view && onConnectRenderer
-            ? <FirmwareOutputCanvas screen={screen} title={title} driver={driver} driverName={driverName} pixels={pixels} displayMode={view.displayMode} colorMode={view.colorMode} onConnect={onConnectRenderer} onFps={setScreenFps} />
+            ? <ScreenCanvas screen={screen} title={title} driver={driver} driverName={driverName} pixels={pixels} displayMode={view.displayMode} colorMode={view.colorMode}
+              signal={signal} onConnect={onConnectRenderer} onFps={setScreenFps} onNotes={setNotes} />
             : <div className="no-signal"><b>NO SIGNAL</b><span>{idleHint}</span></div>}
 
-      {(isOriginal || valid) && rasterCursor && <RasterCursor point={rasterCursor} width={mediaSize.width} height={mediaSize.height} />}
+      {(isOriginal || valid) && rasterCursor && <RasterCursor point={rasterCursor} width={cursorSize.width} height={cursorSize.height} />}
     </div>
 
     <div className="format-overlay">
       {isOriginal
-        ? (sourceUrl ? sourceLabel : `No source · ${driver.formatLabel}`)
+        ? (sourceUrl ? (encodedSource ? sourceLabel.replace(/\s*(\n|$)/, ` → ${driver.name}${screenFps !== null ? ` · ${screenFps.toFixed(1)} fps` : ''}$1`) : sourceLabel) : `No source · ${driver.formatLabel}`)
         : [[`${screen?.output.toUpperCase() ?? ''} · ${driver.formatLabel}`, valid && screenFps !== null ? `${screenFps.toFixed(1)} fps` : null].filter(Boolean).join(' · '),
           firmware].filter(Boolean).join('\n')}
     </div>
+    {notesOpen && <StandardNotesDialog title={title} driver={driver} notes={notes} onClose={() => setNotesOpen(false)} />}
   </section>
 }

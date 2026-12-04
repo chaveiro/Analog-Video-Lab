@@ -20,6 +20,7 @@ import type { UiFps } from './panels/FirmwareStatus'
 import { ScopePanel, type ScopeCursor, type ScopeTrace } from './panels/ScopePanel'
 import { AboutPanel, DancingLogo } from './panels/AboutPanel'
 import { TvIcon, VideoPanel, type PanelView } from './panels/VideoPanel'
+import { sourceSignalOf, type SourceView } from './panels/sourceView'
 import type { PanelChrome } from './panels/panelChrome'
 
 /** The documentation (Markdown and pictures) loads only when opened. */
@@ -141,7 +142,10 @@ function App() {
   /** The loaded firmware and its emulators (one AVR board per program). */
   /** The MCU emulator panel shows CPU stats (the boards' CPU state is only taken then). */
   const [cpuStats, setCpuStats] = useState(false)
-  const lab = useLabRuntime({ setStatus, uiFps, cpuStats: emulatorOpen && cpuStats, sourcePixelsRef })
+  /** How the source's composite is made (the Source TV's signal toggles; this session only). */
+  const [sourceView, setSourceView] = useState<SourceView>({ encoded: false, colorMode: 'color' })
+  const sourceSignal = sourceSignalOf(sourceView)
+  const lab = useLabRuntime({ setStatus, uiFps, cpuStats: emulatorOpen && cpuStats, sourcePixelsRef, sourceSignal })
   const { loaded, snapshot, running } = lab
   const driverName = loaded?.lab.videoDriver ?? DEFAULT_VIDEO_DRIVER
   const driver = videoDriverFor(driverName)
@@ -627,14 +631,15 @@ function App() {
 
   const sections: Record<SectionId, ReactNode> = {
     videos: <section key="videos" {...dropZone('videos', 'panels')} style={{ '--columns': Math.max(1, Math.min(3, (sourceOpen ? 1 : 0) + openScreens.length)) } as CSSProperties}>
-      <VideoPanel title="Source TV" driver={driver} driverName={driverName} onSourceVideo={setSourceVideo} sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} audio={sourceVideo ? panelAudio(SOURCE) : undefined} onClose={toggleSourceTv} closed={!sourceOpen} rasterCursor={scopeOpen && scopeCursor ? driver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} grip={dragHandle('videos')} />
+      {/* A playing source always has a sound button: its panel's (audio firmware) or else the player's (☰ Sound). */}
+      <VideoPanel title="Source TV" driver={driver} driverName={driverName} onSourceVideo={setSourceVideo} sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} sourceView={sourceView} onSourceViewChange={setSourceView} audio={sourceVideo ? panelAudio(SOURCE) ?? { on: soundOn, onToggle: () => setSoundOn(!soundOn) } : undefined} onClose={toggleSourceTv} closed={!sourceOpen} rasterCursor={scopeOpen && scopeCursor ? driver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} grip={dragHandle('videos')} />
       {openScreens.map((program) => {
         const upstream = program.chain.map((id) => loaded?.lab.programs.find((each) => each.id === id)?.name ?? id)
         return <VideoPanel key={program.id} title={program.title} driver={driver} driverName={driverName}
           screen={{ id: program.id, chain: [...program.chain, program.id], output: program.output }} valid={snapshot?.boards[program.id]?.valid ?? false}
           firmware={`${firmwareEntry(program.folder)?.manifest.name ?? program.folder} · ${program.name} on ${program.board?.name ?? program.boardId}`}
           idleHint={`Run ${program.name}${upstream.length ? ` (fed by ${upstream.join(' → ')})` : ''} to show its ${program.output.toUpperCase()} output`}
-          sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels}
+          sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} sourceView={sourceView}
           view={panelViews[program.id] ?? DEFAULT_VIEW} onViewChange={(view) => setPanelViews((views) => ({ ...views, [program.id]: view }))}
           audio={sourceVideo || makesSoundPath(loaded?.lab, program) ? panelAudio(program.id) : undefined}
           onConnectRenderer={connectRenderer}
@@ -656,7 +661,7 @@ function App() {
       uiFps={uiFps} onUiFpsChange={setUiFps} droppedFrames={lab.droppedFrames} onCpuStats={setCpuStats} />,
 
     scope: scopeOpen && isCompositeDriver(driver) && <ScopePanel key="scope" {...chrome('scope', 'page-panel scope-panel', () => { setScopeOpen(false); setScopeCursor(null) })}
-      driver={driver} traces={traces} pixels={sourcePixels} onCursor={setScopeCursor} readAudio={readAudio} onShowAudio={setScopeAudio} />,
+      driver={driver} traces={traces} pixels={sourcePixels} signal={sourceSignal} onCursor={setScopeCursor} readAudio={readAudio} onShowAudio={setScopeAudio} />,
   }
 
   return <main>

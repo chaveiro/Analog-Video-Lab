@@ -1,5 +1,5 @@
 import { createBoard, type Board, type BoardConfig, type BoardSnapshot, type OutputWrites } from './avrBoard'
-import type { VideoStandardDriver } from '../video-driver/videoDriver'
+import type { SourceInput, VideoStandardDriver } from '../video-driver/videoDriver'
 
 /**
  * The boards of a loaded firmware on one shared source time axis (the cable). A program's video input is the
@@ -21,8 +21,9 @@ export type LabSnapshot = {
 }
 
 export type LabRuntime = {
-  /** Advance the running boards by `length` source cycles; a paused board keeps its state (and mux output). */
-  step(length: number, sourcePixels?: Uint8ClampedArray | null, running?: RunState): void
+  /** Advance the running boards by `length` source cycles (from `source` when given); a paused board keeps its state
+   *  (and mux output). */
+  step(length: number, source?: SourceInput, running?: RunState): void
   snapshot(): LabSnapshot
   setEeprom(id: string, eeprom: Uint8Array): void
   loadFirmware(id: string, hex: string): void
@@ -41,8 +42,8 @@ export function createLabRuntime(programs: readonly RuntimeProgram[], driver: Vi
   let lastRunning: RunState = allRunning
 
   return {
-    step(length, pixels, running = allRunning) {
-      if (pixels) for (const each of boards.values()) each.setSource(pixels)
+    step(length, source, running = allRunning) {
+      if (source) for (const each of boards.values()) each.setSource(source)
       lastRunning = running
       if (!programs.some((program) => running[program.id])) return
       windowCycles += length

@@ -1,14 +1,16 @@
 import { OUTPUT, fixedVoltage, isFixedOutput, isInvertingOutput, mirroredVoltage, type OutputCode } from '../../board-driver/boardOutput'
 import { chainOutputAt, type OutputChain } from '../../board-driver/outputTimeline'
 import { clamp } from '../../math'
-import type { LineClass, LineZone, SignalLevel, SignalSample } from '../videoDriver'
+import type { ColorMode, LineZone, SignalLevel, SignalSample, SourceInput, SourceSignal } from '../videoDriver'
+import { createCompositeEncoder } from './compositeEncoder'
 import type { CompositeRaster } from './compositeRaster'
-import type { CompositeTiming } from './compositeTiming'
+import { CLEAN, type CleanPart, type CompositeTiming } from './compositeTiming'
 
 /**
  * The composite signal of the source, and through board stages: the only voltage model of the lab's source side.
  * Scope traces and readouts (`signalAt`) and the boards' video inputs (`inputVoltageAtCycle`) use it, so a readout
- * always equals the plotted trace and what the firmware's comparator sees.
+ * always equals the plotted trace and what the firmware's comparator sees. The source is the signal model (picture
+ * luminance, a slow model burst: readable on the scope) or the standard's encoder (`compositeEncoder.ts`).
  */
 
 /**
@@ -22,10 +24,6 @@ export const DEFAULT_LUMINANCE = 0.46
 const PEAK_WHITE_THRESHOLD = 0.95
 const BLACK_THRESHOLD = 0.05
 
-/** What the clean composite carries at a point: sync tip, blanking (field sync lines, porches), the burst, black
- *  (active video of lines without picture) or the picture. */
-export const CLEAN = { sync: 0, blanking: 1, burst: 2, black: 3, picture: 4 } as const
-export type CleanPart = (typeof CLEAN)[keyof typeof CLEAN]
 const CLEAN_LEVEL: Record<CleanPart, SignalLevel> = ['sync', 'blanking', 'burst', 'black', 'active-video']
 
 /** Level reached when the inverting path mirrors a clean level. */
@@ -41,9 +39,11 @@ const INVERTED_LEVEL: Record<SignalLevel, SignalLevel> = {
 export type CompositeSignal = ReturnType<typeof createCompositeSignal>
 
 export function createCompositeSignal(timing: CompositeTiming, raster: CompositeRaster) {
-  const { standard, lineUs, hSyncUs, lineCycles, frameCycles, lineZone, lineClass, inSyncSince, burstBlanked } = timing
+  const { standard, lineCycles, frameCycles, lineZone, cleanPartAt } = timing
   const { levels } = standard
   const luma = standard.colour.luma
+  const encoder = createCompositeEncoder(timing, raster)
+  const { samplesPerLine } = encoder
 
   const normalizeVoltage = (voltage: number) => clamp((voltage - levels.syncTip) / (levels.peakWhite - levels.syncTip), 0, 1)
 
@@ -91,16 +91,6 @@ export function createCompositeSignal(timing: CompositeTiming, raster: Composite
     return (pixels[offset] * luma.r + pixels[offset + 1] * luma.g + pixels[offset + 2] * luma.b) / 255
   }
 
-  /** Part of the clean composite at a point: at sync level (`inSyncSince`), its line's class, in the burst zone of a
-   *  line with burst, in active video. */
-  function cleanPart(sync: boolean, type: LineClass, burst: boolean, activeVideo: boolean): CleanPart {
-    if (sync) return CLEAN.sync
-    if (type === 'field-sync') return CLEAN.blanking
-    if (burst) return CLEAN.burst
-    if (!activeVideo) return CLEAN.blanking
-    return type === 'visible' ? CLEAN.picture : CLEAN.black
-  }
-
   /** Clean composite voltage of a part: `burstSine` = the model subcarrier there, `luminance` (0..1) of the picture. */
   function cleanVoltage(part: CleanPart, burstSine: number, luminance: number): number {
     switch (part) {
@@ -112,9 +102,6 @@ export function createCompositeSignal(timing: CompositeTiming, raster: Composite
     }
   }
 
-  /** Part of the clean composite at (line, u) in line zone `zone`. */
-  const cleanPartAt = (line: number, u: number, zone: LineZone) =>
-    cleanPart(inSyncSince(line, u * lineUs - hSyncUs, zone === 'sync-tip'), lineClass(line), zone === 'color-burst' && burstBlanked[line] !== 1, zone === 'active-video')
   const burstSineAt = (u: number) => Math.sin(u * MODEL_SUBCARRIER_RAD_PER_LINE)
 
   /** Clean composite: the source signal at the first board's video input (and its 4051 `video` input). */
@@ -140,23 +127,45 @@ export function createCompositeSignal(timing: CompositeTiming, raster: Composite
   /**
    * Voltage at a board's video input at a source cycle: the source through the first `stages` board stages (source
    * side first). The firmware's comparator reads it on every `in ACSR`, so it does not allocate: the last fixed stage
-   * sets the voltage (else the clean composite), inverting stages after it mirror it.
+   * sets the voltage (else the source: the encoded frame's sample at that time, or the clean composite), inverting
+   * stages after it mirror it.
    */
-  function inputVoltageAtCycle(pixels: Uint8ClampedArray | null, cycle: number, codes: ArrayLike<OutputCode>, stageLevels: ArrayLike<number>, stages: number): number {
+  function inputVoltageAtCycle(source: SourceInput, cycle: number, codes: ArrayLike<OutputCode>, stageLevels: ArrayLike<number>, stages: number): number {
     let start = stages
     while (start > 0 && !isFixedOutput(codes[start - 1])) start--
-    let voltage = start > 0 ? fixedVoltage(codes[start - 1], stageLevels[start - 1], levels) : cleanVoltageAtCycle(pixels, cycle)
+    let voltage = start > 0 ? fixedVoltage(codes[start - 1], stageLevels[start - 1], levels)
+      : source.encoded ? source.encoded[encodedIndex(cycle)] : cleanVoltageAtCycle(source.pixels, cycle)
     for (let stage = start; stage < stages; stage++) if (isInvertingOutput(codes[stage])) voltage = mirroredVoltage(voltage, levels)
     return voltage
   }
 
+  /** Encoded frame sample holding a source cycle. */
+  const encodedIndex = (cycle: number) => Math.floor(((((cycle % frameCycles) + frameCycles) % frameCycles) * samplesPerLine) / lineCycles)
+
+  /** Mid grey raster: the encoder's picture without a source (as the model's `DEFAULT_LUMINANCE`). */
+  let greyPixels: Uint8ClampedArray | null = null
+  const sourcePixels = (pixels: Uint8ClampedArray | null) => pixels ?? (greyPixels ??= new Uint8ClampedArray(raster.width * raster.height * 4).fill(Math.round(DEFAULT_LUMINANCE * 255)))
+
+  /** One frame of the standard encoder's composite of `pixels` (null: mid grey), for `SourceInput.encoded`. */
+  const encode = (pixels: Uint8ClampedArray | null, colorMode: ColorMode) => encoder.encodeFrame(sourcePixels(pixels), colorMode)
+
+  /** The encoder's sample shown at (line, u): the sample period holding that time (the scope plots plain samples). */
+  function encodedSignalAt(line: number, u: number, pixels: Uint8ClampedArray | null, colorMode: ColorMode): SignalSample {
+    const zone = lineZone(u)
+    const part = cleanPartAt(line, u, zone)
+    const voltage = encoder.sampleAt(sourcePixels(pixels), colorMode, line, Math.min(samplesPerLine - 1, Math.floor(u * samplesPerLine)))
+    if (part === CLEAN.sync) return sample('sync-tip', 'sync', voltage)
+    if (part !== CLEAN.picture) return sample(zone, CLEAN_LEVEL[part], voltage)
+    return sample(zone, dcLevel(voltage), voltage)
+  }
+
   /** Signal at (line, u) at the end of `chain` (`[]` = the source): what the scope plots and every readout shows. */
-  function signalAt(chain: OutputChain, line: number, u: number, pixels: Uint8ClampedArray | null): SignalSample {
+  function signalAt(chain: OutputChain, line: number, u: number, pixels: Uint8ClampedArray | null, source: SourceSignal): SignalSample {
     const { codes, levels: stageLevels } = chainOutputAt(chain, (line - 1 + u) * lineCycles)
-    let signal = cleanSignalAt(line, u, luminanceAt(pixels, line, u))
+    let signal = source === 'model' ? cleanSignalAt(line, u, luminanceAt(pixels, line, u)) : encodedSignalAt(line, u, pixels, source)
     for (let stage = 0; stage < codes.length; stage++) signal = stageSample(signal, codes[stage], stageLevels[stage], u)
     return { ...signal, levelName: levelName(signal.level, signal.voltage) }
   }
 
-  return { normalizeVoltage, cleanPart, cleanVoltage, inputVoltageAtCycle, signalAt }
+  return { normalizeVoltage, cleanVoltage, inputVoltageAtCycle, signalAt, encode }
 }

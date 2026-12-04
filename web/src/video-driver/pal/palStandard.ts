@@ -1,5 +1,10 @@
 import type { CompositeStandard } from '../composite/compositeStandard'
 
+/** Table 1, item 8: E'Y = 0.299 E'R + 0.587 E'G + 0.114 E'B. */
+const LUMA = { r: 0.299, g: 0.587, b: 0.114 }
+/** Table 1, item 9: E'U = 0.493 (E'B − E'Y), E'V = 0.877 (E'R − E'Y). */
+const DIFFERENCE = { u: 0.493, v: 0.877 }
+
 /**
  * 625 PAL as ITU-R BT.1700 Part B defines it (docs/BT.1700 PAL Specification.pdf: Table 1 basic characteristics,
  * Table 2 line sync, Fig. 1, Table 3 field sync, Figs. 3–5, Fig. 8 burst blanking): every PAL number of the lab lives
@@ -69,19 +74,34 @@ export const PAL: CompositeStandard = {
     subcarrierPerLine: 283.75,
     /** Table 1, items 10d, 10f: the V component and the burst (±135° to U) change sign line by line. */
     alternatingV: true,
-    /** Table 1, item 8: E'Y = 0.299 E'R + 0.587 E'G + 0.114 E'B. */
-    luma: { r: 0.299, g: 0.587, b: 0.114 },
-    /** Table 1, item 9: E'U = 0.493 (E'B − E'Y), E'V = 0.877 (E'R − E'Y), solved for R', G', B'. */
-    matrix: { rV: 1 / 0.877, gU: -0.114 / (0.493 * 0.587), gV: -0.299 / (0.877 * 0.587), bU: 1 / 0.493 },
+    luma: LUMA,
+    differenceWeights: DIFFERENCE,
+    /** Item 9 solved for R', G', B'. */
+    matrix: {
+      rV: 1 / DIFFERENCE.v,
+      gU: -LUMA.b / (DIFFERENCE.u * LUMA.g),
+      gV: -LUMA.r / (DIFFERENCE.v * LUMA.g),
+      bU: 1 / DIFFERENCE.u,
+    },
+    /** Table 1, item 10e: the burst at 135° to the U axis, its V part changing sign line by line (item 10f: on even
+     *  lines − in fields I and II, so +V on odd lines). */
+    burstPhaseDeg: 135,
   },
+  /**
+   * The lab's studio encoder. Luma: Table 1, item 4 sets no bandwidth for studio use (5 MHz B / G, 6 MHz D / K on air):
+   * flat to 6 MHz here, about what the 720-pixel raster carries (13.85 MHz over the active line). Colour difference
+   * signals: item 10c, attenuation < 3 dB at 1.3 MHz and > 20 dB at 4 MHz.
+   */
+  encoder: { lumaMHz: 6, chromaMHz: 1.3 },
   /**
    * A real TV's sync separator and vertical integrator accept far more than the tolerances above (home computers' and
    * consoles' 312 / 313-line progressive fields, regenerated or shortened pulses): line syncs 3.5–6.5 µs, equalizing
    * pulses 1.5–3.5 µs, any sync-level pulse of 20 µs or more as a broad pulse (the integrator), field syncs 310–315
-   * lines apart; line syncs followed within 8 µs. The compliance check (the TV screen's Non-standard chip) reports
-   * the field structure (625 lines 2:1 interlaced: fields 312.5 lines apart, the second field's sync half a line off
-   * the line syncs), the sync, equalizing and broad pulse widths outside their tolerance and the pulses per field
-   * sync the sequences make (5 + 5 + 5); not the porches, the line blanking or the burst.
+   * lines apart; line syncs followed within 8 µs. The compliance check (the TV screen's warning sign) reports the field
+   * structure (625 lines 2:1 interlaced: fields 312.5 lines apart, the second field's sync half a line off the line
+   * syncs), the sync, equalizing and broad pulse widths outside their tolerance, the pulses per field sync the
+   * sequences make (5 + 5 + 5), and the line zones with a tolerance measured on picture lines (front porch, burst,
+   * active line).
    */
   receiver: { lineSyncUs: [3.5, 6.5], equalizingUs: [1.5, 3.5], broadUs: [20, Infinity], fieldLines: [310, 315], captureUs: 8 },
 }

@@ -1,7 +1,7 @@
 import { lastGeneratorStage, type OutputChain } from '../../board-driver/outputTimeline'
-import type { ColorMode, CompositeVideoDriver, DisplayMode, FrameContext, ReceiverLock } from '../videoDriver'
+import type { ColorMode, CompositeVideoDriver, DisplayMode, FrameContext, ReceiverLock, SourceSignal } from '../videoDriver'
 import { createCompositeRaster } from './compositeRaster'
-import { createCompositeReceiver } from './compositeReceiver'
+import { createCompositeReceiver, type ReceiverHead } from './compositeReceiver'
 import { createCompositeSignal } from './compositeSignal'
 import type { CompositeStandard } from './compositeStandard'
 import { createCompositeTiming } from './compositeTiming'
@@ -12,8 +12,9 @@ import { createVerticalHold } from './verticalHold'
 
 /**
  * Video driver of a composite standard: the signal model (scope, board inputs) and the two TV screens: board chains
- * on the source (`muxRenderer`) and chains with a board that generates its whole signal (`compositeReceiver`, from its
- * last generator stage on). Both screens lock with one sync separator and vertical oscillator.
+ * on the source (`muxRenderer`), and the composite receiver for chains with a board that generates its whole signal
+ * (from its last generator stage on) and for the source made by the standard's encoder. Both screens lock with one
+ * sync separator and vertical oscillator.
  */
 export function createCompositeDriver(standard: CompositeStandard): CompositeVideoDriver {
   const timing = createCompositeTiming(standard)
@@ -23,13 +24,23 @@ export function createCompositeDriver(standard: CompositeStandard): CompositeVid
   const verticalRoll = createVerticalHold(timing.lines)
   const drawMuxFrame = createMuxRenderer(timing, raster, signal, createMuxSync(timing, separator), verticalRoll)
   const receiver = createCompositeReceiver(timing, separator)
+  /** Last encoded source frame: a screen redraws it until the source or its colour mode changes. */
+  let encoded: { pixels: Uint8ClampedArray | null; colorMode: ColorMode; frame: Float32Array } | null = null
+  const encodedSource = (pixels: Uint8ClampedArray | null, colorMode: ColorMode) => {
+    if (encoded?.pixels !== pixels || encoded.colorMode !== colorMode) encoded = { pixels, colorMode, frame: signal.encode(pixels, colorMode) }
+    return encoded.frame
+  }
 
-  function drawFrame(ctx: FrameContext, chain: OutputChain, pixels: Uint8ClampedArray | null, displayMode: DisplayMode, colorMode: ColorMode, key: string): ReceiverLock | null {
+  function drawFrame(ctx: FrameContext, chain: OutputChain, pixels: Uint8ClampedArray | null, displayMode: DisplayMode, colorMode: ColorMode, key: string, source: SourceSignal): ReceiverLock | null {
     const generator = lastGeneratorStage(chain)
-    if (generator < 0) return drawMuxFrame(ctx, chain, pixels, displayMode, colorMode, key)
+    let head: ReceiverHead
+    if (generator >= 0) head = { generator }
+    // The standard encoder's source: the encoded frame through the chain's stages, decoded as a TV does.
+    else if (source !== 'model') head = { encoded: encodedSource(pixels, source) }
+    else return drawMuxFrame(ctx, chain, pixels, displayMode, colorMode, key)
     // Without vertical lock the TV view shows the frame's lines rolling, as for the mux chains.
     let roll: number | null = null
-    const lock = receiver.drawFrame(ctx, chain, generator, displayMode, colorMode, key, {
+    const lock = receiver.drawFrame(ctx, chain, head, displayMode, colorMode, key, {
       raw: raster.rawRows,
       unlockedTv: (row) => raster.rawRows[(raster.tvRawIndex[row] + (roll ??= verticalRoll(key, false))) % timing.lines],
     })
@@ -56,6 +67,7 @@ export function createCompositeDriver(standard: CompositeStandard): CompositeVid
       lineZoneName: timing.lineZoneName,
       signalAt: signal.signalAt,
       inputVoltageAtCycle: signal.inputVoltageAtCycle,
+      encode: signal.encode,
     },
     rasterPosition: raster.rasterPosition,
     screenPosition: raster.screenPosition,

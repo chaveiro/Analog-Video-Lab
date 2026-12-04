@@ -1,8 +1,10 @@
-import type { BoardReply, BoardRequest } from './boardWorker'
+import type { BoardReply, BoardRequest, SourceBuffers } from './boardWorker'
 import type { BoardSnapshot, OutputWrites } from './avrBoard'
 import type { LabSnapshot, RunState, RuntimeProgram } from './labRuntime'
 import type { RenderTimelinesMessage } from '../video-driver/renderWorker'
+import type { EncoderReply, EncoderRequest } from '../video-driver/encoderWorker'
 import type { OutputTimeline } from '../board-driver/outputTimeline'
+import { NO_SOURCE, type ColorMode, type SourceInput, type SourceSignal } from '../video-driver/videoDriver'
 import { DEFAULT_VIDEO_DRIVER, videoDriverFor } from '../video-driver/videoDrivers'
 
 /**
@@ -28,8 +30,8 @@ export type LabRequest =
   | { type: 'start' | 'stop'; id?: string }
   /** Drop every board; the next start reloads flash and EEPROM. */
   | { type: 'reset' }
-  /** Source frame (RGBA raster); null = no source (the default grey picture). */
-  | { type: 'source'; pixels: ArrayBuffer | null }
+  /** Source frame (RGBA raster; null = no source, the default grey picture) and how its composite is made. */
+  | { type: 'source'; pixels: ArrayBuffer | null; signal: SourceSignal }
   | { type: 'fps'; fps: number }
   | { type: 'ack' }
   /** A (re)created render worker of a TV screen (the program id it shows). */
@@ -60,6 +62,13 @@ let workers: Map<string, Worker> | null = null
 let generation = 0
 let timer: number | undefined
 let sourcePixels: Uint8ClampedArray | null = null
+let sourceSignal: SourceSignal = 'model'
+/** What the boards' video inputs get: the raster (signal model) or the last encoded frame. */
+let sourceInput: SourceInput = NO_SOURCE
+/** Encoder worker (made on first use): one request in flight, `encodeAgain` when a newer frame or mode waits. */
+let encoder: Worker | null = null
+let encoding = false
+let encodeAgain = false
 let uiFps = 25
 /** Snapshots carry the boards' CPU state (registers, ports, timers). */
 let withStatus = false
@@ -87,7 +96,50 @@ const renderers = new Map<string, MessagePort>()
 let pendingRewire: RuntimeProgram[] | null = null
 
 const post = (id: string, message: BoardRequest, transfer: Transferable[] = []) => workers?.get(id)?.postMessage(message, transfer)
-const pixelsCopy = () => (sourcePixels ? sourcePixels.slice().buffer : undefined)
+/** A copy of the boards' source for one board worker, and its buffers to transfer. */
+const sourceBuffers = (): [SourceBuffers, ArrayBuffer[]] => {
+  const pixels = sourceInput.pixels?.slice().buffer ?? null
+  const encoded = sourceInput.encoded?.slice().buffer ?? null
+  return [{ pixels, encoded }, [pixels, encoded].filter((buffer): buffer is ArrayBuffer => buffer !== null)]
+}
+
+/** Give every board `input` as its source; paused boards get a snapshot so the screens show it. */
+const setBoardSource = (input: SourceInput) => {
+  sourceInput = input
+  for (const program of programs) {
+    const [buffers, transfer] = sourceBuffers()
+    post(program.id, { type: 'source', ...buffers }, transfer)
+  }
+  // The loop sends no snapshots while every board is paused: send one so the screens show the new source.
+  if (!anyRunning()) requestSnapshot(true)
+}
+
+/** The boards' source from the current frame and signal: the raster at once, or the encoder's frame when it is done. */
+const updateSource = () => {
+  if (sourceSignal === 'model') setBoardSource({ pixels: sourcePixels, encoded: null })
+  else encodeSource(sourceSignal)
+}
+
+const encodeSource = (colorMode: ColorMode) => {
+  if (encoding) {
+    encodeAgain = true
+    return
+  }
+  encoding = true
+  if (!encoder) {
+    encoder = new Worker(new URL('../video-driver/encoderWorker.ts', import.meta.url), { type: 'module' })
+    encoder.onmessage = ({ data }: MessageEvent<EncoderReply>) => {
+      encoding = false
+      if (data.encoded && data.colorMode === sourceSignal) setBoardSource({ pixels: null, encoded: new Float32Array(data.encoded) })
+      if (encodeAgain && sourceSignal !== 'model') {
+        encodeAgain = false
+        encodeSource(sourceSignal)
+      }
+    }
+  }
+  const pixels = sourcePixels?.slice().buffer ?? null
+  encoder.postMessage({ type: 'encode', driver: driverName, pixels, colorMode } satisfies EncoderRequest, pixels ? [pixels] : [])
+}
 const anyRunning = () => programs.some((program) => running[program.id])
 const maxInFlight = () => STEP_SLACK + Math.max(0, ...programs.map((program) => program.chain.length))
 
@@ -176,8 +228,8 @@ const createBoardWorker = (program: RuntimeProgram): Worker => {
     event.preventDefault()
     if (current === generation) scope.postMessage({ type: 'error', message: `${program.id}: ${event.message || 'board worker failure'}` } satisfies LabReply)
   }
-  const pixels = pixelsCopy()
-  worker.postMessage({ type: 'start', config: program, driver: driverName, pixels } satisfies BoardRequest, pixels ? [pixels] : [])
+  const [source, transfer] = sourceBuffers()
+  worker.postMessage({ type: 'start', config: program, driver: driverName, source } satisfies BoardRequest, transfer)
   return worker
 }
 
@@ -293,6 +345,8 @@ scope.onmessage = ({ data: message }) => {
       driverName = message.driver
       driver = videoDriverFor(driverName)
       programs = message.programs
+      // An encoded source is the previous driver's composite: encode it again.
+      if (sourceSignal !== 'model') encodeSource(sourceSignal)
       break
     // rewire: at once between steps, else once the steps in flight are done (no new step starts meanwhile).
     case 'rewire':
@@ -317,17 +371,11 @@ scope.onmessage = ({ data: message }) => {
       renderers.set(message.screen, message.port)
       requestSnapshot(true)
       break
-    case 'source': {
+    case 'source':
       sourcePixels = message.pixels ? new Uint8ClampedArray(message.pixels) : null
-      for (const program of programs) {
-        const pixels = pixelsCopy()
-        if (pixels) post(program.id, { type: 'source', pixels }, [pixels])
-        else post(program.id, { type: 'source', pixels: null })
-      }
-      // The loop sends no snapshots while every board is paused: send one so the screens show the new source.
-      if (!anyRunning()) requestSnapshot(true)
+      sourceSignal = message.signal
+      updateSource()
       break
-    }
     case 'fps':
       uiFps = message.fps
       break

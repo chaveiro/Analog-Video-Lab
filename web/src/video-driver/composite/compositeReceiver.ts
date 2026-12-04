@@ -3,12 +3,12 @@ import { switchIndexAt, type OutputChain, type OutputTimeline } from '../../boar
 import { clamp } from '../../math'
 import type { ColorMode, DisplayMode, FrameContext, LineZone, LineZoneSpan, ReceiverLock } from '../videoDriver'
 import type { CompositeTiming } from './compositeTiming'
-import type { FieldSync, SyncPulse, SyncSeparator } from './syncSeparator'
+import { median, type FieldSync, type SyncPulse, type SyncSeparator } from './syncSeparator'
 
 /**
  * Composite receiver for boards that generate their whole signal (board drivers with `generator`, e.g. the Phasor
- * DACs): the TV screen is decoded from the voltage alone, as a colour TV does, instead of from the source raster
- * through board stages.
+ * DACs), and for the source made by the standard's encoder: the TV screen is decoded from the voltage alone, as a
+ * colour TV does, instead of from the source raster through board stages.
  *
  * 1. The composite is sampled at 4 × the colour subcarrier (PAL: 17.73 MHz, 1135 samples a line) on the board's own
  *    clock when it runs at that rate (sampling in the middle of its cycles), a whole frame (the snapshot is a
@@ -34,6 +34,10 @@ import type { FieldSync, SyncPulse, SyncSeparator } from './syncSeparator'
 /** Raw view: the line drawn on each screen row; TV view without vertical lock: the line each row shows. */
 export type RowLines = { raw: readonly number[]; unlockedTv: (row: number) => number }
 
+/** Where the decoded composite starts: the chain's last generator stage (then the stages after it), or a frame of the
+ *  standard encoder's source composite on the 4 fsc grid (then every stage of the chain). */
+export type ReceiverHead = { readonly generator: number } | { readonly encoded: Float32Array }
+
 /** Sample grid sin / cos (4 samples per subcarrier period). */
 const S = [0, 1, 0, -1]
 const C = [1, 0, -1, 0]
@@ -52,11 +56,39 @@ const MIN_BURST_LINES = 50
 const ACC_RANGE = [0.25, 4] as const
 /** A field sync group starting this soon after the frame's seam may be the tail of one cut by it. */
 const SEAM_GROUP_LINES = 4
+/** A repeating frame (the encoded source) is decoded from this many lines after a field sync's first broad pulse: in
+ *  the vertical blanking interval of either field (after the post-equalizing pulses, before the picture, a quarter
+ *  line off any line sync), so its ends split no sync group and no picture line. */
+const ENCODED_START_LINES = 9.25
+/** Line timing check: the burst length is measured on every this many lines with burst, searched this long after
+ *  the line sync's trailing edge (also where a burst the gate misses is searched for). */
+const MEASURE_EVERY_LINES = 24
+const BURST_SEARCH_US = 5
+/** Back porch samples farther than this (volts) from the black level the sync tip implies (the standard's sync depth
+ *  above it) are no black level and no burst (e.g. a board's pulse there): the clamp and the burst gate skip them. */
+const PORCH_RANGE_V = 0.25
+
+/**
+ * Burst length (samples) between `from` and `to`: samples whose subcarrier amplitude over one period (n..n+3) is above
+ * `threshold` (half the line's burst amplitude), plus one for the window's edges.
+ */
+function burstLength(voltage: Float32Array, from: number, to: number, threshold: number): number {
+  let count = 0
+  for (let n = from; n < to; n++) {
+    if (Math.hypot(voltage[n] - voltage[n + 2], voltage[n + 1] - voltage[n + 3]) / 2 > threshold) count++
+  }
+  return count ? count + 1 : 0
+}
 
 type Field = FieldSync
 
 type Decoded = {
   chain: OutputChain
+  /** The encoded source frame decoded (null: a generator stage). */
+  encoded: Float32Array | null
+  /** Encoded frame: the frame sample at the start of `voltage` (the frame repeats: decoding starts in the vertical
+   *  blanking, `ENCODED_START_LINES` after a field sync). */
+  rotation: number
   count: number
   /** Sample period and first sample time (source cycles). */
   period: number
@@ -100,14 +132,20 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
   const cache = new Map<string, Decoded>()
 
   /**
-   * Composite of the chain from its last generator stage on, sampled into `decoded.voltage` in time order: the
+   * Composite of the chain from its head on, sampled into `decoded.voltage` in time order. A generator stage: the
    * snapshot is a circular buffer whose seam is where it ends, so sample 0 is the oldest data (just after the seam,
    * one frame earlier) and the last sample the newest (just before it). One sample per board clock cycle, with no
    * break in time: the subcarrier phase of the 4-sample grid holds over the whole frame (cut at the frame's start
    * instead, the part before and the part after the cut lie on grids up to 270° apart, and the burst reference of the
-   * frame mixes them).
+   * frame mixes them). The encoded source: its samples, already on the nominal grid from the frame's start.
    */
-  function sample(chain: OutputChain, generator: number, decoded: Decoded) {
+  function sample(chain: OutputChain, head: ReceiverHead, decoded: Decoded) {
+    if ('encoded' in head) {
+      sampleEncoded(head.encoded, decoded)
+      applyStages(chain, decoded)
+      return
+    }
+    const { generator } = head
     const source = chain[generator]
     const clock = source.clock
     const period = clock && Math.abs(clock.period / nominalPeriod - 1) < 1e-3 ? clock.period : nominalPeriod
@@ -119,13 +157,7 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
       : grid + Math.ceil((seam - frameCycles - grid) / period) * period
     const end = seam === undefined ? frameCycles : seam
     const count = Math.max(0, Math.ceil((end - first) / period))
-    if (decoded.voltage.length < count) {
-      decoded.voltage = new Float32Array(count)
-      decoded.luma = new Float32Array(count)
-      decoded.chromaU = new Float32Array(count)
-      decoded.chromaV = new Float32Array(count)
-    }
-    decoded.count = count
+    allocate(decoded, count)
     decoded.period = period
     decoded.first = first
     const { voltage } = decoded
@@ -179,9 +211,39 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
     const wrap = first < 0 ? Math.min(count, Math.ceil(-first / period)) : 0
     if (wrap > 0) fill(0, wrap)
     fill(wrap, count)
-    // Boards downstream of the generator: their stages on the composite.
-    const stages = chain.slice(generator + 1)
+    applyStages(chain.slice(generator + 1), decoded)
+  }
+
+  /** Room for `count` samples. */
+  function allocate(decoded: Decoded, count: number) {
+    if (decoded.voltage.length < count) {
+      decoded.voltage = new Float32Array(count)
+      decoded.luma = new Float32Array(count)
+      decoded.chromaU = new Float32Array(count)
+      decoded.chromaV = new Float32Array(count)
+    }
+    decoded.count = count
+  }
+
+  /** The encoded source frame from sample `decoded.rotation` on (wrapping round): sample n of the buffer at
+   *  (rotation + n + ½) nominal periods from the frame's start. */
+  function sampleEncoded(encoded: Float32Array, decoded: Decoded) {
+    const rotation = decoded.rotation % encoded.length
+    allocate(decoded, encoded.length)
+    decoded.period = nominalPeriod
+    decoded.first = (rotation + 0.5) * nominalPeriod
+    decoded.voltage.set(encoded.subarray(rotation))
+    decoded.voltage.set(encoded.subarray(0, rotation), encoded.length - rotation)
+  }
+
+  /** Board stages after the head (a level, a level pair, the composite passed or mirrored) on the sampled composite. */
+  function applyStages(stages: OutputChain, decoded: Decoded) {
     if (stages.length === 0) return
+    const { count, voltage, period, first } = decoded
+    const frameTime = (n: number) => {
+      const time = first + n * period
+      return time < 0 ? time + frameCycles : time >= frameCycles ? time - frameCycles : time
+    }
     const cursors = new Int32Array(stages.length).fill(-1)
     let previous = -Infinity
     for (let sample = 0; sample < count; sample++) {
@@ -208,32 +270,12 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
     }
   }
 
-  /**
-   * Decode the chain's frame. Sync, fields, clamp and burst are worked out over the whole frame; luma and chroma
-   * (most of the work) only over the picture lines of the fields the TV view shows unless `full` (the raw view and a
-   * picture without vertical hold use every line): half the frame for progressive fields, shown on both rows.
-   */
-  function decode(key: string, chain: OutputChain, generator: number, full: boolean): Decoded {
-    const cached = cache.get(key)
-    if (cached && (cached.full || !full) && cached.chain.length === chain.length
-      && cached.chain.every((timeline, index) => timeline === chain[index])) return cached
-    const decoded: Decoded = cached ?? {
-      chain, count: 0, period: nominalPeriod, first: 0,
-      voltage: new Float32Array(0), luma: new Float32Array(0), chromaU: new Float32Array(0), chromaV: new Float32Array(0),
-      signed: new Float32Array(0),
-      lineStarts: new Float64Array(0), lineClamps: new Float32Array(0), lineCount: 0, clampLevel: levels.black,
-      fields: [], even: undefined, odd: undefined, full: false, seam: -1, vertical: false, notes: [],
-    }
-    decoded.chain = chain
-    cache.set(key, decoded)
-    sample(chain, generator, decoded)
-    const { count, period, voltage, luma, chromaU, chromaV } = decoded
-    const usToSamples = (us: number) => (us * cyclesPerUs) / period
-
-    // Sync separation: every pulse below the slice level; line syncs start the lines.
+  /** Sync separation: every pulse below the slice level; line syncs start the lines (with their trailing edges, where
+   *  the burst gate opens after). */
+  function separateSyncs(decoded: Decoded) {
+    const { count, period, voltage } = decoded
     const pulses: SyncPulse[] = []
     const starts: number[] = []
-    /** Trailing edge of each line sync (sample position): the burst gate opens after it. */
     const syncEnds: number[] = []
     const samplesToUs = period / cyclesPerUs
     let lowFrom = -1
@@ -250,6 +292,61 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
         lowFrom = -1
       }
     }
+    return { pulses, starts, syncEnds }
+  }
+
+  /** Rotation that starts an encoded frame `ENCODED_START_LINES` after a field sync found in it (the current one when
+   *  it does already: a field sync that far before the end, or when none is found). */
+  function encodedRotation(decoded: Decoded, fields: Field[]): number {
+    const offset = ENCODED_START_LINES * samplesPerLine
+    const [anchor] = fields
+    if (!anchor || fields.some((field) => Math.abs(field.start + offset - decoded.count) <= samplesPerLine)) return decoded.rotation
+    return (decoded.rotation + Math.round(anchor.start + offset)) % decoded.count
+  }
+
+  /**
+   * Decode the chain's frame. Sync, fields, clamp and burst are worked out over the whole frame; luma and chroma
+   * (most of the work) only over the picture lines of the fields the TV view shows unless `full` (the raw view and a
+   * picture without vertical hold use every line): half the frame for progressive fields, shown on both rows.
+   */
+  function decode(key: string, chain: OutputChain, head: ReceiverHead, full: boolean): Decoded {
+    const encoded = 'encoded' in head ? head.encoded : null
+    const cached = cache.get(key)
+    if (cached && (cached.full || !full) && cached.encoded === encoded && cached.chain.length === chain.length
+      && cached.chain.every((timeline, index) => timeline === chain[index])) return cached
+    const decoded: Decoded = cached ?? {
+      chain, encoded, rotation: 0, count: 0, period: nominalPeriod, first: 0,
+      voltage: new Float32Array(0), luma: new Float32Array(0), chromaU: new Float32Array(0), chromaV: new Float32Array(0),
+      signed: new Float32Array(0),
+      lineStarts: new Float64Array(0), lineClamps: new Float32Array(0), lineCount: 0, clampLevel: levels.black,
+      fields: [], even: undefined, odd: undefined, full: false, seam: -1, vertical: false, notes: [],
+    }
+    decoded.chain = chain
+    decoded.encoded = encoded
+    cache.set(key, decoded)
+
+    // Fields (the shared separator). A snapshot's samples run from the oldest to the newest data, the seam at both
+    // ends: a group at the very start may be the tail of a group that started before, so it does not start a field.
+    // An encoded frame repeats: when a sync group may be split by its ends, it is decoded again from the vertical
+    // blanking after a field sync (the rotation is kept for the next frames).
+    decoded.seam = 'encoded' in head || chain[head.generator].seam === undefined ? -1 : 0
+    const afterSeam = (position: number) => decoded.seam >= 0 ? (((position - decoded.seam) % decoded.count) + decoded.count) % decoded.count : Infinity
+    const fieldsOf = (pulses: SyncPulse[]) => separator.fieldSyncs(pulses, samplesPerLine, (start) => afterSeam(start) >= SEAM_GROUP_LINES * samplesPerLine)
+    sample(chain, head, decoded)
+    let { pulses, starts, syncEnds } = separateSyncs(decoded)
+    decoded.fields = fieldsOf(pulses)
+    if (encoded) {
+      const rotation = encodedRotation(decoded, decoded.fields)
+      if (rotation !== decoded.rotation) {
+        decoded.rotation = rotation
+        sample(chain, head, decoded)
+        ;({ pulses, starts, syncEnds } = separateSyncs(decoded))
+        decoded.fields = fieldsOf(pulses)
+      }
+    }
+    const { count, period, voltage, luma, chromaU, chromaV } = decoded
+    const usToSamples = (us: number) => (us * cyclesPerUs) / period
+
     const lineCount = starts.length
     if (decoded.lineStarts.length < lineCount) {
       decoded.lineStarts = new Float64Array(lineCount)
@@ -259,11 +356,6 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
     for (let index = 0; index < lineCount; index++) lineStarts[index] = starts[index]
     decoded.lineCount = lineCount
 
-    // Fields (the shared separator). The samples run from the oldest to the newest data, the seam at both ends: a
-    // group at the very start may be the tail of a group that started before, so it does not start a field.
-    decoded.seam = chain[generator].seam === undefined ? -1 : 0
-    const afterSeam = (position: number) => decoded.seam >= 0 ? (((position - decoded.seam) % count) + count) % count : Infinity
-    decoded.fields = separator.fieldSyncs(pulses, samplesPerLine, (start) => afterSeam(start) >= SEAM_GROUP_LINES * samplesPerLine)
     // Vertical hold: field syncs at field spacing (two fields on either side of the seam are not compared).
     const fields = decoded.fields
     const spacings = fields.flatMap((field, index) => {
@@ -272,14 +364,14 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
       return afterSeam(field.start) < field.start - previous ? [] : [(field.start - previous) / samplesPerLine]
     })
     decoded.vertical = fields.length > 0 && spacings.every(separator.fieldSpacingHolds)
-    decoded.notes = separator.compliance(pulses, fields, spacings)
 
     // Fields shown: the frame is a circular buffer, so a field whose picture runs past its end (the seam) mixes two
-    // moments (and breaks the delay line there): fields clear of it come first. Interlaced: the first and the second
-    // field; progressive (fields of one kind): the same field on both rows (line doubling).
+    // moments (and breaks the delay line there): fields clear of it come first. An encoded frame repeats: no field is
+    // cut, a picture running past the end goes on at the start. Interlaced: the first and the second field;
+    // progressive (fields of one kind): the same field on both rows (line doubling).
     const linesToSamples = lineCycles / period
     const pictureSpan = pictureLastLine * linesToSamples
-    const cut = (field: Field) => decoded.seam < 0 ? field.start + pictureSpan >= count : field.start + pictureSpan > count
+    const cut = (field: Field) => !encoded && (decoded.seam < 0 ? field.start + pictureSpan >= count : field.start + pictureSpan > count)
     const clear = (list: Field[]) => [...list].sort((a, b) => Number(cut(a)) - Number(cut(b)))
     const firstFields = clear(fields.filter((field) => !field.second))
     const secondFields = clear(fields.filter((field) => field.second))
@@ -297,10 +389,17 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
     const shown = [...new Set([decoded.even, decoded.odd])].filter((field): field is Field => field !== undefined)
     decoded.full = full || shown.length === 0 || shown.some(cut)
     const ranges: [number, number][] = decoded.full ? [[0, count]] : shown
-      .map((field): [number, number] => [
-        Math.max(0, Math.floor(field.start + (pictureFirstLine - 3 + (field.second ? 0.5 : 0)) * linesToSamples)),
-        Math.min(count, Math.ceil(field.start + (pictureLastLine + 1) * linesToSamples)),
-      ])
+      .flatMap((field): [number, number][] => {
+        let from = Math.max(0, Math.floor(field.start + (pictureFirstLine - 3 + (field.second ? 0.5 : 0)) * linesToSamples))
+        let to = Math.ceil(field.start + (pictureLastLine + 1) * linesToSamples)
+        if (!encoded) return [[from, Math.min(count, to)]]
+        // A repeating frame: the picture goes on at the start.
+        if (from >= count) {
+          from -= count
+          to -= count
+        }
+        return to <= count ? [[from, to]] : [[from, count], [0, to - count]]
+      })
       .sort((a, b) => a[0] - b[0])
       .reduce<[number, number][]>((merged, range) => {
         const last = merged[merged.length - 1]
@@ -324,7 +423,8 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
     }
     for (let n = Math.max(2, count - 2); n < count; n++) luma[n] = voltage[n]
 
-    // Per line: clamp, burst (the gate: centred on where the standard puts the burst after the sync's trailing edge).
+    // Per line: clamp, burst (the gate: centred on where the standard puts the burst after the sync's trailing edge;
+    // a burst it misses, behind a line sync early or late, is searched for over the back porch).
     const gateFrom = usToSamples(burstMiddleUs) - BURST_SAMPLES / 2
     const burstQ = new Float64Array(lineCount)
     const burstI = new Float64Array(lineCount)
@@ -332,25 +432,63 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
     let refI = 0
     let amplitude = 0
     let burstLines = 0
+    /** Burst lengths (samples) of every `MEASURE_EVERY_LINES`th line with burst, for the compliance check. */
+    const burstSamples: number[] = []
+    const burstSearch = Math.round(usToSamples(BURST_SEARCH_US))
+    /** Level and burst vector of the window of `BURST_SAMPLES` from `from`, over its samples within
+     *  `PORCH_RANGE_V` of `black` (a pulse a board puts in the back porch is no black level and no burst); `black`
+     *  itself when too few are. */
+    const gate = { level: 0, q: 0, i: 0 }
+    const readGate = (from: number, black: number) => {
+      let sum = 0
+      let kept = 0
+      for (let n = from; n < from + BURST_SAMPLES; n++) {
+        if (Math.abs(voltage[n] - black) > PORCH_RANGE_V) continue
+        sum += voltage[n]
+        kept++
+      }
+      const level = kept * 2 >= BURST_SAMPLES ? sum / kept : black
+      let q = 0
+      let i = 0
+      for (let n = from; n < from + BURST_SAMPLES; n++) {
+        if (Math.abs(voltage[n] - black) > PORCH_RANGE_V) continue
+        const chroma = voltage[n] - level
+        q += chroma * S[n & 3]
+        i += chroma * C[n & 3]
+      }
+      gate.level = level
+      gate.q = q * (2 / BURST_SAMPLES)
+      gate.i = i * (2 / BURST_SAMPLES)
+    }
+    const blackAboveSync = levels.black - levels.syncTip
     for (let line = 0; line < lineCount; line++) {
       const from = Math.round(syncEnds[line] + gateFrom)
       if (from + BURST_SAMPLES > count) {
         lineClamps[line] = levels.black
         continue
       }
-      let sum = 0
-      for (let n = from; n < from + BURST_SAMPLES; n++) sum += voltage[n]
-      const level = sum / BURST_SAMPLES
-      lineClamps[line] = level
-      let q = 0
-      let i = 0
-      for (let n = from; n < from + BURST_SAMPLES; n++) {
-        const chroma = voltage[n] - level
-        q += chroma * S[n & 3]
-        i += chroma * C[n & 3]
+      // The black level the line's sync tip implies (the standard's sync depth above it).
+      let tip = 0
+      for (let n = lineStarts[line]; n < syncEnds[line]; n++) tip += voltage[n]
+      const black = tip / Math.max(1, syncEnds[line] - lineStarts[line]) + blackAboveSync
+      readGate(from, black)
+      // Clamp: the back porch.
+      lineClamps[line] = gate.level
+      if (Math.hypot(gate.q, gate.i) <= MIN_BURST) {
+        let best = from
+        let bestSize = 0
+        const last = Math.min(count, syncEnds[line] + burstSearch) - BURST_SAMPLES
+        for (let start = syncEnds[line]; start <= last; start += 2) {
+          readGate(start, black)
+          const size = Math.hypot(gate.q, gate.i)
+          if (size > bestSize) {
+            bestSize = size
+            best = start
+          }
+        }
+        readGate(best, black)
       }
-      q *= 2 / BURST_SAMPLES
-      i *= 2 / BURST_SAMPLES
+      const { q, i } = gate
       burstQ[line] = q
       burstI[line] = i
       const size = Math.hypot(q, i)
@@ -359,8 +497,11 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
         refI += i
         amplitude += size
         burstLines++
+        if (line % MEASURE_EVERY_LINES === 0) burstSamples.push(burstLength(voltage, syncEnds[line], Math.min(count - 4, syncEnds[line] + burstSearch), size / 2))
       }
     }
+    decoded.notes = separator.compliance(pulses, fields, spacings,
+      burstSamples.length ? { 'color-burst': median(burstSamples) / usToSamples(1) } : {})
     const clamps = Array.from(lineClamps.subarray(0, lineCount)).sort((a, b) => a - b)
     decoded.clampLevel = clamps.length ? clamps[clamps.length >> 1] : levels.black
 
@@ -465,20 +606,20 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
   }
 
   /**
-   * Draw a chain whose stage `generator` (the last generator stage) makes the composite. TV view: fields from their
-   * field syncs, lines from their line syncs (H flywheel where one is missing), the active part of the line;
-   * raw view: the frame as it is, every line. Returns the vertical lock of the TV view.
+   * Draw a chain from its head (`ReceiverHead`). TV view: fields from their field syncs, lines from their line syncs
+   * (H flywheel where one is missing), the active part of the line; raw view: the frame as it is, every line. Returns
+   * the vertical lock of the TV view.
    */
   function drawFrame(
     ctx: FrameContext,
     chain: OutputChain,
-    generator: number,
+    head: ReceiverHead,
     displayMode: DisplayMode,
     colorMode: ColorMode,
     key: string,
     rows: RowLines,
   ): ReceiverLock | null {
-    const decoded = decode(key, chain, generator, displayMode !== 'tv')
+    const decoded = decode(key, chain, head, displayMode !== 'tv')
     const { width, height } = ctx.canvas
     const image = ctx.createImageData(width, height)
     const out = new Int32Array(image.data.buffer, image.data.byteOffset, width * height)
@@ -529,6 +670,8 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
         if (field) {
           const line = pictureFirstLine + (row >> 1)
           predicted = field.start + (line - 1 + (field.second ? 0.5 : 0)) * (lineCycles / period)
+          // A repeating (encoded) frame: the field's later lines go on at its start.
+          if (decoded.encoded && predicted >= count) predicted -= count
         } else {
           predicted = positionOf((rows.unlockedTv(row) - 1) * lineCycles + hSyncUs * cyclesPerUs)
         }

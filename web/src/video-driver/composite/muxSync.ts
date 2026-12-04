@@ -167,7 +167,8 @@ export function createMuxSync(timing: CompositeTiming, separator: SyncSeparator)
 
   /**
    * Line zones of a chain, measured on picture lines (medians): the front porch (picture end to the line sync), the
-   * burst after the sync, and the active line (the line less the blanking from picture end to picture start).
+   * burst after the sync (lines that carry one: none is a black and white signal), and the active line (the line less
+   * the blanking from picture end to picture start).
    */
   function measureLineTiming(chain: OutputChain): MeasuredZones {
     const porches: number[] = []
@@ -190,13 +191,13 @@ export function createMuxSync(timing: CompositeTiming, separator: SyncSeparator)
       let burst = 0
       for (let k = syncEnd; k < pictureStart; k++) if (parts[k] === BURST) burst++
       porches.push(sync - pictureEnd)
-      bursts.push(burst)
+      if (burst > 0) bursts.push(burst)
       blankings.push(pictureStart - pictureEnd)
     }
     if (porches.length === 0) return {}
     return {
       'front-porch': median(porches) / ticksPerUs,
-      'color-burst': median(bursts) / ticksPerUs,
+      ...bursts.length > 0 && { 'color-burst': median(bursts) / ticksPerUs },
       'active-video': lineUs - median(blankings) / ticksPerUs,
     }
   }
