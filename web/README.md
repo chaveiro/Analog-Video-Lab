@@ -605,7 +605,9 @@ line syncs (3.5–6.5 µs) and the field syncs (groups of broad pulses, > 20 µs
 line syncs is a second (interlaced) field, fields that all start on a line (the Phasor's 313-line fields) are shown
 line-doubled. The snapshot is a circular buffer: the samples are taken in time order from its seam (the oldest
 data) to the seam again (the newest), one per board clock cycle, so the 4-sample subcarrier grid runs unbroken
-through the frame, and a field cut by the seam (at either end) is avoided. Per line: clamp and
+through the frame, and a field cut by the seam (at either end) is avoided. In the TV view the luma and chroma are
+worked out only on the picture lines of the field(s) shown (half the frame for the Phasor's progressive fields); the
+raw view decodes every line. Per line: clamp and
 burst vector over 0H + 4.7 µs (64 samples), the sync depth for AGC. The frame's mean burst is the subcarrier
 reference (−U), each line's burst gives its V switch, ACC scales chroma to the nominal burst. Luma is a
 [½ 1 1 1 ½] / 4 notch (zeros at fsc and 2fsc); chroma (composite − luma) is demodulated on the 4-sample grid,

@@ -76,6 +76,8 @@ class ControlStream {
   private measuredEnd = 0
   private measuredAt = -1
   private startedAt = 0
+  /** The stream ran dry (the emulator paused or fell behind): it holds until the latency is buffered again. */
+  private waiting = false
   private readonly frameCycles: number
   private readonly cyclesPerSecond: number
 
@@ -88,12 +90,15 @@ class ControlStream {
   restart() {
     this.end = -1
     this.measuredAt = -1
+    this.waiting = false
   }
 
   /** Queue the controls of a snapshot ending at source cycle `time` (`AUDIO_HISTORY_FRAMES` frames of them). */
   push(time: number, at: Float64Array, values: Uint8Array) {
     const { frameCycles } = this
     const covered = time - AUDIO_HISTORY_FRAMES * frameCycles
+    const previousEnd = this.end
+    let cut = false
     if (this.end < 0) {
       // First snapshot: start the latency behind its end, with the word in force there.
       this.shift = 0
@@ -105,6 +110,7 @@ class ControlStream {
     } else if (covered - this.shift > this.end) {
       // Emulated time between the snapshots that neither covers: cut it out of the stream.
       this.shift = covered - this.end
+      cut = true
     }
     const last = this.tail > this.head ? this.times[this.tail - 1] : this.play
     for (let index = 0; index < at.length; index++) {
@@ -116,11 +122,16 @@ class ControlStream {
     // delay as the snapshot arrives (the top of its sawtooth), averaged the same way.
     const now = currentTime
     const delay = this.end - this.play
+    if (this.waiting && delay >= STREAM_LATENCY_FRAMES * frameCycles) this.waiting = false
     if (this.measuredAt < 0) {
       this.measuredAt = now
       this.startedAt = now
       this.measuredEnd = this.end
       this.delay = delay
+    } else if (this.end === previousEnd || cut) {
+      // Paused (emulated time stands still), or a gap was cut out: nothing to measure over this interval.
+      this.measuredAt = now
+      this.measuredEnd = this.end
     } else if (now - this.measuredAt > 0.01) {
       const elapsed = now - this.measuredAt
       const speed = (this.end - this.measuredEnd) / (elapsed * this.cyclesPerSecond)
@@ -170,6 +181,11 @@ class ControlStream {
 
   /** The next step (`stepCycles` at the playback rate, never past the covered time) into `ends` / `bits`. */
   segments(stepCycles: number, ends: Float64Array, bits: Uint8Array): number {
+    if (this.waiting) {
+      ends[0] = 1
+      bits[0] = this.bits
+      return 1
+    }
     const length = stepCycles * this.rate
     const start = this.play
     const stop = Math.min(this.end, start + length)
@@ -187,6 +203,7 @@ class ControlStream {
     ends[count] = 1
     bits[count++] = this.bits
     this.play = Math.max(start, stop)
+    if (this.play >= this.end) this.waiting = true
     return count
   }
 }

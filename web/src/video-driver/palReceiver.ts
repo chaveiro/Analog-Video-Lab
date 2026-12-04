@@ -77,6 +77,8 @@ const G_U = -0.395
 const G_V = -0.581
 const B_U = 2.032
 
+type Field = { start: number; second: boolean }
+
 type Decoded = {
   timelines: readonly MuxTimeline[]
   count: number
@@ -95,7 +97,12 @@ type Decoded = {
   lineCount: number
   clampLevel: number
   agc: number
-  fields: { start: number; second: boolean }[]
+  fields: Field[]
+  /** Fields the TV view shows on even / odd rows (undefined without vertical hold). */
+  even: Field | undefined
+  odd: Field | undefined
+  /** Luma and chroma decoded over the whole frame (raw view, rolling picture), or only the shown fields' lines. */
+  full: boolean
   /** Sample position of the frame's seam (-1: unknown). */
   seam: number
   vertical: boolean
@@ -221,14 +228,21 @@ export function createPalReceiver(config: ReceiverConfig) {
     }
   }
 
-  function decode(key: string, chain: SignalChain, generator: number): Decoded {
+  /**
+   * Decode the chain's frame. Sync, fields, clamp and burst are worked out over the whole frame; luma and chroma
+   * (most of the work) only over the picture lines of the fields the TV view shows unless `full` (the raw view and a
+   * picture without vertical hold use every line): half the frame for progressive fields, shown on both rows.
+   */
+  function decode(key: string, chain: SignalChain, generator: number, full: boolean): Decoded {
     const cached = cache.get(key)
-    if (cached && cached.timelines.length === chain.length && cached.timelines.every((timeline, index) => timeline === chain[index])) return cached
+    if (cached && (cached.full || !full) && cached.timelines.length === chain.length
+      && cached.timelines.every((timeline, index) => timeline === chain[index])) return cached
     const decoded: Decoded = cached ?? {
       timelines: chain, count: 0, period: nominalPeriod, first: 0,
       voltage: new Float32Array(0), luma: new Float32Array(0), chromaU: new Float32Array(0), chromaV: new Float32Array(0),
       signed: new Float32Array(0),
-      lineStarts: new Float64Array(0), lineClamps: new Float32Array(0), lineCount: 0, clampLevel: config.black, agc: 1, fields: [], seam: -1, vertical: false,
+      lineStarts: new Float64Array(0), lineClamps: new Float32Array(0), lineCount: 0, clampLevel: config.black, agc: 1,
+      fields: [], even: undefined, odd: undefined, full: false, seam: -1, vertical: false,
     }
     decoded.timelines = chain
     cache.set(key, decoded)
@@ -287,16 +301,53 @@ export function createPalReceiver(config: ReceiverConfig) {
       return lines >= FIELD_LINES[0] && lines <= FIELD_LINES[1]
     })
 
+    // Fields shown: the frame is a circular buffer, so a field whose picture runs past its end (the seam) mixes two
+    // moments (and breaks the delay line there): fields clear of it come first. Interlaced: the first and the second
+    // field; progressive (fields of one kind): the same field on both rows (line doubling).
+    const linesToSamples = lineCycles / period
+    const pictureSpan = config.pictureLastLine * linesToSamples
+    const cut = (field: Field) => decoded.seam < 0 ? field.start + pictureSpan >= count : field.start + pictureSpan > count
+    const clear = (list: Field[]) => [...list].sort((a, b) => Number(cut(a)) - Number(cut(b)))
+    const firstFields = clear(fields.filter((field) => !field.second))
+    const secondFields = clear(fields.filter((field) => field.second))
+    const fieldOf = (second: boolean) => {
+      if (!decoded.vertical) return undefined
+      if (second && secondFields.length) return secondFields[0]
+      if (!second && firstFields.length) return firstFields[0]
+      return (firstFields.length ? firstFields : secondFields)[0]
+    }
+    decoded.even = fieldOf(false)
+    decoded.odd = fieldOf(true)
+
+    // Sample ranges to decode luma and chroma over: the picture lines of the shown fields (from one line before, for
+    // the delay line), or the whole frame.
+    const shown = [...new Set([decoded.even, decoded.odd])].filter((field): field is Field => field !== undefined)
+    decoded.full = full || shown.length === 0 || shown.some(cut)
+    const ranges: [number, number][] = decoded.full ? [[0, count]] : shown
+      .map((field): [number, number] => [
+        Math.max(0, Math.floor(field.start + (config.pictureFirstLine - 3 + (field.second ? 0.5 : 0)) * linesToSamples)),
+        Math.min(count, Math.ceil(field.start + (config.pictureLastLine + 1) * linesToSamples)),
+      ])
+      .sort((a, b) => a[0] - b[0])
+      .reduce<[number, number][]>((merged, range) => {
+        const last = merged[merged.length - 1]
+        if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1])
+        else merged.push(range)
+        return merged
+      }, [])
+
     // Luma notch (the two samples at each end keep the composite), and chroma (composite − luma) times the sample
     // grid's sin + cos: on the 4-sample grid only one of them is non-zero (sin on odd samples, cos on even ones).
     if (decoded.signed.length < count) decoded.signed = new Float32Array(count)
     const { signed } = decoded
     luma.set(voltage.subarray(0, Math.min(2, count)))
-    signed.fill(0)
-    for (let n = 2; n < count - 2; n++) {
-      const value = LUMA_EDGE * (voltage[n - 2] + voltage[n + 2]) + LUMA_MIDDLE * (voltage[n - 1] + voltage[n] + voltage[n + 1])
-      luma[n] = value
-      signed[n] = (n & 2 ? value - voltage[n] : voltage[n] - value)
+    for (const [from, to] of ranges) {
+      signed.fill(0, from, to)
+      for (let n = Math.max(2, from); n < Math.min(count - 2, to); n++) {
+        const value = LUMA_EDGE * (voltage[n - 2] + voltage[n + 2]) + LUMA_MIDDLE * (voltage[n - 1] + voltage[n] + voltage[n + 1])
+        luma[n] = value
+        signed[n] = (n & 2 ? value - voltage[n] : voltage[n] - value)
+      }
     }
     for (let n = Math.max(2, count - 2); n < count; n++) luma[n] = voltage[n]
 
@@ -351,8 +402,12 @@ export function createPalReceiver(config: ReceiverConfig) {
     decoded.clampLevel = clamps.length ? clamps[clamps.length >> 1] : config.black
 
     // Chroma: reference = −(mean burst), U / V per line, PAL delay line.
-    chromaU.fill(0, 0, count)
-    chromaV.fill(0, 0, count)
+    for (const [from, to] of ranges) {
+      chromaU.fill(0, from, to)
+      chromaV.fill(0, from, to)
+    }
+    /** A line to decode: it starts in one of the ranges. */
+    const inRanges = (sample: number) => ranges.some(([from, to]) => sample >= from && sample < to)
     const refSize = Math.hypot(refQ, refI)
     if (burstLines >= MIN_BURST_LINES && refSize > 0) {
       const rotQ = -refQ / refSize
@@ -369,7 +424,7 @@ export function createPalReceiver(config: ReceiverConfig) {
       for (let line = 0; line < lineCount; line++) {
         const start = lineStarts[line] - before
         const end = Math.min(count - 2, start + samplesPerLine, line + 1 < lineCount ? lineStarts[line + 1] - before : Infinity)
-        if (start < 2) continue
+        if (start < 2 || !inRanges(start)) continue
         // V switch from the line's own burst (+V: burst at +135°).
         const sign = burstQ[line] * rotI + burstI[line] * rotQ >= 0 ? 1 : -1
         const delayed = Math.abs(start - previousStart - samplesPerLine) <= 2
@@ -431,13 +486,13 @@ export function createPalReceiver(config: ReceiverConfig) {
     key: string,
     rows: RowLines,
   ): ReceiverLock | null {
-    const decoded = decode(key, chain, generator)
+    const decoded = decode(key, chain, generator, displayMode !== 'tv')
     const { width, height } = ctx.canvas
     const image = ctx.createImageData(width, height)
     const out = new Int32Array(image.data.buffer, image.data.byteOffset, width * height)
     const tv = displayMode === 'tv'
     const color = colorMode === 'color'
-    const { count, period, first, voltage, luma, chromaU, chromaV, fields, lineStarts, lineClamps } = decoded
+    const { count, period, first, voltage, luma, chromaU, chromaV, lineStarts, lineClamps } = decoded
     const samplesPerUs = cyclesPerUs / period
     /** Sample position of frame time `time` (cycles), whatever the frame's seam. */
     const positionOf = (time: number) => ((((time - first) % frameCycles) + frameCycles) % frameCycles) / period
@@ -458,28 +513,8 @@ export function createPalReceiver(config: ReceiverConfig) {
     const brightness = tv ? (255 * decoded.agc) / (config.peakWhite - config.black) : 255 / fullScale
     const chromaScale = tv ? 255 : (255 * (config.peakWhite - config.black)) / fullScale
     const signal = !tv && !color ? voltage : luma
-    const pictureSpan = config.pictureLastLine * (lineCycles / period)
-    // The frame is a circular buffer: a field whose picture crosses the seam mixes two moments (and breaks the delay
-    // line there). Fields clear of it come first.
-    const { seam } = decoded
-    const cut = (field: Decoded['fields'][number]) => {
-      if (seam < 0) return field.start + pictureSpan >= count
-      const offset = (((seam - field.start) % count) + count) % count
-      return offset > 0 && offset < pictureSpan
-    }
-    const clear = (list: Decoded['fields']) => [...list].sort((a, b) => Number(cut(a)) - Number(cut(b)))
-    const firstFields = clear(fields.filter((field) => !field.second))
-    const secondFields = clear(fields.filter((field) => field.second))
-    /** Field shown on even / odd rows: interlaced, the first and second field; progressive (fields of one kind),
-     *  the same field on both (line doubling). */
-    const fieldOf = (second: boolean) => {
-      if (!decoded.vertical) return undefined
-      if (second && secondFields.length) return secondFields[0]
-      if (!second && firstFields.length) return firstFields[0]
-      return (firstFields.length ? firstFields : secondFields)[0]
-    }
-    const evenField = fieldOf(false)
-    const oddField = fieldOf(true)
+    const evenField = decoded.even
+    const oddField = decoded.odd
     const capture = H_CAPTURE_US * samplesPerUs
     // Without vertical hold the line oscillator still locks: any line sync within half a line.
     const freeCapture = (lineCycles / period) / 2
