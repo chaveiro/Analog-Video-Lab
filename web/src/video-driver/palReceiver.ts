@@ -107,13 +107,26 @@ export function createPalReceiver(config: ReceiverConfig) {
   const nominalPeriod = lineCycles / samplesPerLine
   const cache = new Map<string, Decoded>()
 
-  /** Composite of the chain from its last generator stage on, sampled into `decoded.voltage`. */
+  /**
+   * Composite of the chain from its last generator stage on, sampled into `decoded.voltage` in time order: the
+   * snapshot is a circular buffer whose seam is where it ends, so sample 0 is the oldest data (just after the seam,
+   * one frame earlier) and the last sample the newest (just before it). One sample per board clock cycle, with no
+   * break in time: the subcarrier phase of the 4-sample grid holds over the whole frame (cut at the frame's start
+   * instead, the part before and the part after the cut lie on grids up to 270° apart, and the burst reference of the
+   * frame mixes them).
+   */
   function sample(chain: SignalChain, generator: number, decoded: Decoded) {
     const source = chain[generator]
     const clock = source.clock
     const period = clock && Math.abs(clock.period / nominalPeriod - 1) < 1e-3 ? clock.period : nominalPeriod
-    const first = clock ? (((clock.origin % period) + period) % period) + period / 2 : period / 2
-    const count = Math.floor((frameCycles - first) / period)
+    const grid = (clock ? clock.origin : 0) + period / 2
+    const seam = source.seam
+    // Time of sample 0 (frame cycles; negative: the previous frame, before the seam) and the end of the samples.
+    const first = seam === undefined
+      ? (((grid % period) + period) % period)
+      : grid + Math.ceil((seam - frameCycles - grid) / period) * period
+    const end = seam === undefined ? frameCycles : seam
+    const count = Math.max(0, Math.ceil((end - first) / period))
     if (decoded.voltage.length < count) {
       decoded.voltage = new Float32Array(count)
       decoded.luma = new Float32Array(count)
@@ -124,37 +137,67 @@ export function createPalReceiver(config: ReceiverConfig) {
     decoded.period = period
     decoded.first = first
     const { voltage } = decoded
-    // The generator stage, switch by switch: a DC level fills its samples, a level pair alternates on its period.
+    /** Frame time (0..frameCycles) of sample n. */
+    const frameTime = (n: number) => {
+      const time = first + n * period
+      return time < 0 ? time + frameCycles : time
+    }
+    // The generator stage, switch by switch over each run of increasing frame time (before the seam's wrap, after
+    // it): a DC level fills its samples, a level pair alternates on its period.
     const { at, codes, levels, pair } = source
     const switches = at.length
-    if (switches === 0) voltage.fill(config.black, 0, count)
-    let n = 0
-    for (let index = switches > 0 ? -1 : switches; index < switches; index++) {
-      // Before the first switch of the frame the output holds the previous frame's last one.
-      const current = index < 0 ? switches - 1 : index
-      const end = index + 1 < switches ? Math.min(count, Math.max(n, Math.ceil((at[index + 1] - first) / period))) : count
-      const code = codes[current]
-      if (code === MUX.levelPair && pair) {
-        const cycle = pair.periods[current]
-        const origin = pair.origins[current]
-        const duty = pair.duties[current]
-        const high = levels[current]
-        const low = pair.levels[current]
-        for (; n < end; n++) {
-          const phase = (first + n * period - origin) / cycle
-          voltage[n] = phase - Math.floor(phase) < duty ? high : low
+    /** Samples n0..n1 at frame times frameTime(n0) + (n − n0) · period. */
+    const fill = (n0: number, n1: number) => {
+      if (switches === 0) {
+        voltage.fill(config.black, n0, n1)
+        return
+      }
+      const t0 = frameTime(n0)
+      // Switch active at t0 (-1: before the first switch, the output holds the frame's last one).
+      let low = 0
+      let high = switches
+      while (low < high) {
+        const middle = (low + high) >> 1
+        if (at[middle] <= t0) low = middle + 1
+        else high = middle
+      }
+      let index = low - 1
+      let n = n0
+      while (n < n1) {
+        const next = index + 1 < switches ? n0 + Math.ceil((at[index + 1] - t0) / period) : n1
+        const stop = Math.min(n1, Math.max(n, next))
+        const current = index < 0 ? switches - 1 : index
+        const code = codes[current]
+        if (code === MUX.levelPair && pair) {
+          const cycle = pair.periods[current]
+          const origin = pair.origins[current]
+          const duty = pair.duties[current]
+          const high = levels[current]
+          const low = pair.levels[current]
+          for (; n < stop; n++) {
+            const phase = (t0 + (n - n0) * period - origin) / cycle
+            voltage[n] = phase - Math.floor(phase) < duty ? high : low
+          }
+        } else {
+          voltage.fill(code === MUX.levelDac ? levels[current] : code === MUX.sync ? config.syncTip : config.black, n, stop)
+          n = stop
         }
-      } else {
-        voltage.fill(code === MUX.levelDac ? levels[current] : code === MUX.sync ? config.syncTip : config.black, n, end)
-        n = end
+        index++
       }
     }
+    const wrap = first < 0 ? Math.min(count, Math.ceil(-first / period)) : 0
+    if (wrap > 0) fill(0, wrap)
+    fill(wrap, count)
     // Boards downstream of the generator: their mux stages on the composite.
     const stages = chain.slice(generator + 1)
     if (stages.length === 0) return
     const cursors = new Int32Array(stages.length).fill(-1)
+    let previous = -Infinity
     for (let sample = 0; sample < count; sample++) {
-      const time = first + sample * period
+      const time = frameTime(sample)
+      // Past the seam's wrap the frame time starts again.
+      if (time < previous) cursors.fill(-1)
+      previous = time
       let value = voltage[sample]
       for (let stage = 0; stage < stages.length; stage++) {
         const timeline = stages[stage]
@@ -219,11 +262,10 @@ export function createPalReceiver(config: ReceiverConfig) {
     for (let index = 0; index < lineCount; index++) lineStarts[index] = starts[index]
     decoded.lineCount = lineCount
 
-    // Fields: the first broad pulse of each group; second fields start half a line off the line syncs. The frame is
-    // a circular buffer: a group just after its seam (the oldest data) may be the tail of a group that started
-    // before, so it does not start a field.
-    const seamSource = chain[generator].seam
-    decoded.seam = seamSource === undefined ? -1 : (seamSource - decoded.first) / period
+    // Fields: the first broad pulse of each group; second fields start half a line off the line syncs. The samples
+    // run from the oldest to the newest data, the seam at both ends: a group at the very start may be the tail of a
+    // group that started before, so it does not start a field.
+    decoded.seam = chain[generator].seam === undefined ? -1 : 0
     const afterSeam = (position: number) => decoded.seam >= 0 ? (((position - decoded.seam) % count) + count) % count : Infinity
     decoded.fields = []
     for (let index = 0; index < broads.length; index++) {
@@ -397,6 +439,8 @@ export function createPalReceiver(config: ReceiverConfig) {
     const color = colorMode === 'color'
     const { count, period, first, voltage, luma, chromaU, chromaV, fields, lineStarts, lineClamps } = decoded
     const samplesPerUs = cyclesPerUs / period
+    /** Sample position of frame time `time` (cycles), whatever the frame's seam. */
+    const positionOf = (time: number) => ((((time - first) % frameCycles) + frameCycles) % frameCycles) / period
     const pictureLines = config.pictureLastLine - config.pictureFirstLine + 1
     const rowCount = tv ? 2 * pictureLines : rows.raw.length
     const screenRow = (row: number) => Math.floor((row / rowCount) * height)
@@ -455,13 +499,13 @@ export function createPalReceiver(config: ReceiverConfig) {
           const line = config.pictureFirstLine + (row >> 1)
           predicted = field.start + (line - 1 + (field.second ? 0.5 : 0)) * (lineCycles / period)
         } else {
-          predicted = (((rows.unlockedTv(row) - 1) * lineCycles + config.hSyncUs * cyclesPerUs) - first) / period
+          predicted = positionOf((rows.unlockedTv(row) - 1) * lineCycles + config.hSyncUs * cyclesPerUs)
         }
         const nearest = nearestLine(decoded, predicted, field ? capture : freeCapture)
         base = nearest >= 0 ? lineStarts[nearest] : predicted
         if (nearest >= 0) black = lineClamps[nearest]
       } else {
-        base = ((rows.raw[row] - 1) * lineCycles - first) / period
+        base = positionOf((rows.raw[row] - 1) * lineCycles)
       }
       const start = Math.round(base)
       const inside = start + columns[0] >= 0 && start + columns[width - 1] < count

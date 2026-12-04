@@ -7,6 +7,7 @@ import { boardDriverNamed } from '../board-driver/boardDrivers'
 import { createOutputState, type BoardMcu, type PinWave } from '../board-driver/boardDriver'
 import type { BoardWiring, PortBit } from '../lab/wiring'
 import type { AudioControlTimeline } from '../audio-driver/audioDriver'
+import { AUDIO_HISTORY_FRAMES } from '../audio-driver/audioStage'
 
 /**
  * One emulated board: an AVR core (avr8js plus the timing quirks of its MCU profile) running one firmware
@@ -623,7 +624,7 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
       }
       let audio: AudioControlTimeline | null = null
       if (hasAudio) {
-        const { events: changes, before } = lastFrameEvents(audioEvents, at, driver.frameCycles)
+        const { events: changes, before } = lastFrameEvents(audioEvents, at, AUDIO_HISTORY_FRAMES * driver.frameCycles)
         const held = before ? [before, ...changes] : changes
         audio = { at: Float64Array.from(held, (change) => change.cycle), values: Uint8Array.from(held, (change) => change.value) }
       }

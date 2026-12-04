@@ -247,7 +247,7 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
 - TV view is a receiver model (`checkSync` in `pal.ts`): sync pulses are checked against PAL (a constant line phase is accepted). Non-standard V sync rolls the picture; lines without a standard H sync are shifted by a random walk, a 4.7 µs line sync found off its place within ±8 µs (`LINE_DISPLACED`, offset in `SyncLock.offsets`) is followed instead (the drift is pulled towards that offset: steady shifted blocks, no per-frame jitter, e.g. V41 encoder v2) (recaptured ×0.6 per good line and snapped to 0 below
 0.005 µs: a non-zero shift makes `drawFrame` recompute the row's column tables, which made the CV11 decoded screen
 ~50% slower until the snap); `drawFrame` returns the `ReceiverLock`. Without vertical lock the panel shows a 10 s countdown, then a semi-transparent NO SIGNAL overlay with **Ignore, show anyway**. Raw view is never moved.
-- Generator chains use the composite receiver instead (`palReceiver.ts`): vertical lock = field sync groups (broad pulses > 20 µs) at 310–315 lines spacing (pairs across the frame's seam not compared, a group within 4 lines after the seam ignored), H lock to the nearest line sync (±8 µs locked, ±half a line while rolling); fields cut by the seam are avoided; progressive fields are line-doubled.
+- Generator chains use the composite receiver instead (`palReceiver.ts`): samples in time order from the seam (oldest, sample 0 at frame time seam − frame) to the seam (newest), one per board clock cycle on the clock grid, so the subcarrier grid is continuous (cutting at frame time 0 put the two parts on grids 180–270° apart and the mean-burst reference mixed them: hue changed with the seam, a hue edge moved down the picture); frame time → sample with `positionOf` (mod frame). Vertical lock = field sync groups (broad pulses > 20 µs) at 310–315 lines spacing (a group within 4 lines of the start ignored), H lock to the nearest line sync (±8 µs locked, ±half a line while rolling); fields cut by the seam (running past the end) are avoided; progressive fields are line-doubled. Bench: /tmp/avlbench/phframes.ts (hue per frame stable).
 - Format overlay reports the source (preset group and name, kind, host, raster size) for the Source TV; PAL 625/50i/720x576 for simulated outputs.
 
 ## Firmware status
@@ -297,7 +297,15 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
   sound (generator audio driver), else the Source TV. ☰ Sound is the master (it mutes the player feeding the graph
   and idles the chains).
 - `lab/useLabAudio.ts`: player → Source TV gain; player → one `lab-audio-chain` AudioWorklet node per TV screen →
-  its gain; without a player only chains with a generator stage are built (they run from silence). An
+  its gain; without a player only chains with a generator stage are built (they run from silence). Generator stages
+  (`ControlStream` in the worklet) play their controls as a stream: snapshots carry `AUDIO_HISTORY_FRAMES` (3) frames
+  of audio controls, new changes are queued in emulated time (uncovered gaps cut out), played about `STREAM_LATENCY_FRAMES`
+  (3, measured as each snapshot arrives) behind the newest snapshot at rate = the emulator's measured speed (emulated / real
+  time, averaged over 3 s, quickly at first) × (1 ± at most 2 % towards the target delay), eased (~1.3 s; faster the first
+  2 s): the pitch only follows the emulator's average speed (a rate from the instantaneous delay made the pitch wobble with
+  the snapshot sawtooth); jump if more than 8 frames behind;
+  other stages keep looping the last frame (sliced from the 3-frame window). Bench: /tmp/avlbench/phaudio.ts (played
+  words in order vs the true sequence). An
   AnalyserNode per panel (before its mute gain) feeds the scope.
 - The worklet runs every stage of the path in one node: do not resample between stages (a 48 kHz hop delays
   ~25 µs, near a half line, and breaks switching-based descramblers). 4 steps per context sample with exact switch

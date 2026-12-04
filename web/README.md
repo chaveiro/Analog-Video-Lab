@@ -539,7 +539,11 @@ bit per control on the source time axis).
 Playback (`lab/useLabAudio.ts`): once a board of the loaded firmware has an audio driver, the Source TV panel's `<video>` is
 routed into a Web Audio graph (`createMediaElementSource`, once per player); a firmware whose board makes its own
 sound (a generator driver) gets the graph without a player, its chains running from silence, and its screen is
-the one heard by default. The Source TV gets a gain on the
+the one heard by default. A generator's controls are the sound itself, so they are not looped frame by frame like
+the other stages' switching: the worklet queues them as a stream in emulated time (board snapshots carry three
+frames of audio controls, so the stream has no holes between snapshots) and plays it about three frames behind the
+newest one, at the emulator's measured average speed (an emulator slower than real time plays the music a little
+slower and lower, steadily, instead of repeating or cutting it). The Source TV gets a gain on the
 player; every TV screen gets one AudioWorklet node (`audio-driver/audioWorklet.ts`, loaded with `?worker&url`)
 that runs the source audio through each program on the screen's path, then a gain. Each snapshot sends every
 stage its board's controls (`off` while the board does not run: silence; `through` for a board without audio
@@ -599,7 +603,9 @@ signal, e.g. the Phasor) is decoded from the voltage, as a colour TV does, inste
 the subcarrier (1135 samples a line) on the board's clock (in the middle of its cycles); sync separation finds the
 line syncs (3.5–6.5 µs) and the field syncs (groups of broad pulses, > 20 µs): a field sync half a line off the
 line syncs is a second (interlaced) field, fields that all start on a line (the Phasor's 313-line fields) are shown
-line-doubled; a field cut by the frame's seam (the snapshot is a circular buffer) is avoided. Per line: clamp and
+line-doubled. The snapshot is a circular buffer: the samples are taken in time order from its seam (the oldest
+data) to the seam again (the newest), one per board clock cycle, so the 4-sample subcarrier grid runs unbroken
+through the frame, and a field cut by the seam (at either end) is avoided. Per line: clamp and
 burst vector over 0H + 4.7 µs (64 samples), the sync depth for AGC. The frame's mean burst is the subcarrier
 reference (−U), each line's burst gives its V switch, ACC scales chroma to the nominal burst. Luma is a
 [½ 1 1 1 ½] / 4 notch (zeros at fsc and 2fsc); chroma (composite − luma) is demodulated on the 4-sample grid,
