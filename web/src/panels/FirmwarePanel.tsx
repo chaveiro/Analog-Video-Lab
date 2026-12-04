@@ -12,6 +12,8 @@ type View = { kind: 'firmware'; folder: string } | { kind: 'flash' } | { kind: '
 const SEVERITY_MARK: Record<Severity, string> = { ok: '✓', info: '·', warning: '⚠', error: '✗' }
 /** No board choice (one constant: the details memoize on it). */
 const NO_OVERRIDES: BoardOverrides = {}
+/** A route end as the UI names it: TV screens in capitals (`tv1` → TV1), other inputs as written. */
+const screenName = (name: string) => (/^tv\d+$/.test(name) ? name.toUpperCase() : name)
 
 /** Programs of each firmware folder still in the loaded chain (removed ones are no longer loaded), out of all its
  *  programs there (a folder chained twice counts twice). */
@@ -30,15 +32,16 @@ function loadedFolders(loaded: LoadedFirmware | null): Map<string, { loaded: num
   return folders
 }
 
-/** What "Chain firmware" would do with `entry` (on `boards`) after the loaded chain. */
+/** What "Chain firmware" would do with `entry` (on `boards`) after the loaded chain; with none loaded, it loads it
+ *  (its source input is the Source TV). */
 function chainCheck(loaded: LoadedFirmware | null, entry: FirmwareEntry, boards: BoardOverrides): { allowed: boolean; title: string } {
-  if (!loaded) return { allowed: false, title: 'Load a firmware first: this one is then chained after it' }
-  const links = [...loaded.links, { folder: entry.folder, boards }]
-  const chained = resolveChain(links, orderWithLastLink(loaded.order, links))
+  const links = [...(loaded?.links ?? []), { folder: entry.folder, boards }]
+  const chained = resolveChain(links, loaded ? orderWithLastLink(loaded.order, links) : null)
   if (!chained) return { allowed: false, title: `Firmware ${entry.folder} not found` }
   const count = chained.programs.length
   if (count > MAX_EMULATORS) return { allowed: false, title: `The chain would run ${count} emulators: the lab runs at most ${MAX_EMULATORS}` }
   if (chained.errors) return { allowed: false, title: `Chained, it has ${chained.errors} error${chained.errors > 1 ? 's' : ''}: ${chained.issues.find((each) => each.severity === 'error')?.message ?? 'see its programs'}` }
+  if (!loaded) return { allowed: true, title: `No firmware loaded: start a chain with ${entry.manifest.name}, fed by the Source TV` }
   const last = Math.max(0, ...loaded.lab.programs.map((program) => tvNumber(program.output)))
   return { allowed: true, title: `Add ${entry.manifest.name} after ${loaded.lab.entry.manifest.name}: its source input is TV${last}, its screens come after it` }
 }
@@ -50,7 +53,7 @@ function ProgramCard({ program, onBoardChange }: { program: LabProgram; onBoardC
   return <section className="fw-program">
     <header>
       <strong>{program.name}</strong><code>{program.id}</code>
-      <span className="fw-route" title="Video input → TV screen (its title)">{manifest.input} → {program.output} · {program.title}</span>
+      <span className="fw-route" title="Video input → TV screen (its title)">{screenName(manifest.input)} → {screenName(program.output)} · {program.title}</span>
     </header>
     <dl className="fw-facts">
       <div><dt>MCU</dt><dd>{manifest.mcu}{!program.mcu && ' (no emulator profile)'}</dd></div>
@@ -72,15 +75,17 @@ function ProgramCard({ program, onBoardChange }: { program: LabProgram; onBoardC
     {program.issues.length > 0 && <ul className="fw-issues">
       {program.issues.map((issue) => <li key={issue.message} className={issue.severity}>{SEVERITY_MARK[issue.severity]} {issue.message}</li>)}
     </ul>}
-    {program.pins.length > 0 && <div className="fw-table-scroll"><table className="fw-table">
-      <caption>Pins: firmware.json vs {program.board?.name ?? program.boardId} board.json vs {manifest.mcu}</caption>
-      <thead><tr><th>Port</th><th>Firmware</th><th>Board</th><th>Dir</th><th>Check</th><th>Description (board.json)</th></tr></thead>
-      <tbody>{program.pins.map((pin) => <tr key={pin.port} className={pin.severity}>
-        <td><code>{pin.port}</code></td><td>{pin.firmware ?? '—'}</td><td>{pin.board ?? '—'}</td><td>{pin.dir ?? ''}</td><td className="fw-check">{SEVERITY_MARK[pin.severity]} {pin.note}</td>
-        <td className="fw-description" title={pin.description}>{pin.description ?? ''}</td>
-      </tr>)}</tbody>
-    </table></div>}
-    {program.signals.length > 0 && <details className="fw-signals">
+    {program.pins.length > 0 && <details className="fw-details">
+      <summary>Pins: firmware.json vs {program.board?.name ?? program.boardId} board.json vs {manifest.mcu}</summary>
+      <div className="fw-table-scroll"><table className="fw-table">
+        <thead><tr><th>Port</th><th>Firmware</th><th>Board</th><th>Dir</th><th>Check</th><th>Description (board.json)</th></tr></thead>
+        <tbody>{program.pins.map((pin) => <tr key={pin.port} className={pin.severity}>
+          <td><code>{pin.port}</code></td><td>{pin.firmware ?? '—'}</td><td>{pin.board ?? '—'}</td><td>{pin.dir ?? ''}</td><td className="fw-check">{SEVERITY_MARK[pin.severity]} {pin.note}</td>
+          <td className="fw-description" title={pin.description}>{pin.description ?? ''}</td>
+        </tr>)}</tbody>
+      </table></div>
+    </details>}
+    {program.signals.length > 0 && <details className="fw-details">
       <summary>Board signals · {handled} / {program.signals.length} handled by the emulator or the drivers</summary>
       <div className="fw-table-scroll"><table className="fw-table">
         <thead><tr><th>Signal</th><th>Where</th><th>Handled by</th><th>Note</th></tr></thead>

@@ -176,8 +176,9 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
     screen of the chain so far (e.g. the V41 *Decoded* screen feeds a chained CV11 encoder: source → TV1 → TV2 →
     TV3 → TV4), its other inputs follow the renumbering, and a firmware with no video input (the Phasor) just adds
     its screen. A program id already in the chain gets a number (`encoder-2`, screen *Encoded 2*), so the same
-    firmware can be chained again. The button is off (its tooltip says why) without a loaded firmware or when the
-    chain would need more than the lab's emulators / TV screens (`MAX_EMULATORS`, 5). Chaining does not reset the
+    firmware can be chained again. With no firmware loaded it starts the chain: the firmware loads as it is, its
+    `source` input fed by the Source TV. The button is off (its tooltip says why) when the
+    chain would need more than the lab's emulators / TV screens (`MAX_EMULATORS`, 5) or has errors. Chaining does not reset the
     emulators already loaded (they run on; the new ones start if they run). **Load firmware** starts a new
     chain (new emulators); the chain is remembered like a single firmware.
 - **Loaded → Flash images:** per program, the image in use (the `firmware.json` file or an uploaded HEX), **Use
@@ -216,7 +217,7 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   back porch, active video, right blanking) and line boundaries marked. With the Source TV on **PAL** the traces
   start from the encoder's samples (each point shows the 4 fsc sample holding that time: the subcarrier aliases when
   zoomed out, a line shows its cycles).
-- Zoom from the full frame to a single line: mouse wheel (around the pointer), **double-click** a line (zoom to
+- Zoom from the full frame down to 5 µs (a few burst cycles): mouse wheel (around the pointer), **double-click** a line (zoom to
   that line), drag to pan, or the **range bar** (two knobs for the left and right edge, drag the window between
   them, click the track to centre it, **Full frame** to reset).
 - Touch: **pinch** to zoom (around the point between the fingers), one-finger drag to pan (the readout follows the

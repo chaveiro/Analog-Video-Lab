@@ -40,8 +40,9 @@ function audioAt(audio: ScopeAudio, frameSeconds: number, frameFraction: number)
 type FrameView = { start: number; end: number }
 
 const FULL_FRAME: FrameView = { start: 0, end: 1 }
-/** Narrowest view: one line. */
-const minSpan = (driver: VideoStandardDriver) => 1 / driver.lines
+/** Narrowest view, µs (e.g. a few subcarrier cycles of the burst). */
+const MIN_VIEW_US = 5
+const minSpan = (driver: VideoStandardDriver) => MIN_VIEW_US / (driver.lineDurationUs * driver.lines)
 /** Keyboard step of the range knobs. */
 const KEY_STEP = 0.01
 

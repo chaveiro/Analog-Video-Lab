@@ -225,13 +225,11 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef, sou
   const chainText = (lab: LabConfig) => `source → ${[...lab.programs].sort((a, b) => tvNumber(a.output) - tvNumber(b.output)).map((program) => program.title).join(' → ')}`
 
   /** Chain a firmware after the loaded one(s): its source input is fed by the last TV screen of the chain. Its
-   *  images are read; the emulators already loaded keep theirs (uploaded or edited ones too) and run on. */
+   *  images are read; the emulators already loaded keep theirs (uploaded or edited ones too) and run on. With none
+   *  loaded it starts the chain: loaded as it is, fed by the Source TV. */
   const chainFirmware = async (folder: string, boards: BoardOverrides = {}): Promise<boolean> => {
     const current = loadedRef.current
-    if (!current) {
-      setStatus('Load a firmware first, then chain another after it')
-      return false
-    }
+    if (!current) return loadFirmware(folder, boards)
     const links = [...current.links, { folder, boards }]
     const order = orderWithLastLink(current.order, links)
     const lab = resolveLinks(links, order)

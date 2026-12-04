@@ -2589,12 +2589,6 @@ main h3 {
   border-collapse: collapse;
   font: 10px 'IBM Plex Mono', monospace;
 
-  caption {
-    padding-bottom: 4px;
-    color: #7f9297;
-    font-size: 9px;
-    text-align: left;
-  }
   th {
     padding: 3px 6px;
     border-bottom: 1px solid var(--line);
@@ -2623,7 +2617,8 @@ main h3 {
   }
 }
 
-.fw-signals {
+/* Firmware Loader tables (pins, board signals): closed, opened from their summary. */
+.fw-details {
   margin-top: 8px;
 
   summary {
