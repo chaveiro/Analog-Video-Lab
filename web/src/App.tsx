@@ -11,7 +11,7 @@ import { DEFAULT_FIRMWARE, firmwareEntry } from './lab/manifests'
 import { storedChain, storedFirmware, useLabRuntime } from './lab/useLabRuntime'
 import {
   DEFAULT_SECTION_ORDER, LINK_AUDIO, LINK_CHAIN, LINK_CLOSED, LINK_FIRMWARE, LINK_FPS, LINK_LAYOUT, LINK_MODE, LINK_OPEN, LINK_ORDER,
-  LINK_REMOVED, LINK_REQUEST, LINK_SOURCE, LINK_VIEWS, linkShows, pageLink, type SectionId,
+  LINK_REQUEST, LINK_SOURCE, LINK_VIEWS, linkShows, pageLink, type SectionId,
 } from './pageLink'
 import { audioPanels, defaultAudible, makesSoundPath, useLabAudio } from './lab/useLabAudio'
 import { FirmwareEmulatorPanel } from './panels/FirmwareEmulatorPanel'
@@ -225,7 +225,7 @@ function App() {
       if (LINK_REQUEST) {
         // The link's chain, boards and TV order (nothing of this browser's memory; nothing stored).
         if (!LINK_FIRMWARE) setStatus(`Firmware "${LINK_REQUEST}" from the page link not found: loading the default one`)
-        else if (await load(LINK_CHAIN, true, false, LINK_ORDER, LINK_REMOVED)) return
+        else if (await load(LINK_CHAIN, true, false, LINK_ORDER)) return
       }
       if (stored && firmwareEntry(stored.folder)) {
         // The stored chain; if a chained folder is gone or no longer fits, the first firmware alone.
@@ -453,14 +453,12 @@ function App() {
     const url = pageLink({
       links: loaded?.links ?? [],
       order: loaded?.order ?? null,
-      removed: loaded?.removed ?? [],
       open: [firmwareOpen && 'firmware', emulatorOpen && 'emulator', scopeOpen && 'scope', sourceOpen && 'source'].filter((name): name is string => Boolean(name)),
       closed: screens.filter((program) => closedTvs[program.id]).map((program) => program.id),
       source: sourceUrl,
       views: Object.fromEntries(screens.flatMap((program) => panelViews[program.id] ? [[program.id, panelViews[program.id]]] : [])),
       audio: withAudio.size ? heardPanel ?? 'none' : null,
       layout: sectionOrder,
-      fps: uiFps,
     })
     const local = sourceUrl.startsWith('blob:') ? ' (the local file is not in it)' : ''
     navigator.clipboard.writeText(url)

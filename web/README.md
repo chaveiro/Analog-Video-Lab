@@ -119,7 +119,7 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   their state, flash images and EEPROMs included). The × of the only TV screen unloads the firmware (no emulator,
   no TV screen). Loading the firmware again from the
   Firmware Loader restores a removed one; the removal is
-  not stored (**☰ Copy link** keeps it, `removed=`). The Source TV's × only hides it.
+  not stored (**☰ Copy link** keeps it in `order=`). The Source TV's × only hides it.
 - **TV** behaves like a receiver, with a real TV's tolerances (one sync separator for every TV screen,
   `video-driver/composite/syncSeparator.ts`; the numbers are the standard's `receiver` block): line syncs 3.5–6.5 µs,
   any sync-level pulse of 20 µs or more counts as a broad pulse (the vertical integrator), field syncs (groups of broad
@@ -236,14 +236,15 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
     emulators started at once, whatever **Auto-start emulators** says. An unknown name is reported in the status
     line and the default firmware loads instead.
   - `boards=<link>:<program id>:<board>,...` board choices (link = position in the chain, from 0);
-    `order=<program id>,...` the TV screens' order (dragged, see below); `removed=<program id>,...` programs
-    taken out of the chain with their TV's ×.
+    `order=<program id>,...` the programs left in the chain after dragging TV screens or closing them with their ×,
+    in screen order (see below; without it, as the firmware wires them).
   - `open=<names>`: the panels shown, `firmware`, `emulator` (or `mcu`), `scope`, `source` (the Source TV and its
     controls), `documentation` (or `docs`), `about`, `all` (the first four) or `none`. Without it a firmware link
     shows only the TV screens, any other link every panel.
   - `closed=<program id>,...` TV screens hidden with their toolbar TV button; `view=<program id>:<tv|raw>-<color|bw>,...` TV
     views; `audio=<source|program id|none>` the panel heard; `source=<url>` the source link; `layout=<sections>` the
-    page panels' order (`firmware,emulator,videos,scope`); `fps=<n>` the UI refresh rate.
+    page panels' order (`firmware,emulator,videos,scope`); `fps=<n>` the UI refresh rate (only read: **Copy link**
+    leaves it out).
   - E.g. `#firmware=phasor&open=all` starts the Phasor with the four page panels shown.
 - **Documentation** is a full-height panel over the page that reads the repository's own Markdown files where
   they are (bundled at build time, never copied). The menu on the left is a tree of three sections:

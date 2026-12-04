@@ -1,7 +1,7 @@
 import { useMemo, useState, type CSSProperties } from 'react'
 import { sameBytes } from '../avr-emulator/avrBoard'
 import { BOARDS, DEFAULT_FIRMWARE, FIRMWARE, firmwareEntry, type FirmwareEntry } from '../lab/manifests'
-import { MAX_EMULATORS, formatClock, resolveChain, resolveLab, tvNumber, type BoardOverrides, type LabProgram, type Severity } from '../lab/labConfig'
+import { MAX_EMULATORS, formatClock, orderWithLastLink, resolveChain, resolveLab, tvNumber, type BoardOverrides, type LabProgram, type Severity } from '../lab/labConfig'
 import type { LabRuntimeApi, LoadedFirmware } from '../lab/useLabRuntime'
 import { EepromEditor, FlashImage } from './FirmwareConfig'
 import type { PanelChrome } from './panelChrome'
@@ -33,7 +33,8 @@ function loadedFolders(loaded: LoadedFirmware | null): Map<string, { loaded: num
 /** What "Chain firmware" would do with `entry` (on `boards`) after the loaded chain. */
 function chainCheck(loaded: LoadedFirmware | null, entry: FirmwareEntry, boards: BoardOverrides): { allowed: boolean; title: string } {
   if (!loaded) return { allowed: false, title: 'Load a firmware first: this one is then chained after it' }
-  const chained = resolveChain([...loaded.links, { folder: entry.folder, boards }], loaded.order, loaded.removed)
+  const links = [...loaded.links, { folder: entry.folder, boards }]
+  const chained = resolveChain(links, orderWithLastLink(loaded.order, links))
   if (!chained) return { allowed: false, title: `Firmware ${entry.folder} not found` }
   const count = chained.programs.length
   if (count > MAX_EMULATORS) return { allowed: false, title: `The chain would run ${count} emulators: the lab runs at most ${MAX_EMULATORS}` }
@@ -217,7 +218,7 @@ export function FirmwarePanel({ runtime, sectionProps, headerProps, onClose }: P
       <div className="panel-content">
         {entry && chain && <FirmwareDetails key={entry.folder} entry={entry} overrides={entryBoards}
           onOverridesChange={(overrides) => setChoices((current) => ({ ...current, [entry.folder]: overrides }))}
-          loadedHere={loaded?.links.length === 1 && loaded.links[0].folder === entry.folder && loaded.removed.length === 0 && sameBoards(loaded.links[0].boards, entryBoards)}
+          loadedHere={loaded?.links.length === 1 && loaded.links[0].folder === entry.folder && loaded.lab.programs.length === entry.manifest.firmware.length && sameBoards(loaded.links[0].boards, entryBoards)}
           loading={loading} onLoad={() => load(entry.folder)}
           chain={chain} onChain={() => chainTo(entry.folder)} />}
         {view.kind === 'firmware' && !entry && <div className="core-empty">No firmware folder {view.folder}.</div>}

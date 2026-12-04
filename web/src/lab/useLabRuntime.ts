@@ -4,7 +4,7 @@ import { parseEepromHex } from '../avr-emulator/ihex'
 import type { LabSnapshot, RunState } from '../avr-emulator/labRuntime'
 import type { LabReply, LabRequest } from '../avr-emulator/labWorker'
 import { firmwareEntry, readFirmwareFile } from './manifests'
-import { arrangeChain, chainEntry, resolveLab, runtimePrograms, tvNumber, type BoardOverrides, type ChainLink, type LabConfig, type LabProgram } from './labConfig'
+import { arrangeChain, chainEntry, orderWithLastLink, resolveLab, runtimePrograms, tvNumber, type BoardOverrides, type ChainLink, type LabConfig, type LabProgram } from './labConfig'
 import { LINK_MODE } from '../pageLink'
 
 /**
@@ -18,10 +18,9 @@ export type LoadedFirmware = {
   lab: LabConfig
   /** The firmware folders, the first loaded and the ones chained after it, with their board choices. */
   links: ChainLink[]
-  /** TV screens dragged into this order (program ids; one linear chain), or null: as the firmware wires them. */
+  /** The programs in the chain after dragging TV screens or closing them with their × (program ids, in screen order;
+   *  one linear chain), or null: as the firmware wires them. */
   order: string[] | null
-  /** Programs taken out of the chain with their TV's × (program ids; the others then form one linear chain). */
-  removed: string[]
   hex: Record<string, string>
   /** Origin of each flash image (firmware.json file or an uploaded file). */
   hexSource: Record<string, string>
@@ -170,12 +169,11 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
   const loadFirmware = (folder: string, overrides: BoardOverrides = {}, startAfter = false, remember = true): Promise<boolean> =>
     loadChain([{ folder, boards: overrides }], startAfter, remember)
 
-  /** The chain of `links` (without the removed programs, in a dragged TV order if any) resolved and checked, or why
-   *  it cannot run. */
-  const resolveLinks = (links: readonly ChainLink[], order: string[] | null, removed: string[]): LabConfig | string => {
+  /** The chain of `links` (arranged by `order` if any) resolved and checked, or why it cannot run. */
+  const resolveLinks = (links: readonly ChainLink[], order: string[] | null): LabConfig | string => {
     const chained = chainEntry(links)
     if ('error' in chained) return chained.error
-    const lab = resolveLab(arrangeChain(chained.entry, order, removed), chained.overrides)
+    const lab = resolveLab(arrangeChain(chained.entry, order), chained.overrides)
     if (lab.errors === 0) return lab
     const first = [...lab.issues, ...lab.programs.flatMap((program) => program.issues)].find((each) => each.severity === 'error')
     return `${lab.entry.manifest.name} cannot run: ${first?.message ?? `${lab.errors} errors`} (see the Firmware Loader panel)`
@@ -227,7 +225,8 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
       return false
     }
     const links = [...current.links, { folder, boards }]
-    const lab = resolveLinks(links, current.order, current.removed)
+    const order = orderWithLastLink(current.order, links)
+    const lab = resolveLinks(links, order)
     if (typeof lab === 'string') {
       setStatus(lab)
       return false
@@ -239,6 +238,7 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
         ...current,
         lab,
         links,
+        order,
         hex: { ...current.hex, ...images.hex },
         hexSource: { ...current.hexSource, ...images.hexSource },
         eeprom: { ...current.eeprom, ...images.eeprom },
@@ -254,22 +254,21 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
     }
   }
 
-  /** The loaded chain with a new TV order / removed programs (see `rewire`). */
-  const rearrange = (order: string[] | null, removed: string[], done: (lab: LabConfig) => string) => {
+  /** The loaded chain arranged by a new `order` (see `rewire`). */
+  const rearrange = (order: string[], done: (lab: LabConfig) => string) => {
     const current = loadedRef.current
     if (!current) return
-    const lab = resolveLinks(current.links, order, removed)
+    const lab = resolveLinks(current.links, order)
     if (typeof lab === 'string') {
       setStatus(lab)
       return
     }
-    rewire({ ...current, lab, order, removed })
+    rewire({ ...current, lab, order })
     setStatus(done(lab))
   }
 
   /** TV screens in a new order (program ids): one linear chain, each fed by the screen on its left. */
-  const reorderScreens = (order: string[]) =>
-    rearrange(order, loadedRef.current?.removed ?? [], (lab) => `TV screens reordered: ${chainText(lab)}`)
+  const reorderScreens = (order: string[]) => rearrange(order, (lab) => `TV screens reordered: ${chainText(lab)}`)
 
   /** Take a program (its TV screen, emulator and board) out of the chain; the others form one linear chain in their
    *  screen order. The last one unloads the firmware (no emulator, no TV screen). */
@@ -283,14 +282,15 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
       setStatus(`${program.name} (${program.board?.name ?? program.boardId}) unloaded: no firmware loaded · load one from the Firmware Loader`)
       return
     }
-    rearrange(current.order?.filter((each) => each !== id) ?? null, [...current.removed, id],
+    const screens = [...current.lab.programs].sort((a, b) => tvNumber(a.output) - tvNumber(b.output))
+    rearrange(screens.map((each) => each.id).filter((each) => each !== id),
       (lab) => `${program.name} (${program.board?.name ?? program.boardId}) removed from the chain: ${chainText(lab)} · load the firmware again to restore it`)
   }
 
-  /** Load firmware folders chained one after the other (one folder: that firmware), without the removed programs and
-   *  in a dragged TV order if any: new emulators (the running ones are reset). */
-  const loadChain = async (links: ChainLink[], startAfter = false, remember = true, order: string[] | null = null, removed: string[] = []): Promise<boolean> => {
-    const lab = resolveLinks(links, order, removed)
+  /** Load firmware folders chained one after the other (one folder: that firmware), arranged by `order` if any: new
+   *  emulators (the running ones are reset). */
+  const loadChain = async (links: ChainLink[], startAfter = false, remember = true, order: string[] | null = null): Promise<boolean> => {
+    const lab = resolveLinks(links, order)
     if (typeof lab === 'string') {
       setStatus(lab)
       return false
@@ -300,7 +300,7 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
     try {
       const images = await readImages(lab.programs)
       stopWorker()
-      setLoaded(() => ({ lab, links, order, removed, ...images }))
+      setLoaded(() => ({ lab, links, order, ...images }))
       if (remember) storeFirmware({ folder: links[0].folder, boards: links[0].boards, chain: links.slice(1) })
       const boards = [...new Set(lab.programs.map((program) => program.board?.name ?? program.boardId))].join(', ')
       setStatus(`${name} loaded on ${boards}${lab.warnings ? ` · ${lab.warnings} warning${lab.warnings > 1 ? 's' : ''}` : ''}`)

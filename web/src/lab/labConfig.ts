@@ -106,16 +106,13 @@ export function chainEntry(links: readonly ChainLink[]): { entry: FirmwareEntry;
 }
 
 /**
- * TV screens put in `order` (program ids; ids it lacks follow in their screen order): one linear chain, each
+ * The programs of `order` (program ids, in this order; the others are out of the chain): one linear chain, each
  * program on the next screen (tv1, tv2, ...) and fed by the screen on its left (the first one by the source); a
  * program with no video input (`none`, e.g. the Phasor) keeps none.
  */
 export function linearOrder(entry: FirmwareEntry, order: readonly string[]): FirmwareEntry {
-  const screenOf = (program: FirmwareProgram) => /^tv\d+$/.test(program.output) ? Number(program.output.slice(2)) : Infinity
-  const byScreen = [...entry.manifest.firmware].sort((a, b) => screenOf(a) - screenOf(b))
-  const listed = order.flatMap((id) => byScreen.filter((program) => program.id === id))
-  const sorted = [...new Set([...listed, ...byScreen])]
-  const firmware = sorted.map((program, index) => ({
+  const listed = order.flatMap((id) => entry.manifest.firmware.filter((program) => program.id === id))
+  const firmware = listed.map((program, index) => ({
     ...program,
     input: program.input === NO_INPUT ? NO_INPUT : index === 0 ? SOURCE : `tv${index}`,
     output: `tv${index + 1}`,
@@ -123,20 +120,29 @@ export function linearOrder(entry: FirmwareEntry, order: readonly string[]): Fir
   return { ...entry, manifest: { ...entry.manifest, firmware } }
 }
 
-/** The chained firmware with the TV screens removed with their × taken out (program ids) and in a dragged order:
- *  after either, one linear chain (see `linearOrder`); otherwise as the firmware wires them. */
-export function arrangeChain(entry: FirmwareEntry, order: readonly string[] | null, removed: readonly string[]): FirmwareEntry {
-  if (!order && removed.length === 0) return entry
-  const firmware = entry.manifest.firmware.filter((program) => !removed.includes(program.id))
-  return linearOrder({ ...entry, manifest: { ...entry.manifest, firmware } }, order ?? [])
+/** The chained firmware as arranged by dragging TV screens and their ×: `order` lists the programs left in the
+ *  chain, in screen order (one linear chain, see `linearOrder`); null: as the firmware wires them. */
+export function arrangeChain(entry: FirmwareEntry, order: readonly string[] | null): FirmwareEntry {
+  return order ? linearOrder(entry, order) : entry
 }
 
-/** Resolve a chain of firmware folders (one folder: that firmware), without the removed screens and in a dragged TV
- *  order if any, and check it; null if a folder is missing. */
-export function resolveChain(links: readonly ChainLink[], order: readonly string[] | null = null, removed: readonly string[] = []): LabConfig | null {
+/** `order` (see `arrangeChain`) after chaining another firmware: the last of `links` adds its programs after it,
+ *  in their screen order. */
+export function orderWithLastLink(order: readonly string[] | null, links: readonly ChainLink[]): string[] | null {
+  if (!order) return null
+  const chained = chainEntry(links)
+  if ('error' in chained) return [...order]
+  const added = firmwareEntry(links[links.length - 1].folder)?.manifest.firmware.length ?? 0
+  const programs = added ? chained.entry.manifest.firmware.slice(-added) : []
+  return [...order, ...programs.sort((a, b) => tvNumber(a.output) - tvNumber(b.output)).map((program) => program.id)]
+}
+
+/** Resolve a chain of firmware folders (one folder: that firmware), arranged by `order` if any, and check it; null
+ *  if a folder is missing. */
+export function resolveChain(links: readonly ChainLink[], order: readonly string[] | null = null): LabConfig | null {
   const chained = chainEntry(links)
   if ('error' in chained) return null
-  return resolveLab(arrangeChain(chained.entry, order, removed), chained.overrides)
+  return resolveLab(arrangeChain(chained.entry, order), chained.overrides)
 }
 
 export type Severity = 'ok' | 'info' | 'warning' | 'error'

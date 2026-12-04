@@ -11,8 +11,8 @@ import type { PanelView } from './panels/VideoPanel'
  * - `firmware=<folder>[,<folder>...]`: the firmware, or a chain (each chained after the one before); it loads and
  *   starts at once. The parameters turn '+' into a space, folder names have none: `v41-encoder+decoder` works as is.
  * - `boards=<link>:<program>:<board>,...`: board choices (link = position in the chain, from 0).
- * - `order=<program id>,...`: TV screens dragged into this order (one linear chain: each fed by the one on its left).
- * - `removed=<program id>,...`: programs taken out of the chain with their TV's × (the others: one linear chain).
+ * - `order=<program id>,...`: the programs left in the chain after dragging TV screens or closing them with their ×,
+ *   in screen order (one linear chain: each fed by the one on its left); without it, as the firmware wires them.
  * - `open=<panel>,...`: firmware, emulator (mcu), scope, source, documentation (docs), about; `all` = the first four;
  *   `none`. Without it a firmware link shows only its TV screens, any other link every panel.
  * - `closed=<program id>,...`: TV screens hidden with their toolbar TV button.
@@ -20,13 +20,13 @@ import type { PanelView } from './panels/VideoPanel'
  * - `view=<program id>:<tv|raw>-<color|bw>,...`: TV views other than TV / Color.
  * - `audio=<source|program id|none>`: the panel heard.
  * - `layout=<section>,...`: the order of the page panels (firmware, emulator, videos, scope).
- * - `fps=<n>`: the UI refresh rate.
+ * - `fps=<n>`: the UI refresh rate (read only: Copy link leaves it out, the page opens at the default rate).
  */
 
 export type SectionId = 'videos' | 'firmware' | 'emulator' | 'scope'
 export const DEFAULT_SECTION_ORDER: SectionId[] = ['firmware', 'emulator', 'videos', 'scope']
 const SECTIONS = new Set<string>(DEFAULT_SECTION_ORDER)
-const PARAMETERS = ['firmware', 'boards', 'order', 'removed', 'open', 'closed', 'source', 'view', 'audio', 'layout', 'fps']
+const PARAMETERS = ['firmware', 'boards', 'order', 'open', 'closed', 'source', 'view', 'audio', 'layout', 'fps']
 const OPEN_ALIASES: Record<string, string[]> = {
   all: ['firmware', 'emulator', 'scope', 'source'],
   mcu: ['emulator'],
@@ -53,7 +53,6 @@ for (const item of list('boards') ?? []) {
 }
 export const LINK_CHAIN: ChainLink[] = LINK_FOLDERS.map((folder, index) => ({ folder, boards: LINK_BOARDS[index] }))
 export const LINK_ORDER = list('order')
-export const LINK_REMOVED = list('removed') ?? []
 
 const open = list('open')
 /** Panels the link opens (null: the link does not say). */
@@ -80,21 +79,18 @@ export const LINK_FPS = params.has('fps') && Number.isFinite(fps) ? fps : null
 export function pageLink(setup: {
   links: readonly ChainLink[]
   order: readonly string[] | null
-  removed: readonly string[]
   open: string[]
   closed: string[]
   source: string
   views: Record<string, PanelView>
   audio: string | null
   layout: readonly SectionId[]
-  fps: number
 }): string {
   const out = new URLSearchParams()
   if (setup.links.length) out.set('firmware', setup.links.map((link) => link.folder).join(','))
   const boards = setup.links.flatMap((link, index) => Object.entries(link.boards).map(([program, board]) => `${index}:${program}:${board}`))
   if (boards.length) out.set('boards', boards.join(','))
   if (setup.order) out.set('order', setup.order.join(','))
-  if (setup.removed.length) out.set('removed', setup.removed.join(','))
   out.set('open', setup.open.length ? setup.open.join(',') : 'none')
   if (setup.closed.length) out.set('closed', setup.closed.join(','))
   if (setup.source && !setup.source.startsWith('blob:')) out.set('source', setup.source)
@@ -102,7 +98,6 @@ export function pageLink(setup: {
   if (views.length) out.set('view', views.map(([id, view]) => `${id}:${view.displayMode}-${view.colorMode}`).join(','))
   if (setup.audio) out.set('audio', setup.audio)
   out.set('layout', setup.layout.join(','))
-  out.set('fps', String(setup.fps))
   // Commas and colons stay readable; folder names keep their '+' escaped (%2B), as the parameters need.
   const text = out.toString().replaceAll('%2C', ',').replaceAll('%3A', ':')
   return `${window.location.origin}${window.location.pathname}#${text}`
