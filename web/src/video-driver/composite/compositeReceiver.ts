@@ -1,7 +1,7 @@
 import { OUTPUT, fixedVoltage, isFixedOutput, levelPairAt, stageVoltage } from '../../board-driver/boardOutput'
 import { switchIndexAt, type OutputChain, type OutputTimeline } from '../../board-driver/outputTimeline'
 import { clamp } from '../../math'
-import type { ColorMode, DisplayMode, FrameContext, ReceiverLock } from '../videoDriver'
+import type { ColorMode, DisplayMode, FrameContext, LineZone, LineZoneSpan, ReceiverLock } from '../videoDriver'
 import type { CompositeTiming } from './compositeTiming'
 import type { FieldSync, SyncPulse, SyncSeparator } from './syncSeparator'
 
@@ -16,13 +16,17 @@ import type { FieldSync, SyncPulse, SyncSeparator } from './syncSeparator'
  * 2. Sync separation at the slice level (the shared sync separator): line syncs, broad pulses whose groups start the
  *    fields. A field sync half a line off the line syncs is a second (interlaced) field; a signal whose fields all
  *    start on a line (progressive, e.g. 313-line fields) shows each field on both rows (line doubling).
- * 3. Per line: back-porch clamp (mean over the burst window), the burst vector (demodulated on the 4-sample grid).
- *    The mean burst of the frame is the subcarrier reference (−U axis); with an alternating V (PAL) each line's burst
- *    says the sign of its V switch; ACC scales chroma so the burst has its nominal amplitude, AGC scales luma so the
- *    sync has its nominal depth.
+ * 3. Per line: back-porch clamp (mean over the burst gate), the burst vector (demodulated on the 4-sample grid). The
+ *    gate opens a fixed time after the line sync's trailing edge, as a TV's burst gate does, and spans 8 of the
+ *    burst's 10 cycles: a burst a little early or late still fills it (a gate wider than the burst would read it
+ *    too weak, and ACC would over-saturate the picture). The mean burst of the frame is the subcarrier reference (−U
+ *    axis); with an alternating V (PAL) each line's burst says the sign of its V switch; ACC scales chroma so the
+ *    burst has its nominal amplitude. Luma has a fixed gain from the clamp (no AGC: a TV's composite input does not
+ *    rescale the picture from the sync depth).
  * 4. Luma: [1/2 1 1 1 1/2] / 4 notch (zeros at fsc and 2·fsc). Chroma = composite − luma, demodulated with the
- *    reference (U, ±V), averaged over one subcarrier period, then (alternating V) the delay line averages each line
- *    with the one before it (what makes Phasor's alternate-line colour trick work).
+ *    reference (U, ±V), averaged over one subcarrier period, low-passed to about 1 MHz (a TV's U / V bandwidth:
+ *    without it, luma edges show as single-pixel rainbow fringes), then (alternating V) the delay line averages each
+ *    line with the one before it (what makes Phasor's alternate-line colour trick work).
  *
  * Emulator-only: a model of an ideal decoder, not of a particular TV.
  */
@@ -36,16 +40,15 @@ const C = [1, 0, -1, 0]
 /** Luma notch taps over n-2..n+2. */
 const LUMA_EDGE = 0.125
 const LUMA_MIDDLE = 0.25
-/** Burst / clamp window: from the end of the line sync (0H + its width), 64 samples (16 subcarrier periods). */
-const BURST_SAMPLES = 64
-/** Sync tip measured from 0H + 1 µs over 2 µs. */
-const TIP_FROM_US = 1
-const TIP_US = 2
+/** Burst gate / clamp window: 32 samples (8 subcarrier periods), centred on the standard's burst. */
+const BURST_SAMPLES = 32
+/** U / V low-pass at half rate (every other sample): [1 4 6 4 1] / 16, then linear interpolation. With the one-period
+ *  demodulation about 1 MHz (−3 dB), a TV's U / V bandwidth; computing U / V on every sample would only add work. */
+const CHROMA_SCALE = 1 / 16
 /** Colour killer: weaker bursts (volts) or fewer lines with burst. */
 const MIN_BURST = 0.02
 const MIN_BURST_LINES = 50
 const ACC_RANGE = [0.25, 4] as const
-const AGC_RANGE = [0.5, 2] as const
 /** A field sync group starting this soon after the frame's seam may be the tail of one cut by it. */
 const SEAM_GROUP_LINES = 4
 
@@ -68,7 +71,6 @@ type Decoded = {
   lineClamps: Float32Array
   lineCount: number
   clampLevel: number
-  agc: number
   fields: Field[]
   /** Fields the TV view shows on even / odd rows (undefined without vertical hold). */
   even: Field | undefined
@@ -91,6 +93,9 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
   const [pictureFirstLine, pictureLastLine] = standard.fields[0]
   const samplesPerLine = Math.round(standard.colour.subcarrierPerLine * 4)
   const nominalPeriod = lineCycles / samplesPerLine
+  const zone = (name: LineZone) => timing.lineZones.find((span) => span.zone === name) as LineZoneSpan
+  /** Middle of the standard's burst, µs after the line sync's trailing edge. */
+  const burstMiddleUs = ((zone('color-burst').start + zone('color-burst').end) / 2 - zone('sync-tip').end) * timing.lineUs
   const cache = new Map<string, Decoded>()
 
   /**
@@ -153,7 +158,16 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
           const duty = pair.duties[current]
           const high = switchLevels[current]
           const low = pair.levels[current]
-          for (; n < stop; n++) voltage[n] = levelPairAt(t0 + (n - n0) * period, origin, cycle, duty, high, low)
+          // The pair's phase (fraction of its period, as `levelPairAt`) advances by a fixed step per sample (the
+          // samples sit mid-cycle, far from the level changes, so the additions' rounding cannot move one).
+          const step = period / cycle
+          let phase = (t0 + (n - n0) * period - origin) / cycle
+          phase -= Math.floor(phase)
+          for (; n < stop; n++) {
+            voltage[n] = phase < duty ? high : low
+            phase += step
+            if (phase >= 1) phase -= Math.floor(phase)
+          }
         } else {
           voltage.fill(isFixedOutput(code) ? fixedVoltage(code, switchLevels[current], levels) : levels.black, n, stop)
           n = stop
@@ -206,7 +220,7 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
       chain, count: 0, period: nominalPeriod, first: 0,
       voltage: new Float32Array(0), luma: new Float32Array(0), chromaU: new Float32Array(0), chromaV: new Float32Array(0),
       signed: new Float32Array(0),
-      lineStarts: new Float64Array(0), lineClamps: new Float32Array(0), lineCount: 0, clampLevel: levels.black, agc: 1,
+      lineStarts: new Float64Array(0), lineClamps: new Float32Array(0), lineCount: 0, clampLevel: levels.black,
       fields: [], even: undefined, odd: undefined, full: false, seam: -1, vertical: false, notes: [],
     }
     decoded.chain = chain
@@ -218,6 +232,8 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
     // Sync separation: every pulse below the slice level; line syncs start the lines.
     const pulses: SyncPulse[] = []
     const starts: number[] = []
+    /** Trailing edge of each line sync (sample position): the burst gate opens after it. */
+    const syncEnds: number[] = []
     const samplesToUs = period / cyclesPerUs
     let lowFrom = -1
     for (let n = 1; n < count; n++) {
@@ -226,7 +242,10 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
       else if (!low && lowFrom >= 0 && voltage[n - 1] < syncSlice) {
         const pulse = { at: lowFrom, width: (n - lowFrom) * samplesToUs }
         pulses.push(pulse)
-        if (separator.classify(pulse.width) === 'h') starts.push(lowFrom)
+        if (separator.classify(pulse.width) === 'h') {
+          starts.push(lowFrom)
+          syncEnds.push(n)
+        }
         lowFrom = -1
       }
     }
@@ -304,20 +323,16 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
     }
     for (let n = Math.max(2, count - 2); n < count; n++) luma[n] = voltage[n]
 
-    // Per line: clamp, sync depth, burst.
-    const burstFrom = Math.round(usToSamples(timing.lineSyncUs))
-    const tipFrom = Math.round(usToSamples(TIP_FROM_US))
-    const tipCount = Math.max(1, Math.round(usToSamples(TIP_US)))
+    // Per line: clamp, burst (the gate: centred on where the standard puts the burst after the sync's trailing edge).
+    const gateFrom = usToSamples(burstMiddleUs) - BURST_SAMPLES / 2
     const burstQ = new Float64Array(lineCount)
     const burstI = new Float64Array(lineCount)
-    const depths: number[] = []
     let refQ = 0
     let refI = 0
     let amplitude = 0
     let burstLines = 0
     for (let line = 0; line < lineCount; line++) {
-      const zeroH = lineStarts[line]
-      const from = zeroH + burstFrom
+      const from = Math.round(syncEnds[line] + gateFrom)
       if (from + BURST_SAMPLES > count) {
         lineClamps[line] = levels.black
         continue
@@ -344,17 +359,11 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
         amplitude += size
         burstLines++
       }
-      let tip = 0
-      for (let n = zeroH + tipFrom; n < zeroH + tipFrom + tipCount; n++) tip += voltage[n]
-      depths.push(level - tip / tipCount)
     }
-    depths.sort((a, b) => a - b)
-    const depth = depths.length ? depths[depths.length >> 1] : levels.black - levels.syncTip
-    decoded.agc = clamp((levels.black - levels.syncTip) / Math.max(1e-3, depth), AGC_RANGE[0], AGC_RANGE[1])
     const clamps = Array.from(lineClamps.subarray(0, lineCount)).sort((a, b) => a - b)
     decoded.clampLevel = clamps.length ? clamps[clamps.length >> 1] : levels.black
 
-    // Chroma: reference = −(mean burst), U / V per line, the delay line.
+    // Chroma: reference = −(mean burst), U / V per line, low-pass, the delay line.
     for (const [from, to] of ranges) {
       chromaU.fill(0, from, to)
       chromaV.fill(0, from, to)
@@ -369,10 +378,17 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
       // Volts of U / V → luminance units (the picture range = 1).
       const gain = acc / (levels.peakWhite - levels.black)
       const before = Math.round(usToSamples(hSyncUs))
-      let previousU = new Float32Array(samplesPerLine)
-      let previousV = new Float32Array(samplesPerLine)
-      let currentU = new Float32Array(samplesPerLine)
-      let currentV = new Float32Array(samplesPerLine)
+      /** Per line at half rate (every other sample), with two zeros at each end for the low-pass: demodulated U / V,
+       *  then low-passed and through the delay line (`previous`: the line before). */
+      const points = (samplesPerLine >> 1) + 1
+      const rawU = new Float32Array(points + 4)
+      const rawV = new Float32Array(points + 4)
+      const outU = new Float32Array(points)
+      const outV = new Float32Array(points)
+      let previousU = new Float32Array(points)
+      let previousV = new Float32Array(points)
+      let currentU = new Float32Array(points)
+      let currentV = new Float32Array(points)
       let previousStart = -Infinity
       for (let line = 0; line < lineCount; line++) {
         const start = lineStarts[line] - before
@@ -381,18 +397,40 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
         // V switch from the line's own burst (+V: burst at +135°).
         const sign = !alternatingV || burstQ[line] * rotI + burstI[line] * rotQ >= 0 ? 1 : -1
         const delayed = alternatingV && Math.abs(start - previousStart - samplesPerLine) <= 2
-        for (let n = start; n < end; n++) {
-          // One subcarrier period around n (n-1..n+2), demodulated on the sample grid: sin terms on odd samples.
+        const length = end - start
+        const half = (length + 1) >> 1
+        // Demodulate samples start, start + 2, … (stored from index 2): one subcarrier period around n (n-1..n+2) on
+        // the sample grid, sin terms on odd samples.
+        rawU[0] = rawU[1] = rawV[0] = rawV[1] = 0
+        rawU.fill(0, half + 2)
+        rawV.fill(0, half + 2)
+        for (let m = 0; m < half; m++) {
+          const n = start + 2 * m
           const odd = n & 1
           const q = 0.5 * (odd ? signed[n] + signed[n + 2] : signed[n - 1] + signed[n + 1])
           const i = 0.5 * (odd ? signed[n - 1] + signed[n + 1] : signed[n] + signed[n + 2])
-          const u = (q * rotQ - i * rotI) * gain
-          const v = (q * rotI + i * rotQ) * gain * sign
-          const k = n - start
-          currentU[k] = u
-          currentV[k] = v
-          chromaU[n] = delayed ? (u + previousU[k]) / 2 : u
-          chromaV[n] = delayed ? (v + previousV[k]) / 2 : v
+          rawU[m + 2] = (q * rotQ - i * rotI) * gain
+          rawV[m + 2] = (q * rotI + i * rotQ) * gain * sign
+        }
+        // Low-pass and delay line at half rate.
+        for (let m = 0; m < half; m++) {
+          const lowU = (rawU[m] + rawU[m + 4] + 4 * (rawU[m + 1] + rawU[m + 3]) + 6 * rawU[m + 2]) * CHROMA_SCALE
+          const lowV = (rawV[m] + rawV[m + 4] + 4 * (rawV[m + 1] + rawV[m + 3]) + 6 * rawV[m + 2]) * CHROMA_SCALE
+          currentU[m] = lowU
+          currentV[m] = lowV
+          outU[m] = delayed ? (lowU + previousU[m]) / 2 : lowU
+          outV[m] = delayed ? (lowV + previousV[m]) / 2 : lowV
+        }
+        // Every sample: the half-rate values and the mean of two between them.
+        for (let m = 0; m < half; m++) {
+          const n = start + 2 * m
+          chromaU[n] = outU[m]
+          chromaV[n] = outV[m]
+          if (2 * m + 1 < length) {
+            const next = m + 1 < half ? m + 1 : m
+            chromaU[n + 1] = (outU[m] + outU[next]) / 2
+            chromaV[n + 1] = (outV[m] + outV[next]) / 2
+          }
         }
         ;[previousU, currentU] = [currentU, previousU]
         ;[previousV, currentV] = [currentV, previousV]
@@ -461,9 +499,9 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
       const us = (uStart + ((x + 0.5) / width) * uSpan) * (lineCycles / cyclesPerUs)
       columns[x] = Math.round((tv ? us - hSyncUs : us) * samplesPerUs)
     }
-    // Shown level (0..255) = (signal − offset) · scale: TV view from the line's clamp with AGC, raw view the volts;
+    // Shown level (0..255) = (signal − offset) · scale: TV view from the line's clamp, raw view the volts;
     // chroma (luminance units) times `chromaScale`. B&W raw view plots the composite itself.
-    const brightness = tv ? (255 * decoded.agc) / (levels.peakWhite - levels.black) : 255 / fullScale
+    const brightness = tv ? 255 / (levels.peakWhite - levels.black) : 255 / fullScale
     const chromaScale = tv ? 255 : (255 * (levels.peakWhite - levels.black)) / fullScale
     const signal = !tv && !color ? voltage : luma
     const evenField = decoded.even
@@ -471,6 +509,10 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
     const capture = separator.captureUs * samplesPerUs
     // Without vertical hold the line oscillator still locks: any line sync within half a line.
     const freeCapture = (lineCycles / period) / 2
+    /** Last drawn row: line start, clamp level and screen row (a row showing the same line is a copy of it). */
+    let drawnStart = NaN
+    let drawnBlack = NaN
+    let drawnY = -1
 
     for (let row = 0; row < rowCount; row++) {
       const y0 = screenRow(row)
@@ -496,6 +538,14 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
         base = positionOf((rows.raw[row] - 1) * lineCycles)
       }
       const start = Math.round(base)
+      // Line-doubled (progressive) fields: both rows show the same line.
+      if (start === drawnStart && black === drawnBlack) {
+        for (let y = y0; y < y1; y++) out.copyWithin(y * width, drawnY * width, (drawnY + 1) * width)
+        continue
+      }
+      drawnStart = start
+      drawnBlack = black
+      drawnY = y0
       const inside = start + columns[0] >= 0 && start + columns[width - 1] < count
       for (let x = 0; x < width; x++) {
         let n = start + columns[x]

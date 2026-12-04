@@ -55,8 +55,9 @@ From the author's notes and the sources (`src/video.S`, `src/main.S`):
 - **Board:** `dac-phasor` turns PORTD and the Timer1 waveforms into the video output: one *level pair* (two DAC
   levels, the period, the duty and the timer phase) per PORTD write.
 - **TV screen:** the PAL driver decodes the composite as a colour TV does: sampled at 4 × the subcarrier on the
-  board's clock, sync separation (the 312-line fields are shown line-doubled), burst-locked U / V demodulation,
-  the PAL delay line, ACC on the burst and AGC on the sync depth.
+  board's clock, sync separation (the 312-line fields are shown line-doubled), burst-locked U / V demodulation
+  with a TV's ~1 MHz U / V bandwidth, the PAL delay line, a burst gate after the sync's trailing edge (the Phasor's
+  burst runs about 4.5–6.8 µs after 0H, 1 µs before the norm's) and ACC on it; luma with a fixed gain (no AGC).
 - **Sound:** `r2rDac-phasor` plays the PORTC DAC through the coupling capacitor; the Phasor screen is heard by
   default (☰ Sound must be on, and the browser needs a click first).
 

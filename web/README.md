@@ -676,14 +676,20 @@ line-doubled. The snapshot is a circular buffer: the samples are taken in time o
 data) to the seam again (the newest), one per board clock cycle, so the 4-sample subcarrier grid runs unbroken
 through the frame, and a field cut by the seam (at either end) is avoided. In the TV view the luma and chroma are
 worked out only on the picture lines of the field(s) shown (half the frame for the Phasor's progressive fields); the
-raw view decodes every line. Per line: clamp and
-burst vector from the end of the line sync (0H + 4.7 µs, 64 samples), the sync depth for AGC. The frame's mean burst is the subcarrier
+raw view decodes every line. Per line: clamp and burst vector over a burst gate of 8 cycles (32 samples) that
+opens after the line sync's trailing edge, centred on the standard's burst, as a TV's burst gate does: the
+Phasor's burst comes 1 µs early and is 10 cycles long, so a fixed, longer window (the earlier 0H + 4.7 µs, 64
+samples) read it 40 % too weak and ACC over-saturated the picture 1.75×. Luma has a fixed gain from the clamp (no
+AGC on the sync depth: a TV's composite input does not rescale the picture). The frame's mean burst is the subcarrier
 reference (−U), each line's burst gives its V switch, ACC scales chroma to the nominal burst. Luma is a
 [½ 1 1 1 ½] / 4 notch (zeros at fsc and 2fsc); chroma (composite − luma) is demodulated on the 4-sample grid,
-averaged over one subcarrier period, and the PAL delay line averages each line with the one before. The TV view
+averaged over one subcarrier period, low-passed to about 1 MHz like a TV's U / V (computed every other sample, a
+[1 4 6 4 1] / 16 filter and linear interpolation: without it, luma edges showed as single-pixel rainbow fringes), and
+the PAL delay line averages each line with the one before. The TV view
 shows picture lines 23–310 of the fields from their field syncs and each line from its line sync; the raw view
-shows the frame as recorded (B&W: the composite, colour: the decoded picture). About 20 ms to decode a frame and
-5 ms to draw it (cached for redraws of the same frame).
+shows the frame as recorded (B&W: the composite, colour: the decoded picture). About 15–20 ms to decode a frame and
+3 ms to draw it (cached for redraws of the same frame; a row showing the same line as the one above, as with
+line-doubled progressive fields, is copied).
 
 **Adding a standard:** a composite one (e.g. NTSC) is a `CompositeStandard` (`<name>/<name>Standard.ts`: timing,
 levels, field sync, colour, receiver and norm blocks) and `createCompositeDriver(<standard>)`, registered in

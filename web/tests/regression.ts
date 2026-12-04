@@ -42,13 +42,13 @@ function program(folder: string, id: string, chain: string[] = []): RuntimeProgr
   }
 }
 
-/** Chains and the frames they run before the snapshot. */
+/** Chains and the frames they run before the snapshot (the Phasor demo is black for its first ~2 s). */
 const SETS: { name: string; frames: number; programs: RuntimeProgram[] }[] = [
   { name: 'v41', frames: 40, programs: [program('v41-encoder+decoder', 'encoder'), program('v41-encoder+decoder', 'decoder', ['encoder'])] },
   { name: 'cv11', frames: 40, programs: [program('cv11-encoder+decoder', 'encoder'), program('cv11-encoder+decoder', 'decoder', ['encoder'])] },
   { name: 'overlay', frames: 20, programs: [program('overlay', 'overlay')] },
-  { name: 'phasor', frames: 40, programs: [program('phasor', 'phasor-demo')] },
-  { name: 'phasor-overlay', frames: 40, programs: [program('phasor', 'phasor-demo'), program('overlay', 'overlay', ['phasor-demo'])] },
+  { name: 'phasor', frames: 64, programs: [program('phasor', 'phasor-demo')] },
+  { name: 'phasor-overlay', frames: 64, programs: [program('phasor', 'phasor-demo'), program('overlay', 'overlay', ['phasor-demo'])] },
 ]
 
 /** Deterministic source picture: colour bars over gradients. */
