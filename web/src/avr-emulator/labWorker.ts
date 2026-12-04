@@ -1,5 +1,5 @@
 import type { BoardReply, BoardRequest } from './boardWorker'
-import type { BoardSnapshot, MuxWrites } from './avrBoard'
+import type { BoardSnapshot, OutputWrites } from './avrBoard'
 import type { LabSnapshot, RunState, RuntimeProgram } from './labRuntime'
 import type { RenderTimelinesMessage } from '../video-driver/renderWorker'
 import type { OutputTimeline } from '../board-driver/outputTimeline'
@@ -49,7 +49,7 @@ const LATE_LOOP_MS = 34
 /** Steps in flight beyond the chain depth; beyond that the loop waits (back-pressure). */
 const STEP_SLACK = 2
 
-type StepState = { until: number; length: number; writes: Map<string, MuxWrites>; posted: Set<string>; done: Set<string> }
+type StepState = { until: number; length: number; writes: Map<string, OutputWrites>; posted: Set<string>; done: Set<string> }
 
 const scope = globalThis as unknown as WorkerScope
 let driverName = DEFAULT_VIDEO_DRIVER
@@ -130,7 +130,7 @@ const dispatch = (step: number) => {
     if (state.posted.has(program.id) || !program.chain.every((id) => state.done.has(id))) continue
     // Each board gets its own copy: the same upstream switches may feed several boards.
     const inputs = program.chain.map((id) => {
-      const writes = state.writes.get(id) as MuxWrites
+      const writes = state.writes.get(id) as OutputWrites
       return { cycles: writes.cycles.slice(), codes: writes.codes.slice(), levels: writes.levels.slice() }
     })
     const transfer = inputs.flatMap((writes) => [writes.cycles.buffer, writes.codes.buffer, writes.levels.buffer])

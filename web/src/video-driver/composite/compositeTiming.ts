@@ -26,6 +26,8 @@ export function createCompositeTiming(standard: CompositeStandard) {
   const active = zoneSpan('active-video')
   /** 0H: leading edge of horizontal sync, in µs from the line start. */
   const hSyncUs = zoneSpan('sync-tip').start * lineUs
+  /** Width of a line sync (the sync-tip zone), µs. */
+  const lineSyncUs = standard.lineTiming.find(([zone]) => zone === 'sync-tip')?.[1] ?? 0
   const { syncTip, blanking, black, peakWhite } = standard.levels
   /** The levels board circuits and receivers refer to; the sync slice is midway between sync tip and blanking. */
   const levels: VideoLevels = { syncTip, blanking, black, peakWhite, syncSlice: (syncTip + blanking) / 2 }
@@ -63,15 +65,18 @@ export function createCompositeTiming(standard: CompositeStandard) {
 
   const lineClass = (line: number): LineClass => lineClasses[line] ?? classifyLine(line)
 
-  /** True while the composite sits at sync tip (horizontal or vertical sync). */
-  function inSync(line: number, u: number): boolean {
-    const half = 2 * line + (u * lineUs - hSyncUs >= halfLineUs ? 1 : 0)
+  /** True while the composite sits at sync tip (horizontal or vertical sync), from the point's µs since 0H and whether
+   *  it lies in the sync-tip zone (the horizontal sync outside the field sync lines). */
+  function inSyncSince(line: number, sinceSyncUs: number, syncTipZone: boolean): boolean {
+    const half = 2 * line + (sinceSyncUs >= halfLineUs ? 1 : 0)
     const equalizing = equalizingHalfLines[half] === 1
-    if (!equalizing && fieldSyncHalfLines[half] !== 1) return lineZone(u) === 'sync-tip'
-    const sinceSyncUs = u * lineUs - hSyncUs
+    if (!equalizing && fieldSyncHalfLines[half] !== 1) return syncTipZone
     if (sinceSyncUs < 0) return false
     return sinceSyncUs % halfLineUs < (equalizing ? equalizingPulseUs : broadPulseUs)
   }
+
+  /** True while the composite sits at sync tip at (line, u). */
+  const inSync = (line: number, u: number): boolean => inSyncSince(line, u * lineUs - hSyncUs, lineZone(u) === 'sync-tip')
 
   /** What the scope cursor is on: the vertical sync pulses, the picture, VBI data or a horizontal zone. */
   function lineZoneName(line: number, u: number): string {
@@ -86,7 +91,7 @@ export function createCompositeTiming(standard: CompositeStandard) {
 
   return {
     standard, lines, lineUs, halfLineUs, ticksPerUs, lineCycles, frameCycles,
-    lineZones, active, hSyncUs, levels, lineZone, lineClass, inSync, lineZoneName,
+    lineZones, active, hSyncUs, lineSyncUs, levels, lineZone, lineClass, inSync, inSyncSince, lineZoneName,
     burstBlanked, equalizingHalfLines, fieldSyncHalfLines,
   }
 }

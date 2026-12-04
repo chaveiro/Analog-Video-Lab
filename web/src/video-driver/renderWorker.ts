@@ -4,7 +4,7 @@ import type { ColorMode, DisplayMode } from './videoDriver'
 
 /**
  * Renders one TV screen (the output of one firmware program) on an OffscreenCanvas, off the UI thread.
- * Inputs: view settings, the screen's signal path and source pixels from the UI; mux timelines straight from
+ * Inputs: view settings, the screen's signal path and source pixels from the UI; output timelines straight from
  * the firmware worker over a MessageChannel (they never pass through the UI thread).
  */
 

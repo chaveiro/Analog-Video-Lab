@@ -59,6 +59,8 @@ export const PAL: CompositeStandard = {
    * - field sync: 5 equalizing pulses of 2.35 ± 0.1 µs, 5 broad pulses of 27.3 µs (serrations 4.7 ± 0.2 µs),
    *   5 equalizing pulses, one every half line;
    * - 625 lines, 2:1 interlaced: fields of 312.5 lines, the second field's sync half a line off the line syncs.
+   * The compliance check (TV screen chip) covers the field structure, the sync pulse widths and the pulses per field
+   * sync; not the porches, the line blanking or the burst.
    */
-  norm: { lineSyncUs: 0.2, equalizingUs: 0.1, broadUs: 0.2, broadPulsesPerField: 5 },
+  norm: { lineSyncUs: 0.2, equalizingUs: 0.1, broadUs: 0.2, equalizingPulsesPerField: 5, broadPulsesPerField: 5 },
 }

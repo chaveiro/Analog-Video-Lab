@@ -7,6 +7,5 @@ import type { PlannedVideoDriver } from '../videoDriver'
  * no alternating V and no delay line.
  */
 export const ntscDriver: PlannedVideoDriver = {
-  name: 'NTSC',
   description: 'NTSC-M composite, 525 lines, 59.94 fields/s',
 }

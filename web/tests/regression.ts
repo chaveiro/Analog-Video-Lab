@@ -1,0 +1,141 @@
+/**
+ * Regression test of the emulator and the drivers: firmware chains from the repository (their firmware.json images
+ * on their board.json boards) run headless for a few frames; every board's snapshot (output timeline, audio controls,
+ * CPU state) and everything the video driver makes of it (TV frames in every view, scope samples, positions, board
+ * input voltages) is hashed and compared with `regression.json`.
+ *
+ *   npm test                  check
+ *   npm run test:update       write a new baseline (after a reviewed, intended change)
+ */
+import { createHash } from 'node:crypto'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { audioDriverNamed } from '../src/audio-driver/audioDrivers.ts'
+import { mcuProfile } from '../src/avr-emulator/mcu.ts'
+import { parseIntelHex } from '../src/avr-emulator/ihex.ts'
+import { createLabRuntime, type RuntimeProgram } from '../src/avr-emulator/labRuntime.ts'
+import type { OutputTimeline } from '../src/board-driver/outputTimeline.ts'
+import { boardWiring } from '../src/lab/wiring.ts'
+import { videoDriverFor } from '../src/video-driver/videoDrivers.ts'
+
+const ROOT = join(import.meta.dirname, '..', '..')
+const BASELINE = join(import.meta.dirname, 'regression.json')
+const driver = videoDriverFor('pal')
+const composite = driver.composite
+if (!composite) throw new Error('The PAL driver has no composite signal model')
+
+const json = (path: string) => JSON.parse(readFileSync(join(ROOT, path), 'utf8'))
+const START_PHASES = [123.45, 7.77, 61.3, 211.9, 33.1]
+
+/** Program `id` of firmware `folder` on its board, fed by the programs in `chain` (source side first). */
+function program(folder: string, id: string, chain: string[] = []): RuntimeProgram {
+  const entry = json(`firmware/${folder}/firmware.json`).firmware.find((each: { id: string }) => each.id === id)
+  if (!entry) throw new Error(`No program ${id} in firmware/${folder}/firmware.json`)
+  const board = json(`hardware/${entry.board}/board.json`)
+  const size = mcuProfile(entry.mcu)?.eepromBytes ?? 64
+  const eeprom = new Array(size).fill(0xff)
+  if (entry.eeprom) parseIntelHex(readFileSync(join(ROOT, 'firmware', folder, entry.eeprom), 'utf8')).bytes.slice(0, size).forEach((byte, index) => { eeprom[index] = byte })
+  return {
+    id, mcu: entry.mcu, clockHz: entry.clockHz, hex: readFileSync(join(ROOT, 'firmware', folder, entry.hex), 'utf8'), eeprom,
+    wiring: boardWiring(board, audioDriverNamed(board.audioDriver)?.controls), inputStages: chain.length,
+    startPhase: START_PHASES[chain.length], chain,
+  }
+}
+
+/** Chains and the frames they run before the snapshot. */
+const SETS: { name: string; frames: number; programs: RuntimeProgram[] }[] = [
+  { name: 'v41', frames: 40, programs: [program('v41-encoder+decoder', 'encoder'), program('v41-encoder+decoder', 'decoder', ['encoder'])] },
+  { name: 'cv11', frames: 40, programs: [program('cv11-encoder+decoder', 'encoder'), program('cv11-encoder+decoder', 'decoder', ['encoder'])] },
+  { name: 'overlay', frames: 20, programs: [program('overlay', 'overlay')] },
+  { name: 'phasor', frames: 40, programs: [program('phasor', 'phasor-demo')] },
+  { name: 'phasor-overlay', frames: 40, programs: [program('phasor', 'phasor-demo'), program('overlay', 'overlay', ['phasor-demo'])] },
+]
+
+/** Deterministic source picture: colour bars over gradients. */
+const width = driver.rasterWidth
+const height = driver.rasterHeight
+const pixels = new Uint8ClampedArray(width * height * 4)
+for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+  const offset = (y * width + x) * 4
+  const bar = Math.floor((x * 8) / width)
+  pixels.set([bar & 1 ? 230 : (x + y) & 255, bar & 2 ? 220 : (x * 3) & 255, bar & 4 ? 210 : (y * 2) & 255, 255], offset)
+}
+
+// The receivers' roll and line drift are random and timed: seeded, on a fake clock.
+let seed = 1
+Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+let clock = 0
+performance.now = () => (clock += 40)
+
+const digest = (data: ArrayBufferView | string) =>
+  createHash('sha1').update(typeof data === 'string' ? data : new Uint8Array(data.buffer, data.byteOffset, data.byteLength)).digest('hex').slice(0, 16)
+const timelineDigest = (timeline: OutputTimeline) => digest(JSON.stringify([[...timeline.at], [...timeline.codes], [...timeline.levels],
+  timeline.pair && Object.values(timeline.pair).map((values) => [...values]), timeline.clock, timeline.generator, timeline.seam]))
+
+function canvas(widthPx: number, heightPx: number) {
+  let drawn: Uint8ClampedArray | null = null
+  return {
+    context: {
+      canvas: { width: widthPx, height: heightPx },
+      createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }),
+      putImageData: (image: { data: Uint8ClampedArray }) => { drawn = image.data },
+    } as unknown as OffscreenCanvasRenderingContext2D,
+    pixels: () => drawn ?? new Uint8ClampedArray(0),
+  }
+}
+
+const result: Record<string, string> = {}
+for (const set of SETS) {
+  const runtime = createLabRuntime(set.programs, driver)
+  for (let quarter = 0; quarter < set.frames * 4; quarter++) runtime.step(driver.frameCycles / 4, pixels)
+  const snapshot = runtime.snapshot()
+  for (const each of set.programs) {
+    const part = snapshot.boards[each.id]
+    const prefix = `${set.name}/${each.id}`
+    result[`${prefix}/board`] = digest(JSON.stringify([timelineDigest(part.timeline), part.audio && [[...part.audio.at], [...part.audio.values]],
+      part.writes, part.cycles, part.valid, part.status]))
+    const chain = [...each.chain, each.id].map((id) => snapshot.boards[id].timeline)
+    for (const displayMode of ['tv', 'raw'] as const) for (const colorMode of ['color', 'bw'] as const) for (const [w, h] of [[720, 576], [400, 300]]) {
+      seed = 1
+      clock = 0
+      const target = canvas(w, h)
+      // Twice: the second frame reuses the receivers' caches and state.
+      const locks = [0, 1].map(() => JSON.stringify(driver.drawFrame(target.context, chain, pixels, displayMode, colorMode, prefix)))
+      result[`${prefix}/frame ${displayMode} ${colorMode} ${w}`] = `${digest(target.pixels())} ${locks.join(' ')}`
+    }
+    let samples = ''
+    for (let line = 1; line <= driver.lines; line += 3) for (let k = 0; k < 64; k++) {
+      const s = composite.signalAt(chain, line, (k + 0.37) / 64, pixels)
+      samples += `${s.zone}|${s.level}|${s.voltage.toFixed(6)}|${s.normalized.toFixed(6)}|${s.levelName ?? ''};`
+    }
+    result[`${prefix}/signalAt`] = digest(samples)
+  }
+}
+
+let positions = ''
+for (let line = 1; line <= driver.lines; line++) for (let k = 0; k < 32; k++) {
+  const u = (k + 0.5) / 32
+  positions += `${composite.lineZoneName(line, u)}|${composite.lineZone(u)}|${JSON.stringify(driver.rasterPosition(line, u))}|`
+    + `${JSON.stringify(driver.screenPosition(line, u, 'tv'))}|${JSON.stringify(driver.screenPosition(line, u, 'raw'))};`
+}
+result['driver/names and positions'] = digest(positions)
+let inputs = ''
+for (const codes of [[], [0], [1], [2], [3], [4], [5], [6], [3, 3], [4, 3], [3, 4], [5, 2], [0, 3, 1], [2, 2, 2]]) {
+  const levels = codes.map((_, index) => 0.1 + 0.2 * index)
+  for (let cycle = 0; cycle < driver.frameCycles; cycle += 997) inputs += `${composite.inputVoltageAtCycle(pixels, cycle, codes, levels, codes.length).toFixed(6)};`
+}
+result['driver/inputVoltageAtCycle'] = digest(inputs)
+result['driver/description'] = digest(JSON.stringify([driver.name, driver.formatLabel, driver.lines, driver.frameRate, driver.lineDurationUs,
+  driver.cyclesPerSecond, driver.lineCycles, driver.frameCycles, driver.rasterWidth, driver.rasterHeight, driver.pixelAspect, composite.lineZones, composite.levels]))
+
+if (process.argv.includes('--update')) {
+  writeFileSync(BASELINE, `${JSON.stringify(result, null, 1)}\n`)
+  console.log(`regression baseline written: ${Object.keys(result).length} values`)
+} else {
+  const baseline: Record<string, string> = JSON.parse(readFileSync(BASELINE, 'utf8'))
+  const keys = [...new Set([...Object.keys(baseline), ...Object.keys(result)])]
+  const changed = keys.filter((key) => baseline[key] !== result[key])
+  for (const key of changed) console.log(`changed: ${key}\n  was ${baseline[key]}\n  now ${result[key]}`)
+  console.log(changed.length ? `FAIL: ${changed.length} of ${keys.length} values changed` : `OK: ${keys.length} values`)
+  process.exitCode = changed.length ? 1 : 0
+}

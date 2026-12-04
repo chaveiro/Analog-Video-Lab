@@ -1,4 +1,4 @@
-import { createBoard, type Board, type BoardConfig, type BoardSnapshot, type MuxWrites } from './avrBoard'
+import { createBoard, type Board, type BoardConfig, type BoardSnapshot, type OutputWrites } from './avrBoard'
 import { videoDriverFor } from '../video-driver/videoDrivers'
 
 /**
@@ -21,13 +21,13 @@ export type BoardRequest =
   /** Rewired into another chain: `inputStages` boards upstream now; the board runs on with its state. */
   | { type: 'rewire'; inputStages: number }
   /** Feed `inputs` (one per upstream stage), then run to source time `until` (if `run`); `length` = cycles of this step. */
-  | { type: 'step'; step: number; until: number; length: number; run: boolean; inputs: MuxWrites[] }
+  | { type: 'step'; step: number; until: number; length: number; run: boolean; inputs: OutputWrites[] }
   /** State at the end of the step that reached `until`. */
   | { type: 'snapshot'; until: number; frozen: boolean; status: boolean }
 
 /** Board worker → firmware worker. */
 export type BoardReply =
-  | { type: 'stepped'; step: number; writes: MuxWrites }
+  | { type: 'stepped'; step: number; writes: OutputWrites }
   | { type: 'snapshot'; snapshot: BoardSnapshot }
 
 /** Board times after recent steps, by `until`, to snapshot every board at the same step. */

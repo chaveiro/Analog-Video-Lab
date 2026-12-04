@@ -8,6 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
+    "test": "node --import ./tests/hooks.mjs tests/regression.ts",
+    "test:update": "node --import ./tests/hooks.mjs tests/regression.ts --update",
     "test-cards": "node scripts/make-test-cards.mjs"
   },
   "dependencies": {

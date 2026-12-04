@@ -54,11 +54,13 @@ export type CompositeStandard = {
     /** Line syncs this far (µs) from where the line oscillator expects one are followed. */
     readonly captureUs: number
   }
-  /** The norm's tolerances (± µs around the nominal widths) and pulse count: only the compliance check uses them. */
+  /** The norm's tolerances (± µs around the nominal widths) and pulse counts: only the compliance check uses them. */
   readonly norm: {
     readonly lineSyncUs: number
     readonly equalizingUs: number
     readonly broadUs: number
+    /** Equalizing pulses right before and right after each field's broad pulses. */
+    readonly equalizingPulsesPerField: number
     readonly broadPulsesPerField: number
   }
 }

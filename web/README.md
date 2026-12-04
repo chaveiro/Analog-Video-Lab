@@ -37,6 +37,7 @@ npm run dev           # dev server with hot reload: http://localhost:5173
 npm run build         # type-check (tsc -b) + production build into dist/
 npm run preview       # serve dist/ locally
 npm run lint          # oxlint
+npm test              # regression test (headless firmware chains vs tests/regression.json)
 npm run test-cards    # regenerate public/media/test-cards/*.png
 ```
 
@@ -130,9 +131,9 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   followed like a TV's horizontal AFC does: those lines shift by that offset, steadily. **Raw** is
   never moved.
 - **Non-standard PAL** chip (TV view, top left): the signal departs from the norm (the standard's `norm` block:
-  4.7 ± 0.2 µs line syncs, 2.35 ± 0.1 µs equalizing and 27.3 ± 0.2 µs broad pulses, 5 broad pulses per field,
-  interlaced 312.5-line fields); its tooltip lists how (e.g. the Phasor: progressive 312-line fields, 30 µs broad
-  pulses). The TV still shows what it can lock to.
+  4.7 ± 0.2 µs line syncs, 2.35 ± 0.1 µs equalizing and 27.3 ± 0.2 µs broad pulses, 5 equalizing + 5 broad + 5
+  equalizing pulses per field sync, interlaced 312.5-line fields); its tooltip lists how (e.g. the Phasor: progressive
+  312-line fields, 30 µs broad pulses, 6 pre-equalizing pulses). The TV still shows what it can lock to.
 - The label under each picture gives the source (preset, kind, host, raster) or the output format (PAL 625 / 50i · 720×576).
 
 ### Firmware Loader panel
@@ -438,6 +439,7 @@ sequenceDiagram
 | `renderer` | screen (program id), `MessagePort` | Connect a render worker; a snapshot is forced so it draws at once. |
 | `eeprom` | program id, bytes | Write into the running board's EEPROM (seen on its next EEPROM read). |
 | `firmware` | program id, Intel HEX | Reprogram flash and reset that board (EEPROM kept). |
+| `rewire` | programs (`RuntimeProgram[]`: the new chains) | Change the chains without a reset (TV order, a removed TV): kept boards get their new input stages, new boards start, removed ones stop. Applied between steps (after the steps in flight). |
 
 The worker answers with `snapshot` messages (`LabSnapshot`: per program id a `BoardSnapshot` – last-frame output
 timeline (mux switches, DC levels, level pairs; a generator board adds its clock and the frame's seam), CPU status,
@@ -453,11 +455,15 @@ and shows the message as *Firmware worker error*).
 | `visible` | `on`: the screen's canvas is on screen (off screen nothing is drawn) |
 | `view` | video driver name, screen (program id), chain (program ids from the source to the screen), display mode (`tv` / `raw`), colour mode (`color` / `bw`) |
 
+The render worker answers `lock` (`vertical`: the TV receiver's vertical hold, `null` in raw view; `notes`: where the
+signal departs from the norm, for the *Non-standard* chip) when either changes.
+
 | Message (labWorker → boardWorker) | Payload | Effect |
 |---|---|---|
 | `start` | `BoardConfig`, video driver name, source pixels | Create the board. |
-| `step` | step number, `until`, `length`, `run`, one `MuxWrites` per upstream board (typed arrays, transferred) | Feed the inputs, run to `until` if `run`; answers `stepped` with its own mux switches. |
-| `snapshot` | `until`, `frozen` (paused), `status` (take the CPU state) | Answers with the board's state at the end of the step that reached `until` (when frozen, its latched mux input over the whole frame). |
+| `step` | step number, `until`, `length`, `run`, one `OutputWrites` per upstream board (typed arrays, transferred) | Feed the inputs, run to `until` if `run`; answers `stepped` with its own output switches. |
+| `snapshot` | `until`, `frozen` (paused), `status` (take the CPU state) | Answers with the board's state at the end of the step that reached `until` (when frozen, its latched video input over the whole frame). |
+| `rewire` | `inputStages` | The board's video input now has that many upstream stages (board, CPU and output carry on). |
 | `source` / `eeprom` / `firmware` | as from the UI | For that board. |
 
 ### Real-time loop and back-pressure
@@ -588,7 +594,7 @@ that runs the source audio through each program on the screen's path, then a gai
 stage its board's controls (`off` while the board does not run: silence; `through` for a board without audio
 controls). A chain runs only while its screen is heard (with ☰ Sound on) or the scope shows audio; otherwise it
 is told `active: false` (silence, no processing, no controls posted), so muted screens cost no CPU. The worklet lays the last frame's controls on the audio clock frame by frame, as the TV screens repeat
-the last mux timeline: context sample *n* is source cycle *n* · `cyclesPerSecond` / `sampleRate` (mod one
+the last output timeline: context sample *n* is source cycle *n* · `cyclesPerSecond` / `sampleRate` (mod one
 frame) in every stage, so an encoder's ±1 switching meets the decoder's at the same line phase. The processed
 path takes the left channel (V5 / V6: SOM_CODIF = AIL+MONO; the CV11 has one audio input) and sends it to both
 outputs; a direct path (V5 / V6 SOM_DIR low) keeps stereo. The chain runs 4 steps per context sample (5.2 µs at
@@ -603,7 +609,10 @@ decoder path (32× oversampling cost 7%; rounding the switch times to 4× sample
 
 ## Signal model (PAL driver)
 
-A video driver implements `VideoStandardDriver` ([src/video-driver/videoDriver.ts](src/video-driver/videoDriver.ts));
+A video driver implements `VideoStandardDriver` ([src/video-driver/videoDriver.ts](src/video-driver/videoDriver.ts)):
+time base, raster, positions and `drawFrame` for every standard, plus `composite` (levels, line zones, `signalAt`,
+`inputVoltageAtCycle`) for composite ones – the scope and the boards' video inputs need it, so a driver without it
+has no scope and no video-derived board inputs.
 [src/video-driver/videoDrivers.ts](src/video-driver/videoDrivers.ts) registers them by the name a board.json gives in
 `videoDriver`. Composite standards are data: every PAL number lives in
 [src/video-driver/pal/palStandard.ts](src/video-driver/pal/palStandard.ts) (a `CompositeStandard`), and
@@ -615,7 +624,7 @@ only the standard:
 | `compositeStandard.ts` | the `CompositeStandard` type, line ranges |
 | `compositeTiming.ts` | source time axis, line zones, line classes, sync tips, the levels (sync slice) |
 | `compositeRaster.ts` | raster rows of the picture lines, raw / TV screen rows |
-| `compositeSignal.ts` | the composite of the source and through board stages: scope (`signalAt`), board inputs (`inputVoltageAtCycle`) |
+| `compositeSignal.ts` | the composite of the source and through board stages: the clean composite (`cleanPart` / `cleanVoltage`, also used by the renderer), scope (`signalAt`), board inputs (`inputVoltageAtCycle`) |
 | `syncSeparator.ts` | the TV screens' sync separator (real-TV tolerances) and the compliance check (the norm) |
 | `muxSync.ts`, `muxRenderer.ts` | TV screen of board chains on the source |
 | `compositeReceiver.ts` | TV screen of chains with a generator board (decoded from the voltage) |
@@ -635,7 +644,7 @@ board output with several channels, its own renderer and scope channels.
 | Raster | 720×576 over the 52.6 µs active line, fields 23–310 and 336–622 interlaced |
 | Sync slice | midway between sync tip and blanking (0.15 V): the boards' sync slicers and the TV's sync separator |
 | Receiver (real TV) | line syncs 3.5–6.5 µs, equalizing 1.5–3.5 µs, broad ≥ 20 µs, field syncs 310–315 lines apart, line syncs followed within 8 µs |
-| Norm (compliance chip only) | line sync 4.7 ± 0.2 µs, equalizing 2.35 ± 0.1 µs, broad 27.3 ± 0.2 µs, 5 broad pulses per field, interlaced 312.5-line fields |
+| Norm (compliance chip only) | line sync 4.7 ± 0.2 µs, equalizing 2.35 ± 0.1 µs, broad 27.3 ± 0.2 µs, 5 + 5 + 5 equalizing / broad / equalizing pulses per field sync, interlaced 312.5-line fields (porches, line blanking and burst are not checked) |
 
 Board output codes (`board-driver/boardOutput.ts`; board.json `mux.inputs[].signal` names, mapped by `mux4051.ts`,
 are the ids stored in output timelines; board level, shared by all video drivers).
@@ -653,7 +662,7 @@ The board wiring maps every channel to one, so the select port and codes are the
 | open channel | X3, X6, X7 | input passed through; not valid video |
 | `levelPair` | – (board driver `dac-phasor`, not a board.json input) | two levels alternated by a timer (the timeline's `pair`: second level, period, duty, phase) |
 
-A screen's signal is the clean composite through the mux stages of its chain, source side first (*Decoded*:
+A screen's signal is the clean composite through the output stages of its chain, source side first (*Decoded*:
 encoder, then decoder). Colour in the pictures is a visual model: an odd number of inverting stages inverts the
 picture, an inverted burst flips a PAL-style hue error that alternates per line. The real 4.43 MHz subcarrier is
 not modelled for the source (it would alias on the canvases).
@@ -668,7 +677,7 @@ data) to the seam again (the newest), one per board clock cycle, so the 4-sample
 through the frame, and a field cut by the seam (at either end) is avoided. In the TV view the luma and chroma are
 worked out only on the picture lines of the field(s) shown (half the frame for the Phasor's progressive fields); the
 raw view decodes every line. Per line: clamp and
-burst vector over 0H + 4.7 µs (64 samples), the sync depth for AGC. The frame's mean burst is the subcarrier
+burst vector from the end of the line sync (0H + 4.7 µs, 64 samples), the sync depth for AGC. The frame's mean burst is the subcarrier
 reference (−U), each line's burst gives its V switch, ACC scales chroma to the nominal burst. Luma is a
 [½ 1 1 1 ½] / 4 notch (zeros at fsc and 2fsc); chroma (composite − luma) is demodulated on the 4-sample grid,
 averaged over one subcarrier period, and the PAL delay line averages each line with the one before. The TV view
@@ -734,6 +743,7 @@ web/
 ├─ server.ts                 Express server for dist/ (+ /healthz), used by the Docker image
 ├─ Dockerfile
 ├─ scripts/make-test-cards.mjs
+├─ tests/                    regression.ts + regression.json (baseline), hooks.mjs (Node resolver for src/)
 ├─ public/
 │  ├─ config/sources.json    source presets and playlists
 │  ├─ media/test-cards/      test card PNGs
@@ -802,16 +812,23 @@ web/
 
 - **Stack:** React 19, TypeScript (strict, `verbatimModuleSyntax`, `erasableSyntaxOnly`, `noUnusedLocals`),
   Vite, oxlint, avr8js, hls.js, @ffmpeg/ffmpeg.
-- **Checks:** `npx tsc -b` and `npm run lint` must pass. Component files export only components (React fast refresh);
+- **Checks:** `npx tsc -b`, `npm run lint` and `npm test` must pass. Component files export only components (React fast refresh);
   shared helpers live in plain `.ts` modules.
+- **Regression test** ([tests/regression.ts](tests/regression.ts), Node ≥ 22.18, no browser): the repository's
+  firmware chains (V41 and CV11 encoder + decoder, overlay, Phasor, Phasor + overlay) run headless on their
+  board.json boards for a few frames; the boards' snapshots and everything the PAL driver makes of them (TV frames in
+  every view, lock notes, scope samples, positions, board input voltages) are hashed and compared with
+  `tests/regression.json`. Refactors must keep it bit-exact; after a reviewed, intended change `npm run test:update`
+  writes a new baseline (the failing run lists what changed). CI runs it after the build.
 - **Performance rules:**
   - keep the CPU cores and per-pixel work out of the main thread;
   - pass typed arrays, transfer buffers where possible;
   - avoid per-pixel allocations in `drawFrame` and the scope (scratch samples, timelines resolved once per frame);
   - in `drawFrame` the mux codes of the stages are looked up only where one of them changes (the earliest next
     write of any stage), and a span with a fixed sync / black / board-level input is written as one constant
-    colour without evaluating the composite; `shownChannel` uses integer rounding; the half-line (equalizing /
-    broad pulse) test runs only on lines that have such pulses; other spans just mirror the voltage once per
+    colour without evaluating the composite; `shownChannel` uses integer rounding and also shows the B&W picture
+    (the luminance, without the voltage round trip: raw B&W ~9 ms instead of ~15 ms a frame); the clean composite
+    outside the picture comes from rows cached per line pattern (`cleanRow`); other spans just mirror the voltage once per
     inverting stage; the pixels go through an `Int32Array` view (the packed words are int32). Same pixels, frames
     ~45–70 % faster (about 12–18 ms instead of 35–45 ms per 720×576 frame, headless);
   - in TV view a line with a lost H sync is shifted: it reads a window of a full-line column table built once per

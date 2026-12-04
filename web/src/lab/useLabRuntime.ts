@@ -350,7 +350,7 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef }: {
     setStatus(`${programName(id)} EEPROM applied to the running AVR`)
   }
 
-  /** Gives the firmware worker the port it pushes mux timelines to a screen's render worker on. */
+  /** Gives the firmware worker the port it pushes output timelines to a screen's render worker on. */
   const connectRenderer = (screen: string, port: MessagePort) => post({ type: 'renderer', screen, port }, [port])
 
   /** New source frame for the boards (a copy is transferred); null = no source (the default grey picture). */

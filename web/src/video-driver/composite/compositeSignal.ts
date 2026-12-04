@@ -1,7 +1,7 @@
 import { OUTPUT, fixedVoltage, isFixedOutput, isInvertingOutput, mirroredVoltage, type OutputCode } from '../../board-driver/boardOutput'
 import { chainOutputAt, type OutputChain } from '../../board-driver/outputTimeline'
 import { clamp } from '../../math'
-import type { LineZone, SignalLevel, SignalSample } from '../videoDriver'
+import type { LineClass, LineZone, SignalLevel, SignalSample } from '../videoDriver'
 import type { CompositeRaster } from './compositeRaster'
 import type { CompositeTiming } from './compositeTiming'
 
@@ -22,6 +22,12 @@ export const DEFAULT_LUMINANCE = 0.46
 const PEAK_WHITE_THRESHOLD = 0.95
 const BLACK_THRESHOLD = 0.05
 
+/** What the clean composite carries at a point: sync tip, blanking (field sync lines, porches), the burst, black
+ *  (active video of lines without picture) or the picture. */
+export const CLEAN = { sync: 0, blanking: 1, burst: 2, black: 3, picture: 4 } as const
+export type CleanPart = (typeof CLEAN)[keyof typeof CLEAN]
+const CLEAN_LEVEL: Record<CleanPart, SignalLevel> = ['sync', 'blanking', 'burst', 'black', 'active-video']
+
 /** Level reached when the inverting path mirrors a clean level. */
 const INVERTED_LEVEL: Record<SignalLevel, SignalLevel> = {
   'sync': 'peak-white',
@@ -35,7 +41,7 @@ const INVERTED_LEVEL: Record<SignalLevel, SignalLevel> = {
 export type CompositeSignal = ReturnType<typeof createCompositeSignal>
 
 export function createCompositeSignal(timing: CompositeTiming, raster: CompositeRaster) {
-  const { standard, lineCycles, frameCycles, lineZone, lineClass, inSync, burstBlanked } = timing
+  const { standard, lineUs, hSyncUs, lineCycles, frameCycles, lineZone, lineClass, inSyncSince, burstBlanked } = timing
   const { levels } = standard
   const luma = standard.colour.luma
 
@@ -69,9 +75,10 @@ export function createCompositeSignal(timing: CompositeTiming, raster: Composite
 
   /** One board stage on a sample: a fixed level (sync, black, board DC level), the input mirrored, or passed. */
   function stageSample(input: SignalSample, code: OutputCode, level: number, u: number): SignalSample {
-    if (code === OUTPUT.sync) return sample('sync-tip', 'sync', levels.syncTip)
-    if (code === OUTPUT.black) return sample(lineZone(u), 'black', levels.black)
-    if (code === OUTPUT.levelDac) return sample(lineZone(u), dcLevel(level), level)
+    if (isFixedOutput(code)) {
+      const voltage = fixedVoltage(code, level, levels)
+      return code === OUTPUT.sync ? sample('sync-tip', 'sync', voltage) : sample(lineZone(u), code === OUTPUT.black ? 'black' : dcLevel(voltage), voltage)
+    }
     if (!isInvertingOutput(code)) return input
     return sample(input.zone, INVERTED_LEVEL[input.level], mirroredVoltage(input.voltage, levels))
   }
@@ -84,20 +91,41 @@ export function createCompositeSignal(timing: CompositeTiming, raster: Composite
     return (pixels[offset] * luma.r + pixels[offset + 1] * luma.g + pixels[offset + 2] * luma.b) / 255
   }
 
+  /** Part of the clean composite at a point: at sync level (`inSyncSince`), its line's class, in the burst zone of a
+   *  line with burst, in active video. */
+  function cleanPart(sync: boolean, type: LineClass, burst: boolean, activeVideo: boolean): CleanPart {
+    if (sync) return CLEAN.sync
+    if (type === 'field-sync') return CLEAN.blanking
+    if (burst) return CLEAN.burst
+    if (!activeVideo) return CLEAN.blanking
+    return type === 'visible' ? CLEAN.picture : CLEAN.black
+  }
+
+  /** Clean composite voltage of a part: `burstSine` = the model subcarrier there, `luminance` (0..1) of the picture. */
+  function cleanVoltage(part: CleanPart, burstSine: number, luminance: number): number {
+    switch (part) {
+      case CLEAN.sync: return levels.syncTip
+      case CLEAN.burst: return levels.blanking + levels.burstAmplitude * burstSine
+      case CLEAN.black: return levels.black
+      case CLEAN.picture: return levels.black + clamp(luminance, 0, 1) * (levels.peakWhite - levels.black)
+      default: return levels.blanking
+    }
+  }
+
+  /** Part of the clean composite at (line, u) in line zone `zone`. */
+  const cleanPartAt = (line: number, u: number, zone: LineZone) =>
+    cleanPart(inSyncSince(line, u * lineUs - hSyncUs, zone === 'sync-tip'), lineClass(line), zone === 'color-burst' && burstBlanked[line] !== 1, zone === 'active-video')
+  const burstSineAt = (u: number) => Math.sin(u * MODEL_SUBCARRIER_RAD_PER_LINE)
+
   /** Clean composite: the source signal at the first board's video input (and its 4051 `video` input). */
   function cleanSignalAt(line: number, u: number, luminance: number): SignalSample {
-    if (inSync(line, u)) return sample('sync-tip', 'sync', levels.syncTip)
     const zone = lineZone(u)
-    const type = lineClass(line)
-    if (type === 'field-sync') return sample(zone, 'blanking', levels.blanking)
-    if (zone === 'color-burst' && burstBlanked[line] !== 1) {
-      return sample(zone, 'burst', levels.blanking + levels.burstAmplitude * Math.sin(u * MODEL_SUBCARRIER_RAD_PER_LINE))
-    }
-    if (zone !== 'active-video') return sample(zone, 'blanking', levels.blanking)
-    if (type !== 'visible') return sample(zone, 'black', levels.black)
+    const part = cleanPartAt(line, u, zone)
+    const voltage = cleanVoltage(part, part === CLEAN.burst ? burstSineAt(u) : 0, luminance)
+    if (part === CLEAN.sync) return sample('sync-tip', 'sync', voltage)
+    if (part !== CLEAN.picture) return sample(zone, CLEAN_LEVEL[part], voltage)
     const y = clamp(luminance, 0, 1)
-    const level: SignalLevel = y >= PEAK_WHITE_THRESHOLD ? 'peak-white' : y <= BLACK_THRESHOLD ? 'black' : 'active-video'
-    return sample(zone, level, levels.black + y * (levels.peakWhite - levels.black))
+    return sample(zone, y >= PEAK_WHITE_THRESHOLD ? 'peak-white' : y <= BLACK_THRESHOLD ? 'black' : 'active-video', voltage)
   }
 
   /** Clean composite voltage (`cleanSignalAt`) at a source cycle, without allocating. */
@@ -105,14 +133,8 @@ export function createCompositeSignal(timing: CompositeTiming, raster: Composite
     const frameCycle = ((cycle % frameCycles) + frameCycles) % frameCycles
     const line = Math.floor(frameCycle / lineCycles) + 1
     const u = (frameCycle % lineCycles) / lineCycles
-    if (inSync(line, u)) return levels.syncTip
-    const zone = lineZone(u)
-    const type = lineClass(line)
-    if (type === 'field-sync') return levels.blanking
-    if (zone === 'color-burst' && burstBlanked[line] !== 1) return levels.blanking + levels.burstAmplitude * Math.sin(u * MODEL_SUBCARRIER_RAD_PER_LINE)
-    if (zone !== 'active-video') return levels.blanking
-    if (type !== 'visible') return levels.black
-    return levels.black + clamp(luminanceAt(pixels, line, u), 0, 1) * (levels.peakWhite - levels.black)
+    const part = cleanPartAt(line, u, lineZone(u))
+    return cleanVoltage(part, part === CLEAN.burst ? burstSineAt(u) : 0, part === CLEAN.picture ? luminanceAt(pixels, line, u) : 0)
   }
 
   /**
@@ -136,5 +158,5 @@ export function createCompositeSignal(timing: CompositeTiming, raster: Composite
     return { ...signal, levelName: levelName(signal.level, signal.voltage) }
   }
 
-  return { normalizeVoltage, inputVoltageAtCycle, signalAt }
+  return { normalizeVoltage, cleanPart, cleanVoltage, inputVoltageAtCycle, signalAt }
 }

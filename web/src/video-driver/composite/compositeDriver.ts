@@ -1,5 +1,5 @@
 import { lastGeneratorStage, type OutputChain } from '../../board-driver/outputTimeline'
-import type { ColorMode, DisplayMode, FrameContext, ReceiverLock, VideoStandardDriver } from '../videoDriver'
+import type { ColorMode, CompositeVideoDriver, DisplayMode, FrameContext, ReceiverLock } from '../videoDriver'
 import { createCompositeRaster } from './compositeRaster'
 import { createCompositeReceiver } from './compositeReceiver'
 import { createCompositeSignal } from './compositeSignal'
@@ -15,7 +15,7 @@ import { createVerticalHold } from './verticalHold'
  * on the source (`muxRenderer`) and chains with a board that generates its whole signal (`compositeReceiver`, from its
  * last generator stage on). Both screens lock with one sync separator and vertical oscillator.
  */
-export function createCompositeDriver(standard: CompositeStandard): VideoStandardDriver {
+export function createCompositeDriver(standard: CompositeStandard): CompositeVideoDriver {
   const timing = createCompositeTiming(standard)
   const raster = createCompositeRaster(timing)
   const signal = createCompositeSignal(timing, raster)
@@ -49,14 +49,16 @@ export function createCompositeDriver(standard: CompositeStandard): VideoStandar
     rasterWidth: raster.width,
     rasterHeight: raster.height,
     pixelAspect: standard.raster.pixelAspect,
-    levels: timing.levels,
-    lineZones: timing.lineZones,
-    lineZone: timing.lineZone,
-    lineZoneName: timing.lineZoneName,
-    signalAt: signal.signalAt,
+    composite: {
+      levels: timing.levels,
+      lineZones: timing.lineZones,
+      lineZone: timing.lineZone,
+      lineZoneName: timing.lineZoneName,
+      signalAt: signal.signalAt,
+      inputVoltageAtCycle: signal.inputVoltageAtCycle,
+    },
     rasterPosition: raster.rasterPosition,
     screenPosition: raster.screenPosition,
-    inputVoltageAtCycle: signal.inputVoltageAtCycle,
     drawFrame,
   }
 }

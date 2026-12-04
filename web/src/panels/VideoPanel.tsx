@@ -5,7 +5,7 @@ import { isImageUrl } from '../videoSource'
 
 export type PanelView = { displayMode: 'raw' | 'tv'; colorMode: 'bw' | 'color' }
 
-/** Gives the firmware worker the port it uses to push mux timelines to a screen's render worker. */
+/** Gives the firmware worker the port it uses to push output timelines to a screen's render worker. */
 export type ConnectRenderer = (screen: string, port: MessagePort) => void
 
 /** A TV screen: the output of one firmware program (`id`) on screen `output` (tv1..tv5); `chain` = program ids from the source to it, ending with `id`. */
@@ -61,7 +61,7 @@ const NO_SIGNAL_DELAY_MS = 10000
 
 /**
  * Firmware output (a TV screen), drawn by its own render worker on an OffscreenCanvas: the UI thread never
- * blocks on the per-pixel signal model, and the screens render in parallel. The mux timelines go
+ * blocks on the per-pixel signal model, and the screens render in parallel. The output timelines go
  * from the firmware worker to the render worker over a MessageChannel, bypassing the UI thread.
  * In TV view the render worker reports the receiver's vertical lock: while it is lost the picture rolls
  * under a countdown, then NO SIGNAL covers it (the canvas keeps rendering, so a lock shows at once).

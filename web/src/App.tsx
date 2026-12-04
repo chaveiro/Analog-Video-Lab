@@ -5,6 +5,7 @@ import { attachVideoSource, isHlsUrl, isImageUrl, loadSourcePresets, localPathFi
 import { SourcePresetSelect } from './SourcePresetSelect'
 import { loadImagePixels } from './sourceRaster'
 import { DEFAULT_VIDEO_DRIVER, videoDriverFor } from './video-driver/videoDrivers'
+import { isCompositeDriver } from './video-driver/videoDriver'
 import { chainTimelines, SOURCE } from './lab/labConfig'
 import { DEFAULT_FIRMWARE, firmwareEntry } from './lab/manifests'
 import { storedChain, storedFirmware, useLabRuntime } from './lab/useLabRuntime'
@@ -652,7 +653,7 @@ function App() {
       lab={loaded?.lab ?? null} driver={driver} snapshot={snapshot} running={running} onToggle={lab.toggle} onReset={lab.reset}
       uiFps={uiFps} onUiFpsChange={setUiFps} droppedFrames={lab.droppedFrames} onCpuStats={setCpuStats} />,
 
-    scope: scopeOpen && <ScopePanel key="scope" {...chrome('scope', 'page-panel scope-panel', () => { setScopeOpen(false); setScopeCursor(null) })}
+    scope: scopeOpen && isCompositeDriver(driver) && <ScopePanel key="scope" {...chrome('scope', 'page-panel scope-panel', () => { setScopeOpen(false); setScopeCursor(null) })}
       driver={driver} traces={traces} pixels={sourcePixels} onCursor={setScopeCursor} readAudio={readAudio} onShowAudio={setScopeAudio} />,
   }
 

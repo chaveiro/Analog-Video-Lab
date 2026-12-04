@@ -6,6 +6,5 @@ import type { PlannedVideoDriver } from '../videoDriver'
  * renderer and scope channels, and chains of boards that generate their picture (no Source TV).
  */
 export const vgaDriver: PlannedVideoDriver = {
-  name: 'VGA',
   description: 'VGA 640×480 at 60 Hz, RGB + H / V sync',
 }

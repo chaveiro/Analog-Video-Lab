@@ -10,7 +10,7 @@
  *
  * The driver never sees MCU ports: board drivers turn port writes into output codes (`board-driver/boardOutput.ts`),
  * recorded as output timelines (`board-driver/outputTimeline.ts`), and make the board inputs (comparators) from the
- * voltage the driver gives at the board's video input (`inputVoltageAtCycle`) against the driver's `levels`.
+ * voltage a composite driver gives at the board's video input (`composite.inputVoltageAtCycle`) against its `levels`.
  */
 
 import type { OutputCode, VideoLevels } from '../board-driver/boardOutput'
@@ -64,21 +64,8 @@ export interface VideoStandardDriver {
   /** Pixel aspect ratio (width : height) of a raster pixel. */
   readonly pixelAspect: readonly [number, number]
 
-  /** The standard's levels: board stages and board inputs (comparators) refer to them. */
-  readonly levels: VideoLevels
-
-  /** Horizontal line timing, in line order. */
-  readonly lineZones: readonly LineZoneSpan[]
-
-  // Timing
-  lineZone(u: number): LineZone
-  lineZoneName(line: number, u: number): string
-
-  // Voltage – the only voltage output of a driver. Scope traces and every
-  // voltage readout use it, so a readout always equals the plotted trace.
-  // `pixels`: RGBA source raster (rasterWidth × rasterHeight), null = mid grey.
-  /** Signal at (line, u) at the end of `chain` (`[]` = the source). */
-  signalAt(chain: OutputChain, line: number, u: number, pixels: Uint8ClampedArray | null): SignalSample
+  /** The composite signal model (scope, board video inputs); absent for standards without one (e.g. VGA). */
+  readonly composite?: CompositeSignalModel
 
   // Source raster
   /** Normalized (0..1) source-raster point shown at (line, u), or null outside the picture. */
@@ -86,13 +73,6 @@ export interface VideoStandardDriver {
   /** Normalized (0..1) point of (line, u) on a TV screen in `displayMode` (raw: every line, the whole line;
    *  tv: picture lines, active video; without roll or line shifts), or null when that view does not show it. */
   screenPosition(line: number, u: number, displayMode: DisplayMode): { x: number; y: number } | null
-
-  /**
-   * Composite voltage at a board's video input (e.g. X1 pin 20: pin 20 of the input SCART connector X1) at a
-   * source cycle: the source through the first `stages` mux stages (`codes` / `levels`, source side first).
-   * Read by the firmware comparator on every `in ACSR`, so it must not allocate.
-   */
-  inputVoltageAtCycle(pixels: Uint8ClampedArray | null, cycle: number, codes: ArrayLike<OutputCode>, levels: ArrayLike<number>, stages: number): number
 
   /**
    * Renders the end of a firmware chain as a video frame. `key` names the screen (receiver state such as the
@@ -109,9 +89,40 @@ export interface VideoStandardDriver {
   ): ReceiverLock | null
 }
 
+/** The signal of a composite standard (PAL, NTSC) as voltages: the scope's traces and zones, the boards' video inputs. */
+export interface CompositeSignalModel {
+  /** The standard's levels: board stages and board inputs (comparators) refer to them. */
+  readonly levels: VideoLevels
+
+  /** Horizontal line timing, in line order. */
+  readonly lineZones: readonly LineZoneSpan[]
+
+  // Timing
+  lineZone(u: number): LineZone
+  lineZoneName(line: number, u: number): string
+
+  // Voltage – the only voltage output of a driver. Scope traces and every
+  // voltage readout use it, so a readout always equals the plotted trace.
+  // `pixels`: RGBA source raster (rasterWidth × rasterHeight), null = mid grey.
+  /** Signal at (line, u) at the end of `chain` (`[]` = the source). */
+  signalAt(chain: OutputChain, line: number, u: number, pixels: Uint8ClampedArray | null): SignalSample
+
+  /**
+   * Composite voltage at a board's video input (e.g. X1 pin 20: pin 20 of the input SCART connector X1) at a
+   * source cycle: the source through the first `stages` board output stages (`codes` / `levels`, source side first).
+   * Read by the firmware comparator on every `in ACSR`, so it must not allocate.
+   */
+  inputVoltageAtCycle(pixels: Uint8ClampedArray | null, cycle: number, codes: ArrayLike<OutputCode>, levels: ArrayLike<number>, stages: number): number
+}
+
+/** A driver with a composite signal model. */
+export type CompositeVideoDriver = VideoStandardDriver & { readonly composite: CompositeSignalModel }
+
+export const isCompositeDriver = (driver: VideoStandardDriver): driver is CompositeVideoDriver => driver.composite !== undefined
+
 /** TV receiver lock of a drawn frame: `vertical` = the field sync holds the picture; `notes` = where the signal departs
  *  from the standard's norm (empty: standard). */
 export type ReceiverLock = { vertical: boolean; notes: readonly string[] }
 
 /** A video driver a board.json may name that is not written yet: boards naming it cannot load. */
-export type PlannedVideoDriver = { readonly name: string; readonly description: string }
+export type PlannedVideoDriver = { readonly description: string }

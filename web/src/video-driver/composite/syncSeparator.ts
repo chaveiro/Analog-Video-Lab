@@ -13,8 +13,9 @@ export type PulseClass = 'h' | 'equalizing' | 'broad' | 'other'
 /** A sync pulse: leading edge (caller's unit) and width (µs). */
 export type SyncPulse = { at: number; width: number }
 /** A field sync: the first broad pulse of a group, whether it lies half a line off the line syncs (second field of an
- *  interlaced frame), and how many broad pulses the group has. */
-export type FieldSync = { start: number; second: boolean; broads: number }
+ *  interlaced frame), how many broad pulses the group has, and the equalizing pulses right before and after it
+ *  (undefined where the pulse list cuts the run). */
+export type FieldSync = { start: number; second: boolean; broads: number; preEqualizing?: number; postEqualizing?: number }
 
 /** Broad pulses less than this many lines apart belong to one field sync. */
 const FIELD_GROUP_LINES = 1.5
@@ -27,9 +28,8 @@ const median = (values: number[]) => [...values].sort((a, b) => a - b)[values.le
 export type SyncSeparator = ReturnType<typeof createSyncSeparator>
 
 export function createSyncSeparator(timing: CompositeTiming) {
-  const { standard } = timing
+  const { standard, lineSyncUs } = timing
   const { receiver, norm } = standard
-  const lineSyncUs = standard.lineTiming.find(([zone]) => zone === 'sync-tip')?.[1] ?? 0
   const interlacedFieldLines = standard.lines / 2
 
   /** What a real TV takes a pulse of `widthUs` for. */
@@ -50,22 +50,42 @@ export function createSyncSeparator(timing: CompositeTiming) {
     let lastLineSync = -Infinity
     let lastBroad = -Infinity
     let group: FieldSync | null = null
+    /** Equalizing pulses in a row just before this pulse; undefined while the run started with the list. */
+    let equalizingRun: number | undefined
+    /** The group whose post-equalizing run is still being counted. */
+    let after: FieldSync | null = null
     for (const pulse of pulses) {
       const kind = classify(pulse.width)
       if (kind === 'h') lastLineSync = pulse.at
-      if (kind !== 'broad') continue
+      if (after) {
+        if (kind === 'equalizing') after.postEqualizing = (after.postEqualizing ?? 0) + 1
+        else if (kind !== 'broad') after = null
+      }
+      if (kind !== 'broad') {
+        equalizingRun = kind === 'equalizing' ? (equalizingRun === undefined ? undefined : equalizingRun + 1) : 0
+        continue
+      }
       const continues = pulse.at - lastBroad < FIELD_GROUP_LINES * lineLength
       lastBroad = pulse.at
       if (continues) {
-        if (group) group.broads++
+        if (group) {
+          group.broads++
+          group.postEqualizing = 0
+        }
         continue
       }
       group = null
+      after = null
+      const preEqualizing = equalizingRun
+      equalizingRun = 0
       if (!keep(pulse.at)) continue
       const offset = lastLineSync > -Infinity ? ((pulse.at - lastLineSync) / lineLength) % 1 : 0
-      group = { start: pulse.at, second: offset > 0.25 && offset < 0.75, broads: 1 }
+      group = { start: pulse.at, second: offset > 0.25 && offset < 0.75, broads: 1, preEqualizing, postEqualizing: 0 }
+      after = group
       fields.push(group)
     }
+    // A run still open at the end of the list is cut.
+    if (after) after.postEqualizing = undefined
     return fields
   }
 
@@ -74,7 +94,8 @@ export function createSyncSeparator(timing: CompositeTiming) {
 
   /**
    * Where the signal departs from the norm: field structure (interlaced fields half a frame apart), pulse widths and
-   * broad pulses per field. `spacings`: lines between consecutive field syncs. Empty when the signal is standard.
+   * pulses per field sync (equalizing before and after, broad). `spacings`: lines between consecutive field syncs.
+   * Empty when the signal is standard.
    */
   function compliance(pulses: readonly SyncPulse[], fields: readonly FieldSync[], spacings: readonly number[]): string[] {
     const notes: string[] = []
@@ -95,12 +116,20 @@ export function createSyncSeparator(timing: CompositeTiming) {
       const off = widths(kind).filter((width) => Math.abs(width - nominal) > tolerance)
       if (off.length) notes.push(`${name} ${median(off).toFixed(1)} µs (norm ${nominal} ± ${tolerance})`)
     }
+    /** Pulses per field sync (counts cut by the pulse list are undefined, not checked). */
+    const checkCounts = (name: string, counts: readonly (number | undefined)[], nominal: number) => {
+      const off = [...new Set(counts)].filter((count) => count !== undefined && count !== nominal)
+      if (off.length) notes.push(`${off.join(' / ')} ${name} per field (norm ${nominal})`)
+    }
     checkWidths('h', 'line syncs', lineSyncUs, norm.lineSyncUs)
     checkWidths('broad', 'broad pulses', standard.broadPulseUs, norm.broadUs)
     if (fields.length > 0 && widths('equalizing').length === 0) notes.push('no equalizing pulses')
-    else checkWidths('equalizing', 'equalizing pulses', standard.equalizingPulseUs, norm.equalizingUs)
-    const counts = [...new Set(fields.map((field) => field.broads))].filter((count) => count !== norm.broadPulsesPerField)
-    if (counts.length) notes.push(`${counts.join(' / ')} broad pulses per field (norm ${norm.broadPulsesPerField})`)
+    else {
+      checkWidths('equalizing', 'equalizing pulses', standard.equalizingPulseUs, norm.equalizingUs)
+      checkCounts('pre-equalizing pulses', fields.map((field) => field.preEqualizing), norm.equalizingPulsesPerField)
+      checkCounts('post-equalizing pulses', fields.map((field) => field.postEqualizing), norm.equalizingPulsesPerField)
+    }
+    checkCounts('broad pulses', fields.map((field) => field.broads), norm.broadPulsesPerField)
     return notes
   }
 

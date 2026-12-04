@@ -158,7 +158,7 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
   start) instead of counting cycles.
 - Pictures: `palDriver.drawFrame` on a stub 2D context (`createImageData` / `putImageData`) returns `{vertical}`;
   write the pixels as PPM and convert with ffmpeg to PNG, then view them (contact sheets with `xstack`).
-- Signals: `palDriver.signalAt(chain, line, u, pixels)` for decoded-vs-source checks and pulse widths below the
+- Signals: `palDriver.composite.signalAt(chain, line, u, pixels)` for decoded-vs-source checks and pulse widths below the
   sync slice; lock loss with `rt.loadFirmware(id, hex)` (e.g. a tiny pass-through program) and back; several
   `startPhase` values; for generator boards also line / field sync spacing in the timeline and vertical lock over
   snapshots taken at many seam positions.

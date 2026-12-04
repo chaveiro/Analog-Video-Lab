@@ -6,7 +6,7 @@ import { AUDIO_CHAIN_PROCESSOR, AUDIO_HISTORY_FRAMES, type AudioChainMessage, ty
  * A TV screen's sound, in the AudioWorklet thread: the source audio through every program on the screen's path
  * (source -> encoder -> decoder, as for the video), each stage running its audio driver on its board's recorded
  * audio controls (AudioControlTimeline, source cycles). The controls of the last emulated frame are laid on the
- * audio clock frame by frame, as the TV screens repeat the last frame's mux timeline: context sample n is source
+ * audio clock frame by frame, as the TV screens repeat the last frame's output timeline: context sample n is source
  * cycle n · cyclesPerSecond / sampleRate (mod one frame) in every stage, so all stages see the same line phase.
  * The chain runs STEPS steps per context sample, with no resampling between stages; inside a step every switch acts
  * at its exact time (the drivers integrate their RC networks analytically between the control changes), so the

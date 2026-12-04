@@ -36,8 +36,7 @@ const C = [1, 0, -1, 0]
 /** Luma notch taps over n-2..n+2. */
 const LUMA_EDGE = 0.125
 const LUMA_MIDDLE = 0.25
-/** Burst / clamp window: from 0H + 4.7 µs, 64 samples (16 subcarrier periods). */
-const BURST_FROM_US = 4.7
+/** Burst / clamp window: from the end of the line sync (0H + its width), 64 samples (16 subcarrier periods). */
 const BURST_SAMPLES = 64
 /** Sync tip measured from 0H + 1 µs over 2 µs. */
 const TIP_FROM_US = 1
@@ -306,7 +305,7 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
     for (let n = Math.max(2, count - 2); n < count; n++) luma[n] = voltage[n]
 
     // Per line: clamp, sync depth, burst.
-    const burstFrom = Math.round(usToSamples(BURST_FROM_US))
+    const burstFrom = Math.round(usToSamples(timing.lineSyncUs))
     const tipFrom = Math.round(usToSamples(TIP_FROM_US))
     const tipCount = Math.max(1, Math.round(usToSamples(TIP_US)))
     const burstQ = new Float64Array(lineCount)

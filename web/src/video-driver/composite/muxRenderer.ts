@@ -1,8 +1,8 @@
-import { OUTPUT, mirroredVoltage, stageVoltage } from '../../board-driver/boardOutput'
+import { OUTPUT, isFixedOutput, isInvertingOutput, mirroredVoltage, stageVoltage } from '../../board-driver/boardOutput'
 import { switchIndexAt, type OutputChain } from '../../board-driver/outputTimeline'
 import { clamp } from '../../math'
 import type { ColorMode, DisplayMode, FrameContext, ReceiverLock } from '../videoDriver'
-import { DEFAULT_LUMINANCE, MODEL_SUBCARRIER_RAD_PER_LINE, type CompositeSignal } from './compositeSignal'
+import { CLEAN, DEFAULT_LUMINANCE, MODEL_SUBCARRIER_RAD_PER_LINE, type CompositeSignal } from './compositeSignal'
 import type { CompositeRaster } from './compositeRaster'
 import type { CompositeTiming } from './compositeTiming'
 import type { createMuxSync } from './muxSync'
@@ -25,7 +25,7 @@ type Columns = {
   u: Float64Array
   /** Index into the line zones. */
   zone: Uint8Array
-  /** µs from 0H (`inSync`). */
+  /** µs from 0H (`inSyncSince`). */
   sinceSync: Float64Array
   /** Model subcarrier in the burst and in the picture (hue error). */
   burst: Float64Array
@@ -48,9 +48,9 @@ export function createMuxRenderer(
   sync: ReturnType<typeof createMuxSync>,
   verticalRoll: (key: string, locked: boolean) => number,
 ) {
-  const { standard, lines: LINES, lineUs, halfLineUs, lineCycles, lineZones, active, hSyncUs, lineClass } = timing
+  const { standard, lines: LINES, lineUs, hSyncUs, lineCycles, lineZones, active, lineClass, inSyncSince } = timing
   const { burstBlanked, equalizingHalfLines, fieldSyncHalfLines } = timing
-  const { levels, equalizingPulseUs, broadPulseUs } = standard
+  const { levels } = standard
   const { luma, alternatingV } = standard.colour
   const { rasterRow, rawRows, tvRows, tvRawIndex, activeSpan } = raster
   const rasterWidth = raster.width
@@ -60,6 +60,7 @@ export function createMuxRenderer(
   const BURST_ZONE = zoneIndexOf.get('color-burst') as number
   const ACTIVE_ZONE = zoneIndexOf.get('active-video') as number
   const GREY = DEFAULT_LUMINANCE * 255
+  const { cleanPart, cleanVoltage } = signal
 
   /** Display brightness 0..1: raw view plots voltage, TV view maps black..peak white. */
   const displayLevel = (voltage: number, tv: boolean) =>
@@ -69,8 +70,8 @@ export function createMuxRenderer(
   const RAW_PICTURE_SPAN = (levels.peakWhite - levels.black) / (levels.peakWhite - levels.syncTip)
   const RAW_BLACK_255 = RAW_BLACK_LEVEL * 255
 
-  /** Shown value (0..255) of a source colour channel after the chain, inverted by an odd number of inverting stages
-   *  (`displayLevel` of the picture voltage, folded into constants: it runs three times per picture pixel). */
+  /** Shown value (0..255) of a source colour channel (or the luminance) after the chain, inverted by an odd number of
+   *  inverting stages (`displayLevel` of the picture voltage, folded into constants: it runs for every picture pixel). */
   function shownChannel(channel: number, inverted: boolean, tv: boolean): number {
     let y = channel < 0 ? 0 : channel > 255 ? 255 : channel
     if (inverted) y = 255 - y
@@ -81,6 +82,39 @@ export function createMuxRenderer(
   function zoneIndex(u: number): number {
     for (let index = 0; index < lineZones.length; index++) if (u >= lineZones[index].start && u < lineZones[index].end) return index
     return lineZones.length - 1
+  }
+
+  /** Lines with the same clean composite along the line (class, burst, pulses in each half) share a pattern. */
+  const linePattern = new Uint16Array(LINES + 1)
+  const patternIds = new Map<string, number>()
+  for (let line = 1; line <= LINES; line++) {
+    const key = [lineClass(line), burstBlanked[line], equalizingHalfLines[2 * line], equalizingHalfLines[2 * line + 1],
+      fieldSyncHalfLines[2 * line], fieldSyncHalfLines[2 * line + 1]].join()
+    if (!patternIds.has(key)) patternIds.set(key, patternIds.size)
+    linePattern[line] = patternIds.get(key) as number
+  }
+
+  /** Clean composite of a row (`cleanSignalAt`) per column: its part, and its voltage outside the picture. */
+  type CleanRow = { parts: Uint8Array; voltages: Float64Array }
+  /** Per column table: the clean rows of each line pattern, built on first use. */
+  const cleanRows = new WeakMap<Columns, CleanRow[]>()
+  function cleanRow(line: number, columns: Columns): CleanRow {
+    let rows = cleanRows.get(columns)
+    if (!rows) cleanRows.set(columns, rows = [])
+    const pattern = linePattern[line]
+    if (rows[pattern]) return rows[pattern]
+    const { zone: zones, sinceSync, burst } = columns
+    const width = zones.length
+    const type = lineClass(line)
+    const burstOn = burstBlanked[line] !== 1
+    const row: CleanRow = { parts: new Uint8Array(width), voltages: new Float64Array(width) }
+    for (let x = 0; x < width; x++) {
+      const zone = zones[x]
+      const part = cleanPart(inSyncSince(line, sinceSync[x], zone === SYNC_TIP_ZONE), type, zone === BURST_ZONE && burstOn, zone === ACTIVE_ZONE)
+      row.parts[x] = part
+      row.voltages[x] = part === CLEAN.picture ? 0 : cleanVoltage(part, burst[x], 0)
+    }
+    return rows[pattern] = row
   }
 
   /** Fill `columns`: column x at u = uStart + x / width · uSpan, wrapped into the line. */
@@ -131,14 +165,19 @@ export function createMuxRenderer(
     return table
   }
 
-  /** Columns of a row shifted by `lineShift` (line fraction), to the nearest column step (< 0.1 µs). */
-  function shiftedRow(width: number, uStart: number, uSpan: number, lineShift: number): Columns {
+  /** Columns and clean row of a row of `line` shifted by `lineShift` (line fraction), to the nearest column step
+   *  (< 0.1 µs): windows of the whole-line tables. */
+  function shiftedRow(width: number, uStart: number, uSpan: number, lineShift: number, line: number): { columns: Columns; clean: CleanRow } {
     const { columns, perLine, step } = lineColumns(width, uSpan)
     const from = ((Math.round((uStart + lineShift) / step) % perLine) + perLine) % perLine
     const to = from + width
+    const { parts, voltages } = cleanRow(line, columns)
     return {
-      u: columns.u.subarray(from, to), zone: columns.zone.subarray(from, to), sinceSync: columns.sinceSync.subarray(from, to),
-      burst: columns.burst.subarray(from, to), chroma: columns.chroma.subarray(from, to), pixel: columns.pixel.subarray(from, to),
+      columns: {
+        u: columns.u.subarray(from, to), zone: columns.zone.subarray(from, to), sinceSync: columns.sinceSync.subarray(from, to),
+        burst: columns.burst.subarray(from, to), chroma: columns.chroma.subarray(from, to), pixel: columns.pixel.subarray(from, to),
+      },
+      clean: { parts: parts.subarray(from, to), voltages: voltages.subarray(from, to) },
     }
   }
 
@@ -182,24 +221,19 @@ export function createMuxRenderer(
       if (row + 1 < rows.length && screenRow(row + 1) === y0 && Math.min(height, Math.max(y0 + 1, screenRow(row + 2))) >= y1) continue
       const line = tv ? rawRows[(tvRawIndex[row] + roll) % LINES] : rows[row]
       const lineShift = shift ? shift[line] : 0
-      const columns = lineShift === 0 ? fixedColumns : shiftedRow(width, uStart, uSpan, lineShift)
-      const { u: us, zone: zones, sinceSync, burst, chroma, pixel } = columns
+      const { columns, clean } = lineShift === 0 ? { columns: fixedColumns, clean: cleanRow(line, fixedColumns) } : shiftedRow(width, uStart, uSpan, lineShift, line)
+      const { u: us, chroma, pixel } = columns
+      const { parts, voltages } = clean
 
-      // Per-line values of the signal model.
-      const type = lineClass(line)
-      const visible = type === 'visible'
-      const burstOn = burstBlanked[line] !== 1
+      // Per-line values of the picture.
+      const visible = lineClass(line) === 'visible'
       const rasterBase = visible && pixels ? (rasterRow(line) as number) * rasterWidth : -1
       const alternationSign = alternatingV && !(line & 1) ? -1 : 1
       const lineCycle = line - 1
-      /** Line with equalizing or broad pulses in either half: elsewhere sync is just the sync-tip zone. */
-      const verticalSyncLine = (equalizingHalfLines[2 * line] | equalizingHalfLines[2 * line + 1]
-        | fieldSyncHalfLines[2 * line] | fieldSyncHalfLines[2 * line + 1]) !== 0
       const rowStart = y0 * width
       let previousTarget = Infinity
       /** The codes hold until the earliest next switch of any stage: the stage loop runs only where a code changes. */
       let nextChange = -Infinity
-      let noBlackOrSync = true
       let inversions = 0
       let burstInversions = 0
       /** A fixed stage (sync, black, board level) sets the output to `dcRgba` until the codes change. */
@@ -211,7 +245,7 @@ export function createMuxRenderer(
         // Codes at this point: cursors advance along the line (restart after a wrap of a shifted line).
         const target = (lineCycle + u) * lineCycles
         if (target < previousTarget || target >= nextChange) {
-          noBlackOrSync = true
+          dcFixed = false
           inversions = 0
           burstInversions = 0
           nextChange = Infinity
@@ -226,18 +260,15 @@ export function createMuxRenderer(
             const current = index >= 0 ? index : stageCodes.length - 1
             const code = stageCodes.length === 0 ? OUTPUT.video : stageCodes[current]
             codes[stage] = code
-            if (code === OUTPUT.levelDac) {
+            if (isFixedOutput(code)) {
               stageLevels[stage] = writeLevels[stage][current]
-              noBlackOrSync = false
-            } else if (code === OUTPUT.black || code === OUTPUT.sync) noBlackOrSync = false
-            else if (code === OUTPUT.invertedVideo) inversions++
-            else if (code === OUTPUT.invertedBurst) {
+              dcFixed = true
+            } else if (isInvertingOutput(code)) {
               inversions++
-              burstInversions++
+              if (code === OUTPUT.invertedBurst) burstInversions++
             }
           }
           // A fixed stage: the output does not depend on the composite, only inverting stages after it mirror it.
-          dcFixed = !noBlackOrSync
           if (dcFixed) {
             let voltage = 0
             for (let stage = 0; stage < stages; stage++) voltage = stageVoltage(codes[stage], stageLevels[stage], voltage, levels)
@@ -251,18 +282,11 @@ export function createMuxRenderer(
           continue
         }
 
-        // Clean composite at this point (`inSync` / `cleanSignalAt`).
-        const zone = zones[x]
-        let inSync = zone === SYNC_TIP_ZONE
-        if (verticalSyncLine) {
-          const since = sinceSync[x]
-          const half = 2 * line + (since >= halfLineUs ? 1 : 0)
-          const equalizing = equalizingHalfLines[half] === 1
-          if (equalizing || fieldSyncHalfLines[half] === 1) inSync = since >= 0 && since % halfLineUs < (equalizing ? equalizingPulseUs : broadPulseUs)
-        }
+        // Clean composite at this point.
+        const picture = parts[x] === CLEAN.picture
 
         let rgba: number
-        if (color && visible && noBlackOrSync && !inSync && zone === ACTIVE_ZONE) {
+        if (color && picture) {
           // Picture: source colour, inverted by an odd number of inverting stages, hue error from an inverted burst.
           let sr = GREY
           let sg = GREY
@@ -281,23 +305,19 @@ export function createMuxRenderer(
           const green = sg + (sg - GREY) * gain
           const blue = sb + (red - sb) * gain
           rgba = OPAQUE | (shownChannel(blue, inverted, tv) << 16) | (shownChannel(green, inverted, tv) << 8) | shownChannel(red, inverted, tv)
-        } else {
-          let voltage: number
-          if (inSync) voltage = levels.syncTip
-          else if (type === 'field-sync') voltage = levels.blanking
-          else if (zone === BURST_ZONE && burstOn) voltage = levels.blanking + levels.burstAmplitude * burst[x]
-          else if (zone !== ACTIVE_ZONE) voltage = levels.blanking
-          else if (!visible) voltage = levels.black
-          else {
-            let luminance = DEFAULT_LUMINANCE
-            if (rasterBase >= 0) {
-              const offset = (rasterBase + pixel[x]) * 4
-              const source = pixels as Uint8ClampedArray
-              luminance = (source[offset] * luma.r + source[offset + 1] * luma.g + source[offset + 2] * luma.b) / 255
-            }
-            voltage = levels.black + clamp(luminance, 0, 1) * (levels.peakWhite - levels.black)
+        } else if (picture) {
+          // B&W picture: the source luminance shown like a colour channel (`shownChannel`).
+          let y = GREY
+          if (rasterBase >= 0) {
+            const offset = (rasterBase + pixel[x]) * 4
+            const source = pixels as Uint8ClampedArray
+            y = source[offset] * luma.r + source[offset + 1] * luma.g + source[offset + 2] * luma.b
           }
+          const level = shownChannel(y, inversions % 2 === 1, tv)
+          rgba = OPAQUE | (level << 16) | (level << 8) | level
+        } else {
           // Stages without a fixed input (those spans are `dcFixed`): each inverting stage mirrors the voltage.
+          let voltage = voltages[x]
           for (let mirror = 0; mirror < inversions; mirror++) voltage = mirroredVoltage(voltage, levels)
           const level = Math.round(displayLevel(voltage, tv) * 255)
           rgba = OPAQUE | (level << 16) | (level << 8) | level

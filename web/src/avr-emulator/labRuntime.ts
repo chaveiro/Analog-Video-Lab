@@ -1,4 +1,4 @@
-import { createBoard, type Board, type BoardConfig, type BoardSnapshot, type MuxWrites } from './avrBoard'
+import { createBoard, type Board, type BoardConfig, type BoardSnapshot, type OutputWrites } from './avrBoard'
 import type { VideoStandardDriver } from '../video-driver/videoDriver'
 
 /**
@@ -47,7 +47,7 @@ export function createLabRuntime(programs: readonly RuntimeProgram[], driver: Vi
       if (!programs.some((program) => running[program.id])) return
       windowCycles += length
       sourceTime += length
-      const writes = new Map<string, MuxWrites>()
+      const writes = new Map<string, OutputWrites>()
       for (const program of programs) {
         const current = board(program.id)
         program.chain.forEach((upstream, stage) => {

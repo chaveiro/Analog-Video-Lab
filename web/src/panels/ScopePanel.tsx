@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import type { ScopeAudio } from '../lab/useLabAudio'
 import type { OutputChain } from '../board-driver/outputTimeline'
 import { clamp } from '../math'
-import type { LineZone, VideoStandardDriver } from '../video-driver/videoDriver'
+import type { CompositeVideoDriver, LineZone, VideoStandardDriver } from '../video-driver/videoDriver'
 import type { PanelChrome } from './panelChrome'
 
 /** Point of the frame under the scope cursor. */
 export type ScopeCursor = { line: number; u: number }
 
-/** One trace: the source (`chain` = []) or a TV screen's signal (the mux timelines from the source to it);
+/** One trace: the source (`chain` = []) or a TV screen's signal (the output timelines from the source to it);
  *  `audio`: the panel has sound (a firmware audio driver on its path). */
 export type ScopeTrace = { id: string; label: string; color: string; chain: OutputChain; valid: boolean; audio?: boolean }
 
@@ -146,7 +146,7 @@ function FrameRangeBar({ driver, view, onChange }: { driver: VideoStandardDriver
  * separators drawn over the traces. They only change with the size or the view, not per snapshot, and
  * each colour is filled or stroked as one path instead of one call per line zone.
  */
-function drawStaticLayers(driver: VideoStandardDriver, w: number, h: number, view: FrameView): { background: HTMLCanvasElement; separators: HTMLCanvasElement } {
+function drawStaticLayers(driver: CompositeVideoDriver, w: number, h: number, view: FrameView): { background: HTMLCanvasElement; separators: HTMLCanvasElement } {
   const layer = () => Object.assign(document.createElement('canvas'), { width: w, height: h })
   const background = layer()
   const separators = layer()
@@ -164,7 +164,7 @@ function drawStaticLayers(driver: VideoStandardDriver, w: number, h: number, vie
     for (let x = 0; x <= w; x += w / 16) { bg.moveTo(x, 0); bg.lineTo(x, h) }
     for (let y = 0; y <= h; y += h / 8) { bg.moveTo(0, y); bg.lineTo(w, y) }
     bg.stroke()
-    for (const span of driver.lineZones) {
+    for (const span of driver.composite.lineZones) {
       bg.fillStyle = ZONE_COLORS[span.zone]
       bg.beginPath()
       for (let frameLine = 1; frameLine <= driver.lines; frameLine++) {
@@ -193,7 +193,7 @@ function drawStaticLayers(driver: VideoStandardDriver, w: number, h: number, vie
 }
 
 function Scope({ driver, traces, pixels, onCursor, onCursorLeave, onViewChange, redraw, viewVersion, readAudio, showVideo, fillHeight }: {
-  driver: VideoStandardDriver
+  driver: CompositeVideoDriver
   /** Visible traces, drawn in order. */
   traces: readonly ScopeTrace[]
   /** Current source frame (RGBA, driver raster). */
@@ -313,7 +313,7 @@ function Scope({ driver, traces, pixels, onCursor, onCursorLeave, onViewChange, 
           const continuousLine = frameU * driver.lines
           const frameLine = Math.min(driver.lines, Math.max(1, Math.floor(continuousLine) + 1))
           const u = continuousLine - Math.floor(continuousLine)
-          const level = driver.signalAt(chain, frameLine, u, pixels).normalized
+          const level = driver.composite.signalAt(chain, frameLine, u, pixels).normalized
           const y = yOf(level)
           if (screenX === 0) ctx.moveTo(screenX, y); else ctx.lineTo(screenX, y)
         }
@@ -464,7 +464,8 @@ function Scope({ driver, traces, pixels, onCursor, onCursorLeave, onViewChange, 
 
 /** Oscilloscope panel: full-frame traces of the source and of every TV screen of the loaded firmware. */
 export function ScopePanel({ driver, traces, pixels, onCursor, readAudio = null, onShowAudio, sectionProps, headerProps, onClose }: PanelChrome & {
-  driver: VideoStandardDriver
+  /** The scope plots the composite signal model. */
+  driver: CompositeVideoDriver
   /** Every trace the scope can show (the source first); a TV screen trace is drawn while its program outputs valid video. */
   traces: readonly ScopeTrace[]
   /** Current source frame (RGBA, driver raster). */
@@ -508,7 +509,7 @@ export function ScopePanel({ driver, traces, pixels, onCursor, readAudio = null,
     return () => onShowAudio?.(false)
   }, [audioShown, onShowAudio])
   const voltages = showVideo ? shown.map(({ id, label, color, chain }) => {
-    const signal = driver.signalAt(chain, cursor.line, cursor.u, pixels)
+    const signal = driver.composite.signalAt(chain, cursor.line, cursor.u, pixels)
     return { id, label, color, value: signal.voltage.toFixed(2), level: signal.levelName ?? '' }
   }) : []
   const frameFraction = (cursor.line - 1 + cursor.u) / driver.lines
@@ -525,8 +526,8 @@ export function ScopePanel({ driver, traces, pixels, onCursor, readAudio = null,
   const audioReadout = liveAudio ?? lastAudioRef.current
   const audioLevels = audioReader ? shown.filter((trace) => trace.audio).map(({ id, label, color }) => ({ id, label, color, value: audioReadout[id] ?? '—' })) : []
   // Line type (e.g. Visible Image, Field Vertical Synch pulses) and the line zone under the cursor.
-  const lineZoneLabel = driver.lineZone(cursor.u).replaceAll('-', ' ')
-  const lineTypeLabel = driver.lineZoneName(cursor.line, cursor.u)
+  const lineZoneLabel = driver.composite.lineZone(cursor.u).replaceAll('-', ' ')
+  const lineTypeLabel = driver.composite.lineZoneName(cursor.line, cursor.u)
   const frameZoneLabel = lineTypeLabel === lineZoneLabel ? lineZoneLabel : `${lineTypeLabel} · ${lineZoneLabel}`
 
   return <section aria-label="Scope" {...sectionProps} className={`${sectionProps.className ?? ''}${maximized ? ' maximized' : ''}`}>

@@ -1,4 +1,4 @@
-import { OUTPUT, isInvertingOutput } from '../../board-driver/boardOutput'
+import { OUTPUT, fixedVoltage, isFixedOutput, isInvertingOutput } from '../../board-driver/boardOutput'
 import type { OutputChain } from '../../board-driver/outputTimeline'
 import { clamp } from '../../math'
 import type { CompositeTiming } from './compositeTiming'
@@ -10,8 +10,6 @@ import type { SyncPulse, SyncSeparator } from './syncSeparator'
  * the horizontal oscillator.
  */
 
-/** Pulses shorter than this are glitches for the line phase search (µs). */
-const MIN_PHASE_PULSE_US = 1.5
 /** A line sync this close (µs) to where the line oscillator expects it is on time; farther, within the capture
  *  window, the horizontal AFC follows it (a displaced line). */
 const ON_TIME_US = 1
@@ -37,6 +35,9 @@ export function createMuxSync(timing: CompositeTiming, separator: SyncSeparator)
   const hSyncCycles = hSyncUs * ticksPerUs
   const frameUs = frameCycles / ticksPerUs
   const usToCycles = (us: number) => Math.round(us * ticksPerUs)
+  /** Pulses shorter than the shortest the receiver takes for a sync (an equalizing pulse) are glitches for the line
+   *  phase search. */
+  const minPhasePulse = usToCycles(timing.standard.receiver.equalizingUs[0])
 
   /** Clean composite sync tips, one byte per cycle (1 = sync); built on first use. */
   let cleanSyncMap: Uint8Array | null = null
@@ -66,9 +67,7 @@ export function createMuxSync(timing: CompositeTiming, separator: SyncSeparator)
         const from = index < 0 ? 0 : Math.ceil(at[index])
         const to = index + 1 < codes.length ? Math.ceil(at[index + 1]) : frameCycles
         if (to <= from) continue
-        if (code === OUTPUT.sync) map.fill(1, from, to)
-        else if (code === OUTPUT.black) map.fill(0, from, to)
-        else if (code === OUTPUT.levelDac) map.fill(switchLevels[current] < levels.syncSlice ? 1 : 0, from, to)
+        if (isFixedOutput(code)) map.fill(fixedVoltage(code, switchLevels[current], levels) < levels.syncSlice ? 1 : 0, from, to)
         else if (isInvertingOutput(code)) for (let cycle = from; cycle < to; cycle++) if (map[cycle]) map[cycle] = 3 - map[cycle]
       }
     }
@@ -113,6 +112,9 @@ export function createMuxSync(timing: CompositeTiming, separator: SyncSeparator)
         first = (previous + 1) % pulses.length
       }
     }
+    // The group's post-equalizing pulses and the pulse that ends them stay at the end with it (counted whole).
+    for (let skipped = 0; skipped < pulses.length && separator.classify(pulses[first].width) === 'equalizing'; skipped++) first = (first + 1) % pulses.length
+    if (separator.classify(pulses[first].width) !== 'broad') first = (first + 1) % pulses.length
     return [...pulses.slice(first), ...pulses.slice(0, first).map((pulse) => ({ ...pulse, at: pulse.at + frameUs }))]
   }
 
@@ -140,7 +142,7 @@ export function createMuxSync(timing: CompositeTiming, separator: SyncSeparator)
     const offsetList: number[] = []
     for (let line = 1; line <= LINES; line++) {
       const zeroH = (line - 1) * lineCycles + hSyncCycles
-      const pulse = findPulse(map, zeroH - search, zeroH + search, usToCycles(MIN_PHASE_PULSE_US))
+      const pulse = findPulse(map, zeroH - search, zeroH + search, minPhasePulse)
       if (pulse) offsetList.push(pulse.edge - zeroH)
     }
     if (offsetList.length < LINES / 2) return { vertical, lines, offsets, notes }
@@ -155,7 +157,7 @@ export function createMuxSync(timing: CompositeTiming, separator: SyncSeparator)
       const found = pulse ? kind(pulse.width) : 'none'
       if (expected === 'h' ? found === 'h' : found !== 'none' && found !== 'other') lines[line] = LINE_LOCKED
       else if (expected === 'h') {
-        const displaced = findPulse(map, edge - search, edge + search, usToCycles(MIN_PHASE_PULSE_US))
+        const displaced = findPulse(map, edge - search, edge + search, minPhasePulse)
         if (displaced && kind(displaced.width) === 'h') {
           lines[line] = LINE_DISPLACED
           offsets[line] = (displaced.edge - edge) / ticksPerUs

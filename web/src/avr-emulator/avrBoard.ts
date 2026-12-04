@@ -68,7 +68,7 @@ export type CoreStatus = {
 
 /** Output switches and their source times: what a board downstream receives at its video input (a `levelPair`
  *  output is passed on as its mean DC level: the boards downstream do not see the carrier). */
-export type MuxWrites = { cycles: Float64Array; codes: Uint8Array; levels: Float32Array }
+export type OutputWrites = { cycles: Float64Array; codes: Uint8Array; levels: Float32Array }
 
 /** One board's part of a snapshot, taken at source time `time`. */
 export type BoardSnapshot = {
@@ -93,14 +93,14 @@ export type Board = {
   /** Run until source time `until`; `length` is this step's span (time a paused board missed is skipped). */
   run(until: number, length: number): void
   /** Append mux switches (in time order) of upstream stage `stage` (0 = next to the source). */
-  feedInput(stage: number, writes: MuxWrites): void
+  feedInput(stage: number, writes: OutputWrites): void
   /** Rewired into another chain: `stages` boards upstream now (their switches follow); the board runs on as it is. */
   setInputStages(stages: number): void
   /** This board's mux switches since the last call, for the boards downstream. */
-  takeWrites(): MuxWrites
+  takeWrites(): OutputWrites
   /**
-   * State for the UI with the mux timeline of the frame ending at `at` (default: now). A `frozen` (paused)
-   * board holds its latched mux input, so its timeline is that input over the whole frame.
+   * State for the UI with the output timeline of the frame ending at `at` (default: now). A `frozen` (paused)
+   * board holds its latched video input, so its timeline is that input over the whole frame.
    */
   snapshot(at?: number, frozen?: boolean, withStatus?: boolean): BoardSnapshot
   /** Drop history older than the kept frames. */
@@ -142,7 +142,7 @@ const OPCODE_RETI = 0x9518
 const EVENT_HISTORY_FRAMES = 8
 
 /**
- * A board's video input: the source through the mux stages of the boards upstream (stage 0 next to the source), each
+ * A board's video input: the source through the output stages of the boards upstream (stage 0 next to the source), each
  * stage's switches replayed up to the board's time. Rewiring (another chain) only changes the stages: the board, its
  * CPU and its output carry on.
  */
@@ -171,7 +171,7 @@ class VideoInput {
   }
 
   /** Append the switches (in time order) of stage `stage`. */
-  feed(stage: number, writes: MuxWrites) {
+  feed(stage: number, writes: OutputWrites) {
     if (stage >= this.count) return
     const cycles = this.cycles[stage]
     const codes = this.codes[stage]
@@ -493,23 +493,25 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
     if (hasAudio && audioPorts[index]) recordAudio()
   }
 
-  // Video input: the source through the upstream boards' mux stages, replayed up to this board's time.
+  // Video input: the source through the upstream boards' output stages, replayed up to this board's time. Only composite
+  // standards model it: with other standards the board has no video-derived inputs.
+  const composite = driver.composite
   const input = new VideoInput(config.inputStages)
   const inputVoltage = () => {
     input.advance(st.time)
-    return driver.inputVoltageAtCycle(sourcePixels, st.time, input.stageCodes, input.stageLevels, input.count)
+    return composite ? composite.inputVoltageAtCycle(sourcePixels, st.time, input.stageCodes, input.stageLevels, input.count) : 0
   }
 
   // Board inputs (board driver) from the voltage at the video input: the analog comparator and digital input pins.
   const plus = wiring.pins[profile.comparator.plus]
   const minus = wiring.pins[profile.comparator.minus]
-  const comparator = plus && minus ? boardDriver.comparator?.(plus, minus, driver.levels) ?? null : null
+  const comparator = composite && plus && minus ? boardDriver.comparator?.(plus, minus, composite.levels) ?? null : null
   const comparatorPins = new Set([profile.comparator.plus, profile.comparator.minus])
   const digitalInputs = portDefs.map(() => [] as { mask: number; slicer: InputSlicer }[])
   for (const [pin, signal] of Object.entries(wiring.inputs)) {
-    if (comparatorPins.has(pin)) continue
+    if (!composite || comparatorPins.has(pin)) continue
     const bit = resolve(parsePortPin(pin))
-    const slicer = boardDriver.digitalInput?.(signal, driver.levels)
+    const slicer = boardDriver.digitalInput?.(signal, composite.levels)
     if (bit && slicer) digitalInputs[bit.index].push({ mask: bit.mask, slicer })
   }
 
