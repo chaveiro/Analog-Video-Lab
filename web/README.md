@@ -164,9 +164,10 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 ### Firmware Loader panel
 
 - Header: the loaded firmware, its emulators and boards (and warnings); **▼ / ▲** shows / hides the body
-  (hidden by default), **×** closes it (reopen from ☰).
+  (hidden by default; the toolbar's **Load Firmware** opens it expanded), **×** closes it (reopen from ☰).
 - **Available firmware:** every `firmware/*/firmware.json`, found at build time (a new folder appears with no code
-  change). Selecting one shows its description and, per program: id, input → TV screen (title), MCU, clock, the
+  change). With no firmware loaded none is selected and the panel says **Select a firmware**; with one loaded it opens
+  on it. Selecting one shows its description and, per program: id, input → TV screen (title), MCU, clock, the
   chosen board's board, video and audio drivers, flash / EEPROM files, and a **Board** selector (every `hardware/*/board.json`; the firmware's own
   board is marked *firmware default*). The checks follow the chosen board:
   - **Pins:** every port the firmware maps (`pins`) against the board's signal on that port and against the MCU
@@ -250,6 +251,15 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 
 ### Layout
 
+- **Icons:** every panel has its icon top left of its header, in the colour of its name (Firmware Loader: a chip with
+  an upload arrow; MCU Emulator: a chip with ▶; Scope: a scope screen; the Source TV and the TV screens: the TV of
+  the toolbar buttons; Documentation: a page; About: ⓘ), as far from the panel's top as from its left; the ☰ menu
+  items show the same icons at the size of their text (Sound: a speaker; Auto-load source: the TV; Auto-start
+  emulators: ▶; Copy link: chain links).
+- **Buttons:** an on / off button (PAL, sound, ▶ / ⏸ on a TV, the toolbar TV buttons, EEPROM ASCII, Scope
+  maximize) has a cyan border while on; off, the default border and grey text (a muted sound: a red border). Under
+  the mouse every enabled button is drawn lighter; on touch screens no hover effect stays after a tap. On a narrow
+  screen a video panel's buttons wrap onto a second line of its header instead of overflowing it.
 - ☰ menu: show / hide the Firmware Loader panel, the MCU Emulator, the Scope, the **Documentation** and **About**
   (the Scope's open / closed state is remembered across reloads, local storage `analog-video-lab:scope`, open by default);
   **Sound** turns the source's sound on or off. The player's own mute button changes it too, and this
@@ -888,6 +898,8 @@ web/
    ├─ SourcePresetSelect.tsx memoized preset dropdown
    └─ panels/
       ├─ panelChrome.ts      shared props of movable / closable panels
+      ├─ PanelHeading.tsx    a page panel's heading: icon, name, description
+      ├─ icons.tsx           the app's SVG icons (TV, chip, scope, document, info, run, play / pause, warning, sound, link)
       ├─ VideoPanel.tsx      Source TV / TV screen panel
       ├─ sourceView.ts       the Source TV's signal toggles (PAL on / off, Color / B&W) → SourceSignal
       ├─ ScopePanel.tsx      frame scope, range bar, readouts
