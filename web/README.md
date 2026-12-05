@@ -84,6 +84,10 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 ### Video panels
 
 - **Source TV:** the source as loaded (still image or `<video>`), with a cross showing the point under the scope cursor (drawn inverted from the picture under it, so it shows on any background). The TV screens show the same cross: in TV view on the picture, in raw view on the full line and every line.
+  Every screen has a **4:3 / 16:9** button (left of Color): the screen's shape, as a widescreen TV switches it. The
+  720×576 raster is always the whole picture, stretched to that shape: a 16:9 source sampled into it is anamorphic
+  and looks right on a 16:9 screen, squeezed on a 4:3 one. The Source TV picks the shape nearest to the loaded
+  media's (a 1280×720 video: 16:9) and starts at 4:3; the TV screens start at 4:3. Session only.
   Its **PAL** button (dimmed while off) picks how the source's composite is made (this session only):
   - **Off** (default): the lab's signal model, picture luminance and a slow model burst, readable on the scope.
   - **On**: the standard's encoder, a studio encoder (`composite/compositeEncoder.ts`, below). The Source TV then

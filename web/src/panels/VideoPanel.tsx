@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type HTMLAttributes } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes } from 'react'
 import type { RenderMessage, RenderReply } from '../video-driver/renderWorker'
 import type { SourceSignal, VideoStandardDriver } from '../video-driver/videoDriver'
 import { isImageUrl } from '../videoSource'
@@ -17,7 +17,25 @@ const SOURCE_SCREEN: TvScreen = { id: 'source', chain: [], output: 'source' }
 /** The Source TV fed by the standard's encoder: its TV picture, in colour (a black and white signal shows as such). */
 const SOURCE_TV_VIEW: PanelView = { displayMode: 'tv', colorMode: 'color' }
 
-function RasterCursor({ point, width, height }: { point: { x: number; y: number }; width: number; height: number }) {
+/** Display shape of a screen, as a widescreen TV switches it: the 720×576 raster is shown stretched to it (4:3, or
+ *  16:9 for an anamorphic picture). */
+type ScreenAspect = '4:3' | '16:9'
+const ASPECT_RATIO: Record<ScreenAspect, number> = { '4:3': 4 / 3, '16:9': 16 / 9 }
+/** The shape nearest to a picture's (the geometric mean of 4:3 and 16:9 between them). */
+const nearestAspect = ({ width, height }: { width: number; height: number }): ScreenAspect =>
+  width / height >= Math.sqrt(ASPECT_RATIO['4:3'] * ASPECT_RATIO['16:9']) ? '16:9' : '4:3'
+
+/** 4:3 ↔ 16:9 button (shows the current shape). */
+function AspectButton({ aspect, onChange }: { aspect: ScreenAspect; onChange: (aspect: ScreenAspect) => void }) {
+  const wide = aspect === '16:9'
+  return <button title={wide ? '16:9 screen (anamorphic picture) — click for 4:3' : '4:3 screen — click for 16:9 (anamorphic picture)'}
+    onClick={() => onChange(wide ? '4:3' : '16:9')}>{aspect}</button>
+}
+
+/** Scope cursor cross over the picture (normalized point), on the screen's shape. */
+function RasterCursor({ point, ratio }: { point: { x: number; y: number }; ratio: number }) {
+  const width = 1000 * ratio
+  const height = 1000
   const x = point.x * width
   const y = point.y * height
   return <svg className="raster-cursor" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
@@ -44,12 +62,21 @@ export function TvIcon() {
   </svg>
 }
 
-/** Compact per-panel view toggles: raw signal ↔ TV picture, B&W ↔ colour. Each button shows the current mode. */
-function PanelViewToggles({ title, view, driver, onChange }: { title: string; view: PanelView; driver: VideoStandardDriver; onChange: (view: PanelView) => void }) {
+/** Compact per-panel view toggles: raw signal ↔ TV picture, the screen shape, B&W ↔ colour. Each button shows the
+ *  current mode. */
+function PanelViewToggles({ title, view, driver, onChange, aspect, onAspect }: {
+  title: string
+  view: PanelView
+  driver: VideoStandardDriver
+  onChange: (view: PanelView) => void
+  aspect: ScreenAspect
+  onAspect: (aspect: ScreenAspect) => void
+}) {
   const raw = view.displayMode === 'raw'
   const color = view.colorMode === 'color'
   return <div className="panel-view" role="group" aria-label={`${title} view`}>
     <button title={raw ? `Raw ${driver.name} signal (all lines) — click for TV picture` : 'TV picture (visible lines) — click for raw signal'} onClick={() => onChange({ ...view, displayMode: raw ? 'tv' : 'raw' })}>{raw ? 'Raw' : 'TV'}</button>
+    <AspectButton aspect={aspect} onChange={onAspect} />
     <button title={color ? 'Colour — click for black and white' : 'Black and white — click for colour'} onClick={() => onChange({ ...view, colorMode: color ? 'bw' : 'color' })}>{color ? 'Color' : 'B&W'}</button>
   </div>
 }
@@ -57,11 +84,18 @@ function PanelViewToggles({ title, view, driver, onChange }: { title: string; vi
 /** A panel's sound: heard or muted (shown only when the firmware handles audio on this panel's path). */
 export type PanelAudio = { on: boolean; onToggle: () => void }
 
-/** Source TV signal toggles: the standard's encoder button (e.g. PAL; inactive: the signal model) and, while it is on,
- *  colour ↔ black and white on its left. */
-function SourceViewToggles({ view, driver, onChange }: { view: SourceView; driver: VideoStandardDriver; onChange: (view: SourceView) => void }) {
+/** Source TV toggles: the screen shape, then the standard's encoder button (e.g. PAL; inactive: the signal model)
+ *  and, while it is on, colour ↔ black and white on its left. */
+function SourceViewToggles({ view, driver, onChange, aspect, onAspect }: {
+  view: SourceView
+  driver: VideoStandardDriver
+  onChange: (view: SourceView) => void
+  aspect: ScreenAspect
+  onAspect: (aspect: ScreenAspect) => void
+}) {
   const color = view.colorMode === 'color'
   return <div className="panel-view" role="group" aria-label="Source signal">
+    <AspectButton aspect={aspect} onChange={onAspect} />
     {view.encoded && <button title={color ? 'Colour signal — click for a black and white signal (no chroma, no burst)' : 'Black and white signal (no chroma, no burst) — click for colour'}
       onClick={() => onChange({ ...view, colorMode: color ? 'bw' : 'color' })}>{color ? 'Color' : 'B&W'}</button>}
     <button className={view.encoded ? undefined : 'inactive'} aria-pressed={view.encoded} title={view.encoded
@@ -93,7 +127,7 @@ function StandardNotesDialog({ title, driver, notes, onClose }: { title: string;
     <h3 id="standard-dialog-title">{title}: non-standard {driver.name} signal</h3>
     {notes.length > 0
       ? <>
-        <p>The signal departs from the {driver.name} standard's tolerances; the TV still shows what it can lock to.</p>
+        <p>{driver.name} standard's tolerances not met, TV still shows what it can lock to.</p>
         <ul>{notes.map((note) => <li key={note}>{note}</li>)}</ul>
       </>
       : <p>The signal is now within the {driver.name} standard's tolerances.</p>}
@@ -290,7 +324,9 @@ export function VideoPanel({
   /** Original panel: receives its source `<video>` element (null when it is removed). */
   onSourceVideo?: (video: HTMLVideoElement | null) => void
 }) {
-  const [mediaSize, setMediaSize] = useState({ width: driver.rasterWidth, height: driver.rasterHeight })
+  /** Screen shape: 4:3 until the Source TV's media says otherwise (its nearest shape); the button changes it. */
+  const [aspect, setAspect] = useState<ScreenAspect>('4:3')
+  const onMediaSize = (size: { width: number; height: number }) => setAspect(nearestAspect(size))
   const isOriginal = !screen
   /** Still frame of the original panel: an image link (e.g. a test card). */
   const stillUrl = sourceUrl && isImageUrl(sourceUrl) ? sourceUrl : null
@@ -304,7 +340,6 @@ export function VideoPanel({
   const signal = sourceSignalOf(sourceView)
   /** The Source TV shows the standard encoder's signal as a TV decodes it (its player plays on, hidden). */
   const encodedSource = isOriginal && sourceView.encoded && sourceUrl !== ''
-  const cursorSize = encodedSource ? { width: driver.rasterWidth, height: driver.rasterHeight } : mediaSize
 
   useEffect(() => {
     const update = () => setFullscreen(document.fullscreenElement !== null && document.fullscreenElement === screenRef.current)
@@ -317,15 +352,16 @@ export function VideoPanel({
     else void screenRef.current?.requestFullscreen().catch(() => undefined)
   }
 
-  return <section className={`video-panel ${isOriginal ? 'original' : 'tv'}${closed ? ' closed' : ''}${dropSide ? ` tv-drop-${dropSide}` : ''}`} aria-hidden={closed || undefined} {...dropProps}>
-    <header {...headerProps}><span>{grip && <span className="row-grip" aria-label="Move the video row" {...grip} title="Drag to move the video row up or down">⠿</span>}{title}</span><div className="panel-tools">{notes.length > 0 && <button className="panel-warning" aria-label={`${title}: non-standard ${driver.name} signal`} title={`Non-standard ${driver.name} signal — click for details`} onClick={() => setNotesOpen(true)}><WarningIcon /></button>}{view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} />}{onSourceViewChange && <SourceViewToggles view={sourceView} driver={driver} onChange={onSourceViewChange} />}{audio && <AudioToggle title={title} audio={audio} />}{document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}{onClose && <button className="panel-close" aria-label={`Close ${title}`} title={closeTitle ?? `Close ${title} (reopen it from its TV button on the toolbar)`} onClick={onClose}>×</button>}</div></header>
+  return <section className={`video-panel ${isOriginal ? 'original' : 'tv'}${closed ? ' closed' : ''}${dropSide ? ` tv-drop-${dropSide}` : ''}`} aria-hidden={closed || undefined}
+    style={{ '--screen-ratio': ASPECT_RATIO[aspect] } as CSSProperties} {...dropProps}>
+    <header {...headerProps}><span>{grip && <span className="row-grip" aria-label="Move the video row" {...grip} title="Drag to move the video row up or down">⠿</span>}{title}</span><div className="panel-tools">{notes.length > 0 && <button className="panel-warning" aria-label={`${title}: non-standard ${driver.name} signal`} title={`Non-standard ${driver.name} signal — click for details`} onClick={() => setNotesOpen(true)}><WarningIcon /></button>}{view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} aspect={aspect} onAspect={setAspect} />}{onSourceViewChange && <SourceViewToggles view={sourceView} driver={driver} onChange={onSourceViewChange} aspect={aspect} onAspect={setAspect} />}{audio && <AudioToggle title={title} audio={audio} />}{document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}{onClose && <button className="panel-close" aria-label={`Close ${title}`} title={closeTitle ?? `Close ${title} (reopen it from its TV button on the toolbar)`} onClick={onClose}>×</button>}</div></header>
     <div className="screen" ref={screenRef} onDoubleClick={isOriginal && !encodedSource ? undefined : toggleFullscreen}>
       {encodedSource && <ScreenCanvas screen={SOURCE_SCREEN} title={title} driver={driver} driverName={driverName} pixels={pixels}
         displayMode={SOURCE_TV_VIEW.displayMode} colorMode={SOURCE_TV_VIEW.colorMode} signal={signal} onFps={setScreenFps} onNotes={setNotes} />}
       {isOriginal && stillUrl
-        ? !encodedSource && <div className="bitmap-source"><img src={stillUrl} alt={sourceLabel} onLoad={(event) => setMediaSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} /></div>
+        ? <div className="bitmap-source" hidden={encodedSource}><img src={stillUrl} alt={sourceLabel} onLoad={(event) => onMediaSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} /></div>
         : isOriginal && sourceUrl && onSourceVideo
-          ? <SourceVideo onVideo={onSourceVideo} onSize={setMediaSize} hidden={encodedSource} />
+          ? <SourceVideo onVideo={onSourceVideo} onSize={onMediaSize} hidden={encodedSource} />
           : isOriginal
             ? <div className="no-signal"><b>NO SOURCE</b><span>Pick a preset, enter a link or load a video</span></div>
             : valid && screen && view && onConnectRenderer
@@ -333,7 +369,7 @@ export function VideoPanel({
               signal={signal} onConnect={onConnectRenderer} onFps={setScreenFps} onNotes={setNotes} />
             : <div className="no-signal"><b>NO SIGNAL</b><span>{idleHint}</span></div>}
 
-      {(isOriginal || valid) && rasterCursor && <RasterCursor point={rasterCursor} width={cursorSize.width} height={cursorSize.height} />}
+      {(isOriginal || valid) && rasterCursor && <RasterCursor point={rasterCursor} ratio={ASPECT_RATIO[aspect]} />}
     </div>
 
     <div className="format-overlay">

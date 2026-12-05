@@ -313,7 +313,8 @@ main h3 {
       }
     }
     .screen {
-      aspect-ratio: 4/3;
+      /* The screen's shape (4:3 or 16:9, the panel's `--screen-ratio`): the picture fills it. */
+      aspect-ratio: var(--screen-ratio, 4 / 3);
       background: #050709;
       border: 1px solid var(--line);
       border-radius: 0 0 7px 7px;
@@ -322,15 +323,23 @@ main h3 {
       video {
         width: 100%;
         height: 100%;
-        object-fit: contain;
+        object-fit: fill;
       }
 
-      /* Full screen (⛶ or double-click): the picture fills the display, letterboxed in black. */
+      /* Full screen (⛶ or double-click): the picture keeps the screen's shape, centred in black. */
       &:fullscreen {
+        display: grid;
+        place-items: center;
         aspect-ratio: auto;
         border: 0;
         border-radius: 0;
         background: #000;
+
+        video, .firmware-output, .bitmap-source {
+          width: min(100%, calc(100dvh * var(--screen-ratio, 4 / 3)));
+          height: auto;
+          aspect-ratio: var(--screen-ratio, 4 / 3);
+        }
       }
     }
   }
@@ -339,9 +348,9 @@ main h3 {
     display: inherit;
     /* Panels without a format label are stretched to the row height: keep header + screen at the top. */
     align-content: start;
-    /* A wide cell (e.g. one screen in a large window) keeps the whole panel within the window height: the 4:3
-       screen is at most the window height minus the header, the format label and a margin; centred in its cell. */
-    width: min(100%, calc((100dvh - 110px) * 4 / 3));
+    /* A wide cell (e.g. one screen in a large window) keeps the whole panel within the window height: the screen (4:3
+       or 16:9) is at most the window height minus the header, the format label and a margin; centred in its cell. */
+    width: min(100%, calc((100dvh - 110px) * var(--screen-ratio, 4 / 3)));
     justify-self: center;
   }
 
@@ -974,7 +983,7 @@ main h3 {
 .pal-test-card {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: fill;
 }
 .pal-test-card {
   display: block;
@@ -985,11 +994,16 @@ main h3 {
   display: contents;
 }
 
+/* The picture fills the screen's shape (the raster stretched to 4:3 or 16:9, as a TV shows it). */
 .screen video, .screen .pal-test-card, .screen .firmware-output, .bitmap-source, .bitmap-source img {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: fill;
   display: block;
+}
+/* The Source TV's player and still picture stay on the page, hidden, while it shows the encoder's signal. */
+.screen video[hidden], .screen .bitmap-source[hidden] {
+  display: none;
 }
 
 .no-signal {
