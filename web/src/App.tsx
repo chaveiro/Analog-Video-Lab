@@ -734,7 +734,7 @@ function App() {
   }
 
   return <main>
-    <header className="topbar"><div><button className="mark" aria-label="About" onClick={() => setOverlay('about')}><DancingLogo className="mark-logo" still label="Analog Video Lab logo" /></button><div><h1>Analog TV Video Lab</h1><p>CVBS Emulator · Osciloscope · AVR Emulator · AV Processor</p></div></div>
+    <header className="topbar"><div><button className="mark" aria-label="About" onClick={() => setOverlay('about')}><DancingLogo className="mark-logo" still label="Analog Video Lab logo" /></button><div><h1>Analog TV Video Lab</h1><p>CVBS Emulator · AVR Emulator · Oscilloscope · AV Processor</p></div></div>
       <div className="app-menu" ref={menuRef}>
         {/* Any click or key press on the page lets the sound play (this button is only the hint where to click). */}
         {awaitingGesture && wantsSound && <button className="sound-hint" title="The browser holds the sound back until the page is clicked" onClick={() => setAwaitingGesture(false)}>

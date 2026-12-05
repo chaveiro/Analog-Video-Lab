@@ -1,6 +1,9 @@
 # Analog Video Lab + Encoder/Decoder
 
-A browser laboratory for analog PAL video (CVBS), and emulator for the preserved firmware of the **V41** box cable tv descrambler and a new compatible encoder.
+
+**The app is a CVBS Emulator · Oscilloscope · AVR Emulator · AV Processor.** It combines PAL/CVBS source and receiver views, a four-channel frame oscilloscope, cycle-stepping AVR emulation, and simulated board video / audio processors in one browser laboratory.
+
+Among other AVR emulated firmwares it preserves the firmware of the **V41** and **CV11** cable tv descrambler and new compatible encoders.
 
 **Try it online:** <https://chaveiro.github.io/Analog-Video-Lab/> (no install needed). Add `#firmware=<folder>` to
 open a firmware and start it at once, e.g. <https://chaveiro.github.io/Analog-Video-Lab/#firmware=phasor>, and
@@ -129,3 +132,16 @@ The boards ([hardware/README.md](hardware/README.md)) can run several firmwares,
 ## License
 
 See `LICENSE`.
+
+## Computer requirements
+
+The lab does not emulate only one AVR: it runs firmware cores, a PAL timing / voltage model, board output stages and 720×576 receivers or generators, plus canvases and workers, in real time. A Phasor chain is the most demanding current setup because the ATmega88 and the colour PAL receiver run together with the DAC / sound work. Closing hidden panels and lower-demand screens reduces the CPU load; `MCU Emulator → Running status → Runtime` reports the achieved firmware frame rate and dropped cycles.
+
+As a practical starting point, use a modern desktop or laptop with:
+
+- **A recent 8-core or better x64 CPU** with high single-core / IPC performance; keep it on AC power and avoid battery power-saving modes. Hardware acceleration is useful for video decoding and canvas work, but the AVR / board workers are mostly CPU-bound.
+- **At least 8 GB of RAM** (16 GB recommended for several browser panels, 720p/H.264 media and heavy chains).
+- **A modern Chromium-based browser** (current Chrome or Edge), or another modern browser with Web Workers and OffscreenCanvas support.
+- **Four or more available logical cores** for firmware / board workers, rendering and browser media work; a CPU with only a few slow cores is likely to drop frames.
+
+It is work in progress to make every configuration run equally fast on all computers. The PAL path advances 400,000 source cycles (625 lines × 640 cycles) per 40 ms frame. An Intel Core i9-9900 (8 cores / 16 threads, 3.1 GHz base) is a real-world tested example that is **not enough to run the Phasor at full speed on this system**: its measured firmware frame rate falls below 25 fps, with dropped CPU cycles. This is not a GPU benchmark, but the emulation is still not a lightweight 720p video playback: more cores and higher per-core performance both help.

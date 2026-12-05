@@ -128,8 +128,7 @@ its picture (the header then keeps only this button, ⛶ and ×; the button clos
   overlay) shows no button and the Source TV is always heard (also after an audio firmware muted it).
 - Per panel: **TV / Raw** (visible picture, or all 625 lines including sync, burst and VBI, interlaced) and
   **Color / B&W**; on a TV screen **▶ / ⏸** runs or pauses its program's MCU core alone (cyan ⏸ while it runs; the
-  toolbar and the MCU Emulator panel run them all); **⛶** (or a
-  double-click on an output screen) shows it full screen, Esc leaves; **×** closes it. A panel is never taller than
+  toolbar and the MCU Emulator panel run them all); **⛶** (or a double-click on a TV screen or bitmap source) shows it full screen, double-click again or Esc leaves; **×** closes it. A panel is never taller than
   the window below where the video row starts (the top bar, toolbar and any panel above it are measured as they
   change; at least 40% of the window): in a wide cell (e.g. a single screen in a large window) it is narrowed to fit
   and centred.
@@ -769,7 +768,7 @@ signal, e.g. the Phasor) is decoded from the voltage, as a colour TV does, inste
 the subcarrier (1135 samples a line) on the board's clock (in the middle of its cycles); the shared sync separator
 finds the line syncs and the field syncs (groups of broad pulses): a field sync half a line off the
 line syncs is a second (interlaced) field, fields that all start on a line (the Phasor's 312-line fields) are shown
-line-doubled. The snapshot is a circular buffer: the samples are taken in time order from its seam (the oldest
+line-doubled. The snapshot is a circular buffer: the samples are taken in time order from the seam (the oldest
 data) to the seam again (the newest), one per board clock cycle, so the 4-sample subcarrier grid runs unbroken
 through the frame, and a field cut by the seam (at either end) is avoided. In the TV view the luma and chroma are
 worked out only on the picture lines of the field(s) shown (half the frame for the Phasor's progressive fields); the
@@ -923,67 +922,3 @@ web/
       ├─ Markdown.tsx        Markdown renderer (React elements, link / image resolvers)
       ├─ markdownParse.ts    Markdown parser (GitHub-flavoured subset)
       └─ AboutPanel.tsx      about panel (credits roll) and the dancing logo
-```
-
-## Development
-
-- **Stack:** React 19, TypeScript (strict, `verbatimModuleSyntax`, `erasableSyntaxOnly`, `noUnusedLocals`),
-  Vite, oxlint, avr8js, hls.js, @ffmpeg/ffmpeg.
-- **Checks:** `npx tsc -b`, `npm run lint` and `npm test` must pass. Component files export only components (React fast refresh);
-  shared helpers live in plain `.ts` modules.
-- **Regression test** ([tests/regression.ts](tests/regression.ts), Node ≥ 22.18, no browser): the repository's
-  firmware chains (V41 and CV11 encoder + decoder, overlay, Phasor, Phasor + overlay) run headless on their
-  board.json boards for a few frames; the boards' snapshots and everything the PAL driver makes of them (TV frames in
-  every view, lock notes, scope samples, positions, board input voltages) are hashed and compared with
-  `tests/regression.json`. Refactors must keep it bit-exact; after a reviewed, intended change `npm run test:update`
-  writes a new baseline (the failing run lists what changed). CI runs it after the build.
-- **Performance rules:**
-  - keep the CPU cores and per-pixel work out of the main thread;
-  - pass typed arrays, transfer buffers where possible;
-  - avoid per-pixel allocations in `drawFrame` and the scope (scratch samples, timelines resolved once per frame);
-  - in `drawFrame` the mux codes of the stages are looked up only where one of them changes (the earliest next
-    write of any stage), and a span with a fixed sync / black / board-level input is written as one constant
-    colour without evaluating the composite; `shownChannel` uses integer rounding and also shows the B&W picture
-    (the luminance, without the voltage round trip: raw B&W ~9 ms instead of ~15 ms a frame); the clean composite
-    outside the picture comes from rows cached per line pattern (`cleanRow`); other spans just mirror the voltage once per
-    inverting stage; the pixels go through an `Int32Array` view (the packed words are int32). Same pixels, frames
-    ~45–70 % faster (about 12–18 ms instead of 35–45 ms per 720×576 frame, headless);
-  - in TV view a line with a lost H sync is shifted: it reads a window of a full-line column table built once per
-    view (`lineColumns` / `shiftedRow`, shift rounded to one column, < 0.1 µs) instead of recomputing its columns
-    (two `sin` per column) every frame. With the V41 encoder v2 (blocks of lines with an early sync) nearly every
-    picture line of the Encoded screen is shifted or recapturing, and per-row recomputation took ~30 of ~60 ms per
-    frame. The flywheel recapture also snaps the offset to 0 below 0.005 µs so recovered lines use the unshifted
-    table (the CV11 decoded screen drew a frame in ~60 ms instead of ~40 ms before that);
-  - memoize large lists, such as the ~1000-entry preset dropdown.
-- **Firmware tests** are with the firmware (`python3 firmware/v41-encoder+decoder/tests/run_tests.py quick`, Python emulator in
-  `firmware/v41-encoder+decoder/sim/`); the lab follows the same timing assumptions (`sim/harness.py` there).
-- Measure performance on a production build (`npm run build && npm run preview`): React development mode adds
-  heavy prop checks.
-
-## Deployment
-
-`npm run build` produces `dist/`. [server.ts](server.ts) (Express) serves it with an SPA fallback and a
-`/healthz` endpoint on `PORT` (default 8080). The [Dockerfile](Dockerfile) builds the app in a Node 22 image and
-runs the server with `tsx`; its build context is the **repository root**, because the Documentation panel bundles
-`docs/` (images), `hardware/` and `firmware/` (each folder's Markdown, pictures and manifests; `sim/`, `tests/`
-and `tools/` are excluded by `.dockerignore`). Scripts and a compose file are in [deployment](../deployment/README.md)
-(image and container `analog-video-lab`).
-
-The app is also published as a static site on GitHub Pages (<https://chaveiro.github.io/Analog-Video-Lab/>) by
-[`.github/workflows/pages.yml`](../.github/workflows/pages.yml) on every push to `main` that touches `web/`,
-`docs/`, `hardware/` or `firmware/`.
-`vite.config.ts` sets `base: './'` and the app fetches its assets with relative paths, so the same build works at a
-site root (Docker) and under a subpath (Pages).
-
-## Limitations
-
-- Emulator only: the analog board (4051, 4066, clamps, VCXO loop) is a simplified model; calibrate the slicer
-  threshold, inversion and burst phase against real hardware before trusting it. The Phasor DACs use assumed
-  Vbe / diode drops and no base current; its colours were only compared with a video capture.
-- A board fed by a generator board (none today) sees its mean level: the colour carrier is not passed downstream.
-- Chroma of the source chains is visual only: no real PAL subcarrier, the burst is drawn at a reduced visual rate.
-  Boards that generate their own composite (the Phasor) are decoded from their real subcarrier.
-- One 625-line frame models fields 1 and 2; the 4-field burst blanking cycle is not repeated.
-- On slow machines the firmware runs below real time (see dropped CPU cycles); playback of heavy HD streams competes
-  for the same CPU.
-- Browsers hide frames of background tabs: the scope and sampling pause while the tab is not visible.

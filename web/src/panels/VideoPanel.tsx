@@ -439,7 +439,7 @@ export function VideoPanel({
     </>}>
       <span className="panel-title">{grip && <span className="row-grip" aria-label="Move the video row" {...grip} title="Drag to move the video row up or down">⠿</span>}<TvIcon className="panel-icon" /><span>{title}</span></span>
     </PanelBar></header>
-    <div className="screen" ref={screenRef} onDoubleClick={isOriginal && !encodedSource ? undefined : toggleFullscreen}>
+    <div className="screen" ref={screenRef} onDoubleClick={document.fullscreenEnabled ? toggleFullscreen : undefined}>
       {/* Over the top of the picture; a double-click in it is no full screen request. */}
       {selecting && <div className="source-menu" role="group" aria-label="Select source" onDoubleClick={(event) => event.stopPropagation()}>{sourceMenu?.content}</div>}
       {encodedSource && <ScreenCanvas screen={SOURCE_SCREEN} title={title} driver={driver} driverName={driverName} pixels={pixels}

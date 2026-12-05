@@ -83,6 +83,15 @@ const CREDITS: readonly (readonly ['h' | 'p' | 'a' | 's', string])[] = [
   ['h', 'A TECHNICAL AND HISTORICAL PRESERVATION'],
   ['p', 'Analog pay-TV is gone: every operator moved to digital. Receiving paid services without a subscription is illegal in most jurisdictions. Emulation only, not a hardware validation.'],
   ['s', ''],
+  ['p', 'CVBS Emulator'],
+  ['p', 'AVR Emulator'],
+  ['p', 'Oscilloscope'],
+  ['p', 'Audio Video Processor'],
+  ['s', ''],
+  ['h', 'Author'],
+  ['p', 'Nuno Chaveiro'],
+  ['p', '2026'],
+  ['s', ''],
   ['p', 'Thanks for watching ▮'],
 ]
 
