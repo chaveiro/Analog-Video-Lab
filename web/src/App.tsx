@@ -8,7 +8,7 @@ import { DEFAULT_VIDEO_DRIVER, videoDriverFor } from './video-driver/videoDriver
 import { isCompositeDriver } from './video-driver/videoDriver'
 import { chainTimelines, SOURCE } from './lab/labConfig'
 import { DEFAULT_FIRMWARE, firmwareEntry } from './lab/manifests'
-import { storedChain, storedFirmware, useLabRuntime } from './lab/useLabRuntime'
+import { NO_FIRMWARE, storedChain, storedFirmware, useLabRuntime } from './lab/useLabRuntime'
 import { useSourceEncoder } from './lab/useSourceEncoder'
 import {
   DEFAULT_SECTION_ORDER, LINK_AUDIO, LINK_CHAIN, LINK_CLOSED, LINK_FIRMWARE, LINK_FPS, LINK_LAYOUT, LINK_MODE, LINK_OPEN, LINK_ORDER,
@@ -20,7 +20,7 @@ import { FirmwarePanel } from './panels/FirmwarePanel'
 import type { UiFps } from './panels/FirmwareStatus'
 import { ScopePanel, type ScopeCursor, type ScopeTrace } from './panels/ScopePanel'
 import { AboutPanel, DancingLogo } from './panels/AboutPanel'
-import { TvIcon, VideoPanel, type PanelView } from './panels/VideoPanel'
+import { TvIcon, VideoPanel, type MediaShape, type PanelView } from './panels/VideoPanel'
 import { sourceSignalOf, type SourceView } from './panels/sourceView'
 import type { PanelChrome } from './panels/panelChrome'
 
@@ -102,6 +102,8 @@ function App() {
   const cancelledRef = useRef(false)
   const [emulatorOpen, setEmulatorOpen] = useState(linkShows('emulator'))
   const [firmwareOpen, setFirmwareOpen] = useState(linkShows('firmware'))
+  /** The Firmware Loader's body (menu and details) is shown. */
+  const [firmwareExpanded, setFirmwareExpanded] = useState(false)
   /** Frame point under the scope cursor while hovering (cross on the original picture). */
   const [scopeCursor, setScopeCursor] = useState<ScopeCursor | null>(null)
   /** Latest source frame shown by the scope, readouts and output canvases (live while a video plays). */
@@ -120,6 +122,22 @@ function App() {
   const [dragging, setDragging] = useState<SectionId | null>(null)
   const [dropSlot, setDropSlot] = useState<number | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  /** The video row. Where it starts on the page (CSS `--panels-top`, px from the page top) bounds the screens' height:
+   *  kept up to date as what is above it changes (panels opened, moved or resized, the toolbar wrapping, the window). */
+  const panelsRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const panels = panelsRef.current
+    if (!panels) return
+    const update = () => panels.style.setProperty('--panels-top', `${Math.round(panels.getBoundingClientRect().top + window.scrollY)}px`)
+    const observer = new ResizeObserver(update)
+    observer.observe(document.body)
+    window.addEventListener('resize', update)
+    update()
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', update)
+    }
+  }, [])
   /** Source TV shown (closed, it stays on the page hidden: its player keeps feeding the firmware); the source
    *  controls of the toolbar are shown with it. Hidden at first when the page link names a firmware. */
   const [sourceOpen, setSourceOpen] = useState(linkShows('source'))
@@ -145,6 +163,8 @@ function App() {
   const [cpuStats, setCpuStats] = useState(false)
   /** How the source's composite is made (the Source TV's signal toggles; this session only). */
   const [sourceView, setSourceView] = useState<SourceView>({ encoded: false, colorMode: 'color' })
+  /** The shape of the media loaded last (4:3 or 16:9, found by the Source TV): every screen takes it. */
+  const [mediaShape, setMediaShape] = useState<MediaShape>({ aspect: '4:3' })
   const sourceSignal = sourceSignalOf(sourceView)
   /** The standard encoder's composite of the source, made once per frame for the boards and every screen. */
   const sourceEncoder = useSourceEncoder()
@@ -237,6 +257,8 @@ function App() {
         if (!LINK_FIRMWARE) setStatus(`Firmware "${LINK_REQUEST}" from the page link not found: loading the default one`)
         else if (await load(LINK_CHAIN, true, false, LINK_ORDER)) return
       }
+      // The last firmware was unloaded (its last TV screen closed): the page opens without one.
+      if (stored === NO_FIRMWARE) return
       if (stored && firmwareEntry(stored.folder)) {
         // The stored chain with its TV order; if that no longer fits, the chain as wired; if a chained folder is gone
         // or no longer fits, the first firmware alone.
@@ -480,6 +502,13 @@ function App() {
   }
   /** Show / hide a video panel. */
   const toggleSourceTv = () => setSourceOpen(!sourceOpen)
+  /** Toolbar "Load Firmware": the Firmware Loader, opened as the first panel of the page, scrolled to. */
+  const openFirmwareLoader = () => {
+    setFirmwareOpen(true)
+    setFirmwareExpanded(true)
+    setSectionOrder((order) => ['firmware', ...order.filter((id) => id !== 'firmware')])
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
   const toggleTv = (program: { id: string }) =>
     setClosedTvs((closed) => ({ ...closed, [program.id]: !closed[program.id] }))
   const openScreens = screens.filter((program) => !closedTvs[program.id])
@@ -636,9 +665,9 @@ function App() {
   })
 
   const sections: Record<SectionId, ReactNode> = {
-    videos: <section key="videos" {...dropZone('videos', 'panels')} style={{ '--columns': Math.max(1, Math.min(3, (sourceOpen ? 1 : 0) + openScreens.length)) } as CSSProperties}>
+    videos: <section key="videos" ref={panelsRef} {...dropZone('videos', 'panels')} style={{ '--columns': Math.max(1, Math.min(3, (sourceOpen ? 1 : 0) + openScreens.length)) } as CSSProperties}>
       {/* A playing source always has a sound button: its panel's (audio firmware) or else the player's (☰ Sound). */}
-      <VideoPanel title="Source TV" driver={driver} driverName={driverName} onSourceVideo={setSourceVideo} sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} sourceView={sourceView} onSourceViewChange={setSourceView} onConnectEncoder={sourceEncoder.connect} audio={sourceVideo ? panelAudio(SOURCE) ?? { on: soundOn, onToggle: () => setSoundOn(!soundOn) } : undefined} onClose={toggleSourceTv} closed={!sourceOpen} rasterCursor={scopeOpen && scopeCursor ? driver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} grip={dragHandle('videos')} />
+      <VideoPanel title="Source TV" driver={driver} driverName={driverName} onSourceVideo={setSourceVideo} sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} sourceView={sourceView} onSourceViewChange={setSourceView} mediaShape={mediaShape} onMediaShape={setMediaShape} onConnectEncoder={sourceEncoder.connect} audio={sourceVideo ? panelAudio(SOURCE) ?? { on: soundOn, onToggle: () => setSoundOn(!soundOn) } : undefined} onClose={toggleSourceTv} closed={!sourceOpen} rasterCursor={scopeOpen && scopeCursor ? driver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} grip={dragHandle('videos')} />
       {openScreens.map((program) => {
         const upstream = program.chain.map((id) => loaded?.lab.programs.find((each) => each.id === id)?.name ?? id)
         return <VideoPanel key={program.id} title={program.title} driver={driver} driverName={driverName}
@@ -651,18 +680,20 @@ function App() {
           run={{ running: Boolean(running[program.id]), onToggle: () => lab.toggle(program.id) }}
           onConnectRenderer={connectRenderer}
           onConnectEncoder={sourceEncoder.connect}
+          mediaShape={mediaShape}
           // The only TV screen unloads the firmware (nothing left in the chain).
           onClose={() => lab.removeScreen(program.id)}
           closeTitle={screens.length > 1
             ? `Remove ${program.name} (${program.board?.name ?? program.boardId}) from the chain: the TV on its right is then fed by the one on its left (load the firmware again to restore it)`
-            : `Unload ${program.name} (${program.board?.name ?? program.boardId}): no firmware is loaded then (load one from the Firmware Loader)`}
+            : `Unload ${program.name} (${program.board?.name ?? program.boardId}): no firmware is loaded then, also when the page opens again (load one from the Firmware Loader)`}
           rasterCursor={scopeOpen && scopeCursor ? driver.screenPosition(scopeCursor.line, scopeCursor.u, (panelViews[program.id] ?? DEFAULT_VIEW).displayMode) : null}
           grip={dragHandle('videos')} headerProps={tvHandle(program.id)} dropProps={tvDropZone(program.id)}
           dropSide={tvDrop?.id === program.id && tvDrag !== program.id ? (tvDrop.after ? 'after' : 'before') : null} />
       })}
     </section>,
 
-    firmware: firmwareOpen && <FirmwarePanel key="firmware" {...chrome('firmware', 'page-panel firmware-panel', () => setFirmwareOpen(false))} runtime={lab} />,
+    firmware: firmwareOpen && <FirmwarePanel key="firmware" {...chrome('firmware', 'page-panel firmware-panel', () => setFirmwareOpen(false))} runtime={lab}
+      expanded={firmwareExpanded} onExpandedChange={setFirmwareExpanded} />,
 
     emulator: emulatorOpen && <FirmwareEmulatorPanel key="emulator" {...chrome('emulator', 'page-panel firmware-emulator-panel', () => setEmulatorOpen(false))}
       lab={loaded?.lab ?? null} driver={driver} snapshot={snapshot} running={running} onToggle={lab.toggle} onReset={lab.reset}
@@ -724,9 +755,11 @@ function App() {
       <input ref={fileInputRef} type="file" hidden disabled={converting} accept="video/*,.avi,.mp4,.mkv,.mov" onChange={(e) => { if (e.target.files?.[0]) setSource(e.target.files[0]); e.target.value = '' }} />
       {converting && <div className="transport"><span>Converting {Math.round(conversionProgress * 100)}%</span>
         <button className="cancel" onClick={() => { cancelledRef.current = true; cancelConversion() }}>Cancel</button></div>}
-      {anyRunning || snapshot
-        ? <button className="run" onClick={lab.reset} title="Reset every emulator (firmware and EEPROM reload on the next start); pause each one from the MCU Emulator panel">↺ Reset Emulators</button>
-        : <button className="run" disabled={!loaded} onClick={() => lab.start()} title="Start every emulator of the loaded firmware">▶ Start Emulators</button>}
+      {anyRunning
+        ? <button className="run" onClick={lab.reset} title="Reset every emulator (firmware and EEPROM reload on the next start); pause each one with its TV's ⏸ button">↺ Reset Emulation</button>
+        : loaded
+          ? <button className="run" onClick={() => lab.start()} title="Start every emulator of the loaded firmware">▶ Start Emulation</button>
+          : <button className="run" onClick={openFirmwareLoader} title="No firmware loaded: open the Firmware Loader (at the top of the page)">Load Firmware</button>}
       {screens.length > 0 && <div className="tv-toggles" role="group" aria-label="TV screens">
         {screens.map((program) => {
           const open = !closedTvs[program.id]

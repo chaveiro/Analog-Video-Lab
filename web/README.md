@@ -78,7 +78,7 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 | **Preset dropdown** | Entries of `public/config/sources.json` and its M3U playlists, grouped; picking one loads it at once. |
 | **Url** | Opens the link box: any http(s) video, `.m3u8` (HLS) or image link, played as is (**Load**, or Enter; **×** or Esc closes it). A typed local path (`K:\…\clip.mov`, `/home/…`) opens the file picker, since pages cannot read local paths. |
 | **File** | Pick a local video file; it is converted in the browser (FFmpeg WASM) to 720×576, 25 fps, PAL pixel aspect, and played. While converting, the progress box shows **Cancel**. |
-| **Start / Reset Emulators** | Starts every emulator of the loaded firmware; once started, resets them all (flash and EEPROM reload on the next start). Pause each one from the MCU Emulator panel. |
+| **Load Firmware / Start Emulation / Reset Emulation** | Follows the context: with no firmware loaded it opens the Firmware Loader as the first panel of the page (moved there if needed); with one loaded, starts every emulator; while any runs, resets them all (flash and EEPROM reload on the next start). Each TV's ▶ / ⏸ runs or pauses its own. |
 | **TV1, TV2, …** (right) | One per TV screen of the loaded firmware: shows or hides that screen. |
 
 ### Video panels
@@ -86,8 +86,9 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 - **Source TV:** the source as loaded (still image or `<video>`), with a cross showing the point under the scope cursor (drawn inverted from the picture under it, so it shows on any background). The TV screens show the same cross: in TV view on the picture, in raw view on the full line and every line.
   Every screen has a **4:3 / 16:9** button (left of Color): the screen's shape, as a widescreen TV switches it. The
   720×576 raster is always the whole picture, stretched to that shape: a 16:9 source sampled into it is anamorphic
-  and looks right on a 16:9 screen, squeezed on a 4:3 one. The Source TV picks the shape nearest to the loaded
-  media's (a 1280×720 video: 16:9) and starts at 4:3; the TV screens start at 4:3. Session only.
+  and looks right on a 16:9 screen, squeezed on a 4:3 one. Each media loaded sets every screen (the Source TV and
+  the TVs) to the shape nearest to its own (a 1280×720 video: 16:9; 4:3 until a media says otherwise); a screen's
+  button changes it until the next media. Session only.
   Its **PAL** button (dimmed while off) picks how the source's composite is made (this session only):
   - **Off** (default): the lab's signal model, picture luminance and a slow model burst, readable on the scope.
   - **On**: the standard's encoder, a studio encoder (`composite/compositeEncoder.ts`, below). The Source TV then
@@ -122,8 +123,9 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   **Color / B&W**; on a TV screen **▶ / ⏸** runs or pauses its program's MCU core alone (cyan ⏸ while it runs; the
   toolbar and the MCU Emulator panel run them all); **⛶** (or a
   double-click on an output screen) shows it full screen, Esc leaves; **×** closes it. A panel is never taller than
-  the window: in a wide cell (e.g. a single screen in a large window) it is narrowed to fit the window height and
-  centred.
+  the window below where the video row starts (the top bar, toolbar and any panel above it are measured as they
+  change; at least 40% of the window): in a wide cell (e.g. a single screen in a large window) it is narrowed to fit
+  and centred.
 - **Showing and hiding the screens:** the TV button at the left of the toolbar (before the presets) shows or hides
   the Source TV together with the source controls (presets, **Url**, **File**); on the right of the toolbar one TV button per screen of the loaded firmware (**TV1**, **TV2**, …)
   shows or hides that screen. A closed Source TV keeps playing hidden (its
@@ -132,7 +134,7 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   screens left form one linear chain in their order (the TV on its right is then fed by the one on its left) and are
   renumbered. Only the boards' inputs and outputs change: the emulators are not reset (running ones run on with
   their state, flash images and EEPROMs included). The × of the only TV screen unloads the firmware (no emulator,
-  no TV screen). Loading the firmware again from the
+  no TV screen), and the page then opens without firmware until one is loaded. Loading the firmware again from the
   Firmware Loader restores a removed one; the removal is
   remembered in this browser with the firmware (a reload keeps it) and **☰ Copy link** keeps it in `order=`. The Source TV's × only hides it.
 - **TV** behaves like a receiver, with a real TV's tolerances (one sync separator for every TV screen,

@@ -2,6 +2,19 @@
   --cyan: #50e3c2;
   --orange: #ff8c42;
   --line: #26313a;
+  /* Toggles (a button that turns something on, `aria-pressed`): on = this border; off = the default border and this
+     text; muted sound = this border (and the off text). */
+  --toggle-on-border: var(--cyan);
+  --toggle-off-text: #6f7f86;
+  --toggle-muted-border: #8a3b3b;
+}
+
+/* Every enabled button is drawn lighter under the pointer than its own colours (background, border, text), on devices
+   that hover; a button's own hover rules (e.g. a cyan border) add to it. */
+@media (hover: hover) {
+  button:not(:disabled):hover {
+    filter: brightness(1.3);
+  }
 }
 
 main {
@@ -240,7 +253,7 @@ main h3 {
   border: 1px solid #36444b;
   border-radius: 6px;
   background: #151d24;
-  color: #6f8287;
+  color: var(--toggle-off-text);
   font: 600 11px 'IBM Plex Mono', monospace;
   cursor: pointer;
 
@@ -249,11 +262,8 @@ main h3 {
     height: 19px;
   }
   &[aria-pressed='true'] {
-    border-color: #2f6f63;
+    border-color: var(--toggle-on-border);
     color: var(--cyan);
-  }
-  &:hover {
-    border-color: var(--cyan);
   }
 }
 
@@ -294,17 +304,27 @@ main h3 {
   .video-panel {
     min-width: 0;
 
+    /* One row; on a narrow panel the tools wrap (to the right, under the title) instead of overflowing it. */
     header {
-      height: 38px;
+      min-height: 38px;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      padding: 0 10px;
+      gap: 4px 8px;
+      padding: 4px 10px;
       border: 1px solid var(--line);
       border-bottom: 0;
       border-radius: 7px 7px 0 0;
       background: #111820;
       font-size: 12px;
+
+      > span {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
 
       button {
         border: 0;
@@ -348,9 +368,11 @@ main h3 {
     display: inherit;
     /* Panels without a format label are stretched to the row height: keep header + screen at the top. */
     align-content: start;
-    /* A wide cell (e.g. one screen in a large window) keeps the whole panel within the window height: the screen (4:3
-       or 16:9) is at most the window height minus the header, the format label and a margin; centred in its cell. */
-    width: min(100%, calc((100dvh - 110px) * var(--screen-ratio, 4 / 3)));
+    /* A wide cell (e.g. one screen in a large window) keeps the whole panel within the window: the screen (4:3 or 16:9)
+       is at most the window height below where the video row starts on the page (`--panels-top`: the top bar,
+       toolbar and any panel above it), less the header, the format label and a margin; centred in its cell. Never
+       less than 40% of the window (a row far down the page is scrolled to). */
+    width: min(100%, calc(max(100dvh - var(--panels-top, 0px) - 110px, 40dvh) * var(--screen-ratio, 4 / 3)));
     justify-self: center;
   }
 
@@ -359,22 +381,41 @@ main h3 {
     display: none;
   }
 
-  .video-panel header .panel-close {
-    font-size: 16px;
+  /* Full screen (⛶) and close (×): the colours of the other panels' header buttons (details toggle, close), the size
+     of the TV header's icon buttons (▶ / ⏸, 🔊 / 🔇). */
+  .video-panel header :is(.panel-fullscreen, .panel-close) {
+    display: grid;
+    place-items: center;
+    height: 20px;
+    min-width: 28px;
+    padding: 0 6px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: #151d24;
+    color: #b7c5c5;
     line-height: 1;
     cursor: pointer;
-
-    &:hover {
-      color: #ff6b6b;
-    }
+  }
+  .video-panel header .panel-close {
+    font-size: 16px;
   }
 
-  /* A TV screen's MCU core (a panel-view button): play while paused, pause while running. */
+  /* A TV screen's MCU core, as the MCU Emulator's run buttons: cyan border while paused (▶), filled cyan while
+     running (⏸). */
   .video-panel header .panel-view button.panel-run {
     display: grid;
     place-items: center;
     min-width: 28px;
 
+    &[aria-pressed] {
+      border-color: var(--cyan);
+      background: transparent;
+      color: var(--cyan);
+    }
+    &[aria-pressed='true'] {
+      background: var(--cyan);
+      color: #08201b;
+    }
     svg {
       width: 10px;
       height: 10px;
@@ -382,10 +423,22 @@ main h3 {
     }
   }
 
+  /* A panel's sound (a panel-view toggle): 🔊 heard, 🔇 muted. */
+  .video-panel header .panel-view button.panel-audio {
+    display: grid;
+    place-items: center;
+    min-width: 28px;
+    font-size: 11px;
+    line-height: 1;
+  }
+
   .panel-tools {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     align-items: center;
     gap: 8px;
+    margin-left: auto;
   }
 
   .video-panel header .panel-view {
@@ -404,22 +457,16 @@ main h3 {
       font: 500 9px 'IBM Plex Mono', monospace;
       cursor: pointer;
     }
-    button:hover {
-      border-color: var(--cyan);
+    /* Mode buttons (TV / Raw, 4:3 / 16:9, Color / B&W) look the same in both modes; toggles (PAL, sound, ▶ / ⏸)
+       show whether they are on. */
+    button[aria-pressed='true'] {
+      border-color: var(--toggle-on-border);
+    }
+    button[aria-pressed='false'] {
+      color: var(--toggle-off-text);
     }
     button.muted {
-      border-color: #8a3b3b;
-      color: #ff6b6b;
-    }
-    button.muted:hover {
-      border-color: #ff6b6b;
-    }
-    /* Off (e.g. the Source TV's PAL button in the signal model): dimmed until clicked. */
-    button.inactive {
-      color: #6f7f86;
-    }
-    button.inactive:hover {
-      color: var(--cyan);
+      border-color: var(--toggle-muted-border);
     }
   }
 }
@@ -441,8 +488,10 @@ main h3 {
   color: #5f7378;
   cursor: grab;
 
-  &:hover {
-    color: var(--cyan);
+  @media (hover: hover) {
+    &:hover {
+      color: var(--cyan);
+    }
   }
 }
 
@@ -601,8 +650,10 @@ main h3 {
     text-align: left;
     cursor: pointer;
   }
-  button:hover {
-    background: #17232a;
+  @media (hover: hover) {
+    button:hover {
+      background: #17232a;
+    }
   }
   button::before {
     content: '';
@@ -777,8 +828,12 @@ main h3 {
 }
 
 .firmware-panel .eeprom-ascii[aria-pressed='true'] {
-  border-color: var(--cyan);
+  border-color: var(--toggle-on-border);
   color: var(--cyan);
+}
+
+.firmware-panel .eeprom-ascii[aria-pressed='false'] {
+  color: var(--toggle-off-text);
 }
 
 .firmware-panel .eeprom-title {
@@ -1062,18 +1117,20 @@ main h3 {
   cursor: pointer;
 
   .warning-icon {
-    width: 16px;
-    height: 16px;
+    width: 24px;
+    height: 24px;
   }
   &.rolling {
     color: var(--orange);
   }
   &.lost {
     color: #ff4d4d;
-    animation: warning-flash 0.8s steps(1, end) infinite;
+    animation: warning-flash 0.5s steps(4, end) infinite
   }
-  &:hover {
-    filter: brightness(1.25);
+  @media (hover: hover) {
+    &:hover {
+      filter: brightness(1.25);
+    }
   }
 }
 
@@ -1127,10 +1184,6 @@ main h3 {
     color: var(--cyan);
     font: inherit;
     cursor: pointer;
-
-    &:hover {
-      border-color: var(--cyan);
-    }
   }
 }
 
@@ -1405,8 +1458,10 @@ main h3 {
     text-underline-offset: 3px;
     cursor: pointer;
 
-    &:hover {
-      color: #b8ffd0;
+    @media (hover: hover) {
+      &:hover {
+        color: #b8ffd0;
+      }
     }
   }
 }
@@ -1483,9 +1538,11 @@ main h3 {
     padding-right: 10px;
     color: #9fb0b4;
 
-    &:hover {
-      background: #141e25;
-      color: #fff;
+    @media (hover: hover) {
+      &:hover {
+        background: #141e25;
+        color: #fff;
+      }
     }
     &.current {
       color: #dfe8ea;
@@ -1505,8 +1562,10 @@ main h3 {
     line-height: 1.35;
     text-align: center;
 
-    &:is(button):hover {
-      color: var(--cyan);
+    @media (hover: hover) {
+      &:is(button):hover {
+        color: var(--cyan);
+      }
     }
   }
   .docs-label {
@@ -1564,8 +1623,10 @@ main h3 {
     font: 11px var(--mono);
     overflow-wrap: anywhere;
 
-    &:hover {
-      color: var(--cyan);
+    @media (hover: hover) {
+      &:hover {
+        color: var(--cyan);
+      }
     }
   }
 }
@@ -1619,8 +1680,10 @@ main h3 {
     text-underline-offset: 3px;
     cursor: pointer;
 
-    &:hover {
-      color: #b4fff0;
+    @media (hover: hover) {
+      &:hover {
+        color: #b4fff0;
+      }
     }
   }
 }
@@ -1713,9 +1776,11 @@ main h3 {
     text-decoration-color: rgba(111, 233, 207, 0.4);
     text-underline-offset: 3px;
 
-    &:hover {
-      color: #b4fff0;
-      text-decoration-color: currentColor;
+    @media (hover: hover) {
+      &:hover {
+        color: #b4fff0;
+        text-decoration-color: currentColor;
+      }
     }
   }
   code {
@@ -1931,8 +1996,12 @@ main h3 {
 }
 
 .page-panel > header .panel-maximize[aria-pressed='true'] {
-  border-color: var(--cyan);
+  border-color: var(--toggle-on-border);
   color: var(--cyan);
+}
+
+.page-panel > header .panel-maximize[aria-pressed='false'] {
+  color: var(--toggle-off-text);
 }
 
 /* Maximized scope: fills the browser window, the trace takes the free height. */
@@ -2165,6 +2234,16 @@ main h3 {
   place-items: center;
   color: #7f9297;
   font-size: 10px;
+}
+
+/* Firmware Loader with nothing picked: the prompt in the middle of the details area. */
+.firmware-pick {
+  height: 100%;
+  min-height: 160px;
+  display: grid;
+  place-items: center;
+  color: #7f9297;
+  font-size: 13px;
 }
 
 .scope-axis {

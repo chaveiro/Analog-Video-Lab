@@ -1,13 +1,15 @@
 import { useMemo, useState, type CSSProperties } from 'react'
 import { sameBytes } from '../avr-emulator/avrBoard'
-import { BOARDS, DEFAULT_FIRMWARE, FIRMWARE, firmwareEntry, type FirmwareEntry } from '../lab/manifests'
+import { BOARDS, FIRMWARE, firmwareEntry, type FirmwareEntry } from '../lab/manifests'
 import { MAX_EMULATORS, formatClock, orderWithLastLink, resolveChain, resolveLab, tvNumber, type BoardOverrides, type LabProgram, type Severity } from '../lab/labConfig'
 import type { LabRuntimeApi, LoadedFirmware } from '../lab/useLabRuntime'
 import { EepromEditor, FlashImage } from './FirmwareConfig'
 import type { PanelChrome } from './panelChrome'
 
-/** Left-menu item: a firmware folder's details, or the flash / EEPROM of the loaded firmware. */
-type View = { kind: 'firmware'; folder: string } | { kind: 'flash' } | { kind: 'eeprom' }
+/** Left-menu item: a firmware folder's details, or the flash / EEPROM of the loaded firmware; none (no firmware loaded
+ *  and none picked yet: a prompt to pick one). */
+type View = { kind: 'firmware'; folder: string } | { kind: 'flash' } | { kind: 'eeprom' } | { kind: 'none' }
+const NO_VIEW: View = { kind: 'none' }
 
 const SEVERITY_MARK: Record<Severity, string> = { ok: '✓', info: '·', warning: '⚠', error: '✗' }
 /** No board choice (one constant: the details memoize on it). */
@@ -155,20 +157,33 @@ function FirmwareDetails({ entry, overrides, onOverridesChange, loadedHere, load
  * each runs on (changeable) and the pin / signal checks, and Load; then the flash images and EEPROMs of the
  * loaded firmware.
  */
-export function FirmwarePanel({ runtime, sectionProps, headerProps, onClose }: PanelChrome & { runtime: LabRuntimeApi }) {
+export function FirmwarePanel({ runtime, expanded, onExpandedChange, sectionProps, headerProps, onClose }: PanelChrome & {
+  runtime: LabRuntimeApi
+  /** The panel body (menu and details) is shown; the toolbar's Load Firmware expands it. */
+  expanded: boolean
+  onExpandedChange: (expanded: boolean) => void
+}) {
   const { loaded, loading, runningEeprom, running } = runtime
-  const [open, setOpen] = useState(false)
+  const open = expanded
   /** Firmware folders with programs in the loaded chain (partly when some were removed with their TV's ×). */
   const folders = useMemo(() => loadedFolders(loaded), [loaded])
-  const firstLoaded = () => folders.keys().next().value ?? DEFAULT_FIRMWARE
-  const [view, setView] = useState<View>(() => ({ kind: 'firmware', folder: firstLoaded() }))
-  // The loaded firmware changed (page start, Load, Chain, a program removed): the menu shows a loaded one, the first
-  // of the chain after a first load, unless the one shown is still loaded.
+  /** The first loaded firmware folder, or none (no firmware loaded: nothing picked). */
+  const firstLoaded = (): View => {
+    const folder = folders.keys().next().value
+    return folder === undefined ? NO_VIEW : { kind: 'firmware', folder }
+  }
+  const [view, setView] = useState<View>(firstLoaded)
+  // The loaded firmware changed (page start, Load, Chain, a program removed, unloaded): the menu shows a loaded one,
+  // the first of the chain after a first load, unless the one shown is still loaded; unloaded, the flash and EEPROM
+  // tools go (a firmware being looked at stays).
   const loadedKey = [...folders.keys()].join(',')
   const [shownKey, setShownKey] = useState(loadedKey)
   if (loadedKey !== shownKey) {
     setShownKey(loadedKey)
-    if (view.kind === 'firmware' && folders.size && (shownKey === '' || !folders.has(view.folder))) setView({ kind: 'firmware', folder: firstLoaded() })
+    const stale = folders.size
+      ? view.kind === 'none' || (view.kind === 'firmware' && (shownKey === '' || !folders.has(view.folder)))
+      : view.kind !== 'firmware'
+    if (stale) setView(firstLoaded())
   }
   /** Board choices per firmware folder, while the user explores (the loaded firmware's are the start). */
   const [choices, setChoices] = useState<Record<string, BoardOverrides>>({})
@@ -195,7 +210,7 @@ export function FirmwarePanel({ runtime, sectionProps, headerProps, onClose }: P
       <div><h2>Firmware Loader</h2><p>{loaded
         ? `${loaded.lab.entry.manifest.name} · ${programs.length} emulator${programs.length > 1 ? 's' : ''} on ${boards}${loaded.lab.warnings ? ` · ${loaded.lab.warnings} warning${loaded.lab.warnings > 1 ? 's' : ''}` : ''}`
         : loading ? 'Loading…' : 'No firmware loaded'}</p></div>
-      <button className="details-toggle" aria-expanded={open} aria-controls="firmware-body" aria-label={open ? 'Hide firmware' : 'Show firmware'} title={open ? 'Hide firmware' : 'Show firmware'} onClick={() => setOpen((value) => !value)}>{open ? '▲' : '▼'}</button>
+      <button className="details-toggle" aria-expanded={open} aria-controls="firmware-body" aria-label={open ? 'Hide firmware' : 'Show firmware'} title={open ? 'Hide firmware' : 'Show firmware'} onClick={() => onExpandedChange(!open)}>{open ? '▲' : '▼'}</button>
       <button className="panel-close" aria-label="Close firmware loader" title="Close (reopen from ☰)" onClick={onClose}>×</button>
     </header>
     {open && <div className="panel-body" id="firmware-body">
@@ -221,6 +236,7 @@ export function FirmwarePanel({ runtime, sectionProps, headerProps, onClose }: P
         </div>}
       </nav>
       <div className="panel-content">
+        {view.kind === 'none' && <div className="firmware-pick">Select a firmware</div>}
         {entry && chain && <FirmwareDetails key={entry.folder} entry={entry} overrides={entryBoards}
           onOverridesChange={(overrides) => setChoices((current) => ({ ...current, [entry.folder]: overrides }))}
           loadedHere={loaded?.links.length === 1 && loaded.links[0].folder === entry.folder && loaded.lab.programs.length === entry.manifest.firmware.length && sameBoards(loaded.links[0].boards, entryBoards)}

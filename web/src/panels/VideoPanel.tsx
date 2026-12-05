@@ -20,7 +20,9 @@ const SOURCE_TV_VIEW: PanelView = { displayMode: 'tv', colorMode: 'color' }
 
 /** Display shape of a screen, as a widescreen TV switches it: the 720×576 raster is shown stretched to it (4:3, or
  *  16:9 for an anamorphic picture). */
-type ScreenAspect = '4:3' | '16:9'
+export type ScreenAspect = '4:3' | '16:9'
+/** The shape of the source media, one object per media loaded (each load sets every screen's shape, even the same). */
+export type MediaShape = { readonly aspect: ScreenAspect }
 const ASPECT_RATIO: Record<ScreenAspect, number> = { '4:3': 4 / 3, '16:9': 16 / 9 }
 /** The shape nearest to a picture's (the geometric mean of 4:3 and 16:9 between them). */
 const nearestAspect = ({ width, height }: { width: number; height: number }): ScreenAspect =>
@@ -99,7 +101,7 @@ function SourceViewToggles({ view, driver, onChange, aspect, onAspect }: {
     <AspectButton aspect={aspect} onChange={onAspect} />
     {view.encoded && <button title={color ? 'Colour signal — click for a black and white signal (no chroma, no burst)' : 'Black and white signal (no chroma, no burst) — click for colour'}
       onClick={() => onChange({ ...view, colorMode: color ? 'bw' : 'color' })}>{color ? 'Color' : 'B&W'}</button>}
-    <button className={view.encoded ? undefined : 'inactive'} aria-pressed={view.encoded} title={view.encoded
+    <button aria-pressed={view.encoded} title={view.encoded
       ? `${driver.name} encoder on: the source as a studio encoder makes it (Y and C, the real subcarrier), as a TV decodes it — click for the signal model`
       : `Signal model (picture luminance, a slow model burst: readable on the scope) — click for the ${driver.name} encoder`}
       onClick={() => onChange({ ...view, encoded: !view.encoded })}>{driver.name}</button>
@@ -108,7 +110,10 @@ function SourceViewToggles({ view, driver, onChange, aspect, onAspect }: {
 
 function AudioToggle({ title, audio }: { title: string; audio: PanelAudio }) {
   return <div className="panel-view" role="group" aria-label={`${title} audio`}>
-    <button className={audio.on ? undefined : 'muted'} aria-pressed={audio.on} title={audio.on ? `${title} audio on — click to mute` : `${title} audio muted — click to hear it`} onClick={audio.onToggle}>{audio.on ? 'Audio' : 'Muted'}</button>
+    <button className={`panel-audio${audio.on ? '' : ' muted'}`} aria-pressed={audio.on} aria-label={audio.on ? `Mute ${title}` : `Hear ${title}`}
+      title={audio.on ? `${title} audio on — click to mute` : `${title} audio muted — click to hear it`} onClick={audio.onToggle}>
+      <span aria-hidden="true">{audio.on ? '🔊' : '🔇'}</span>
+    </button>
   </div>
 }
 
@@ -118,7 +123,7 @@ export type PanelRun = { running: boolean; onToggle: () => void }
 /** Run / pause button of a TV screen's MCU core: shows the action (play while paused, pause while running). */
 function RunButton({ title, run }: { title: string; run: PanelRun }) {
   return <div className="panel-view" role="group" aria-label={`${title} MCU`}>
-    <button className={`panel-run${run.running ? ' running' : ''}`} aria-pressed={run.running}
+    <button className="panel-run" aria-pressed={run.running}
       aria-label={run.running ? `Pause ${title}'s MCU` : `Run ${title}'s MCU`}
       title={run.running ? `${title}'s MCU is running — click to pause it` : `${title}'s MCU is paused — click to run it`} onClick={run.onToggle}>
       <svg viewBox="0 0 12 12" aria-hidden="true">
@@ -334,6 +339,8 @@ export function VideoPanel({
   onConnectRenderer,
   onConnectEncoder,
   onSourceVideo,
+  mediaShape,
+  onMediaShape,
 }: {
   title: string
   driver: VideoStandardDriver
@@ -382,10 +389,19 @@ export function VideoPanel({
   onConnectEncoder: ConnectEncoder
   /** Original panel: receives its source `<video>` element (null when it is removed). */
   onSourceVideo?: (video: HTMLVideoElement | null) => void
+  /** The source media's shape: every screen takes it when a media is loaded (its button changes it after). */
+  mediaShape: MediaShape
+  /** Original panel: the shape of each media it loads (the nearest to its size). */
+  onMediaShape?: (shape: MediaShape) => void
 }) {
-  /** Screen shape: 4:3 until the Source TV's media says otherwise (its nearest shape); the button changes it. */
-  const [aspect, setAspect] = useState<ScreenAspect>('4:3')
-  const onMediaSize = (size: { width: number; height: number }) => setAspect(nearestAspect(size))
+  /** Screen shape: the source media's on each load (4:3 until one says otherwise); the button changes it. */
+  const [aspect, setAspect] = useState<ScreenAspect>(mediaShape.aspect)
+  const [followedShape, setFollowedShape] = useState(mediaShape)
+  if (mediaShape !== followedShape) {
+    setFollowedShape(mediaShape)
+    setAspect(mediaShape.aspect)
+  }
+  const onMediaSize = (size: { width: number; height: number }) => onMediaShape?.({ aspect: nearestAspect(size) })
   const isOriginal = !screen
   /** Still frame of the original panel: an image link (e.g. a test card). */
   const stillUrl = sourceUrl && isImageUrl(sourceUrl) ? sourceUrl : null
