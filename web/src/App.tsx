@@ -20,7 +20,8 @@ import { FirmwarePanel } from './panels/FirmwarePanel'
 import type { UiFps } from './panels/FirmwareStatus'
 import { ScopePanel, type ScopeCursor, type ScopeTrace } from './panels/ScopePanel'
 import { AboutPanel, DancingLogo } from './panels/AboutPanel'
-import { TvIcon, VideoPanel, type MediaShape, type PanelView } from './panels/VideoPanel'
+import { ChipIcon, DocumentIcon, InfoIcon, LinkIcon, RunIcon, ScopeIcon, SoundIcon, TvIcon } from './panels/icons'
+import { VideoPanel, type MediaShape, type PanelView } from './panels/VideoPanel'
 import { sourceSignalOf, type SourceView } from './panels/sourceView'
 import type { PanelChrome } from './panels/panelChrome'
 
@@ -713,15 +714,15 @@ function App() {
           <b aria-hidden="true">🔇</b><span>Click to enable sound</span></button>}
         <button className="config-menu" aria-label="Menu" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>☰</button>
         {menuOpen && <div className="menu-popup" role="menu">
-          <button role="menuitemcheckbox" aria-checked={firmwareOpen} onClick={menuAction(() => setFirmwareOpen((open) => !open))}>Firmware Loader</button>
-          <button role="menuitemcheckbox" aria-checked={emulatorOpen} onClick={menuAction(() => setEmulatorOpen((open) => !open))}>MCU Emulator</button>
-          <button role="menuitemcheckbox" aria-checked={scopeOpen} onClick={menuAction(() => setScopeOpen(!scopeOpen))}>Scope</button>
-          <button role="menuitemcheckbox" aria-checked={soundOn} title="Play the source with sound (remembered in this browser)" onClick={menuAction(() => setSoundOn((on) => !on))}>Sound</button>
-          <button role="menuitemcheckbox" aria-checked={autoLoad} title="Show the last link used (else the first preset) when the page opens (remembered in this browser)" onClick={menuAction(() => setAutoLoad((on) => !on))}>Auto-load source</button>
-          <button role="menuitemcheckbox" aria-checked={autoStart} title="Start the loaded firmware's emulators when the page opens (remembered in this browser)" onClick={menuAction(() => setAutoStart((on) => !on))}>Auto-start emulators</button>
-          <button role="menuitemcheckbox" aria-checked={overlay === 'documentation'} onClick={menuAction(() => setOverlay((open) => open === 'documentation' ? null : 'documentation'))}>Documentation</button>
-          <button role="menuitemcheckbox" aria-checked={overlay === 'about'} onClick={menuAction(() => setOverlay((open) => open === 'about' ? null : 'about'))}>About</button>
-          <button role="menuitem" className="menu-separated" title="Copy a link that opens the lab exactly as it is now (firmware, boards, TV order, panels, source, views, sound, layout)" onClick={menuAction(copyLink)}>Copy link</button>
+          <button role="menuitemcheckbox" aria-checked={firmwareOpen} onClick={menuAction(() => setFirmwareOpen((open) => !open))}><ChipIcon mark="load" className="menu-icon" />Firmware Loader</button>
+          <button role="menuitemcheckbox" aria-checked={emulatorOpen} onClick={menuAction(() => setEmulatorOpen((open) => !open))}><ChipIcon mark="run" className="menu-icon" />MCU Emulator</button>
+          <button role="menuitemcheckbox" aria-checked={scopeOpen} onClick={menuAction(() => setScopeOpen(!scopeOpen))}><ScopeIcon className="menu-icon" />Scope</button>
+          <button role="menuitemcheckbox" aria-checked={soundOn} title="Play the source with sound (remembered in this browser)" onClick={menuAction(() => setSoundOn((on) => !on))}><SoundIcon className="menu-icon" />Sound</button>
+          <button role="menuitemcheckbox" aria-checked={autoLoad} title="Show the last link used (else the first preset) when the page opens (remembered in this browser)" onClick={menuAction(() => setAutoLoad((on) => !on))}><TvIcon className="menu-icon" />Auto-load source</button>
+          <button role="menuitemcheckbox" aria-checked={autoStart} title="Start the loaded firmware's emulators when the page opens (remembered in this browser)" onClick={menuAction(() => setAutoStart((on) => !on))}><RunIcon action="start" className="menu-icon" />Auto-start emulators</button>
+          <button role="menuitemcheckbox" aria-checked={overlay === 'documentation'} onClick={menuAction(() => setOverlay((open) => open === 'documentation' ? null : 'documentation'))}><DocumentIcon className="menu-icon" />Documentation</button>
+          <button role="menuitemcheckbox" aria-checked={overlay === 'about'} onClick={menuAction(() => setOverlay((open) => open === 'about' ? null : 'about'))}><InfoIcon className="menu-icon" />About</button>
+          <button role="menuitem" className="menu-separated" title="Copy a link that opens the lab exactly as it is now (firmware, boards, TV order, panels, source, views, sound, layout)" onClick={menuAction(copyLink)}><LinkIcon className="menu-icon" />Copy link</button>
         </div>}
       </div>
     </header>
@@ -756,10 +757,11 @@ function App() {
       {converting && <div className="transport"><span>Converting {Math.round(conversionProgress * 100)}%</span>
         <button className="cancel" onClick={() => { cancelledRef.current = true; cancelConversion() }}>Cancel</button></div>}
       {anyRunning
-        ? <button className="run" onClick={lab.reset} title="Reset every emulator (firmware and EEPROM reload on the next start); pause each one with its TV's ⏸ button">↺ Reset Emulation</button>
+        ? <button className="run" onClick={lab.reset} title="Reset every emulator (firmware and EEPROM reload on the next start); pause each one with its TV's ⏸ button"><RunIcon action="reset" />Reset Emulation</button>
         : loaded
-          ? <button className="run" onClick={() => lab.start()} title="Start every emulator of the loaded firmware">▶ Start Emulation</button>
-          : <button className="run" onClick={openFirmwareLoader} title="No firmware loaded: open the Firmware Loader (at the top of the page)">Load Firmware</button>}
+          ? <button className="run" onClick={() => lab.start()} title="Start every emulator of the loaded firmware"><RunIcon action="start" />Start Emulation</button>
+          // Nothing to run yet: it glows until a firmware is loaded.
+          : <button className="run attention" onClick={openFirmwareLoader} title="No firmware loaded: open the Firmware Loader (at the top of the page)"><RunIcon action="load" />Load Firmware</button>}
       {screens.length > 0 && <div className="tv-toggles" role="group" aria-label="TV screens">
         {screens.map((program) => {
           const open = !closedTvs[program.id]

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { BoardManifest, FirmwareManifest } from '../lab/manifests'
 import { MarkdownBlocks, type MarkdownResolvers } from './Markdown'
 import { parseMarkdown, plainText } from './markdownParse'
+import { DocumentIcon } from './icons'
+import { PanelHeading } from './PanelHeading'
 
 /**
  * Documentation (☰ menu): the repository's own Markdown files and pictures, read where they are (bundled at build
@@ -336,7 +338,7 @@ export function DocumentationPanel({ onClose, onAbout }: { onClose: () => void; 
 
   return <section className="page-panel docs-panel" role="dialog" aria-label="Documentation">
     <header>
-      <div><h2>Documentation</h2><p>The lab, firmware and hardware notes of the repository</p></div>
+      <PanelHeading icon={<DocumentIcon className="panel-icon" />} title="Documentation">The lab, firmware and hardware notes of the repository</PanelHeading>
       <button className="panel-close" aria-label="Close documentation" title="Close (Esc)" onClick={onClose}>×</button>
     </header>
     <div className="docs-body">

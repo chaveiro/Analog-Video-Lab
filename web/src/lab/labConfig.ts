@@ -41,7 +41,7 @@ export type ChainLink = { folder: string; boards: BoardOverrides }
 type ChainedProgram = FirmwareProgram & { folder?: string }
 
 /**
- * Firmware chained one after the other (the first loaded, the others with "Chain firmware"), as one firmware: each
+ * Firmware chained one after the other (the first loaded, the others with "Add to chain"), as one firmware: each
  * chained one gets the next TV screens (its tvN shifted past the screens used so far), its `source` input becomes
  * the last screen of the chain so far (the highest TV), its other inputs follow the renumbering, and a program id
  * already used gets a number (encoder-2, title "Encoded 2"). Board choices are carried over to the new ids.

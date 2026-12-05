@@ -5,6 +5,8 @@ import { MAX_EMULATORS, formatClock, orderWithLastLink, resolveChain, resolveLab
 import type { LabRuntimeApi, LoadedFirmware } from '../lab/useLabRuntime'
 import { EepromEditor, FlashImage } from './FirmwareConfig'
 import type { PanelChrome } from './panelChrome'
+import { ChipIcon } from './icons'
+import { PanelHeading } from './PanelHeading'
 
 /** Left-menu item: a firmware folder's details, or the flash / EEPROM of the loaded firmware; none (no firmware loaded
  *  and none picked yet: a prompt to pick one). */
@@ -34,7 +36,7 @@ function loadedFolders(loaded: LoadedFirmware | null): Map<string, { loaded: num
   return folders
 }
 
-/** What "Chain firmware" would do with `entry` (on `boards`) after the loaded chain; with none loaded, it loads it
+/** What "Add to chain" would do with `entry` (on `boards`) after the loaded chain; with none loaded, it loads it
  *  (its source input is the Source TV). */
 function chainCheck(loaded: LoadedFirmware | null, entry: FirmwareEntry, boards: BoardOverrides): { allowed: boolean; title: string } {
   const links = [...(loaded?.links ?? []), { folder: entry.folder, boards }]
@@ -110,7 +112,7 @@ function FirmwareDetails({ entry, overrides, onOverridesChange, loadedHere, load
   loadedHere: boolean
   loading: boolean
   onLoad: () => void
-  /** "Chain firmware": whether it can be chained after the loaded firmware, and why not / what it does. */
+  /** "Add to chain": whether it can be chained after the loaded firmware, and why not / what it does. */
   chain: { allowed: boolean; title: string }
   onChain: () => void
 }) {
@@ -136,11 +138,11 @@ function FirmwareDetails({ entry, overrides, onOverridesChange, loadedHere, load
       </div>
       <div className="fw-load">
         <span className={`fw-badge ${summary.severity}`}>{SEVERITY_MARK[summary.severity]} {summary.text}</span>
-        <button className="eeprom-apply" disabled={lab.errors > 0 || loading} onClick={onLoad}
+        <button className="firmware-load" disabled={lab.errors > 0 || loading} onClick={onLoad}
           title={lab.errors ? 'Fix the errors first' : 'Load this firmware on the chosen boards (flash and EEPROM from firmware.json)'}>
-          {loading ? 'Loading…' : loadedHere ? 'Reload firmware' : 'Load firmware'}
+          <ChipIcon mark="load" className="firmware-icon" />{loading ? 'Loading…' : loadedHere ? 'Reload' : 'Load'}
         </button>
-        <button className="eeprom-action" disabled={!chain.allowed || loading} onClick={onChain} title={chain.title}>Chain firmware</button>
+        <button className="firmware-chain" disabled={!chain.allowed || loading} onClick={onChain} title={chain.title}><ChipIcon mark="load" chain className="firmware-icon" />Add to chain</button>
       </div>
     </div>
     {lab.issues.length > 0 && <ul className="fw-issues">
@@ -207,9 +209,9 @@ export function FirmwarePanel({ runtime, expanded, onExpandedChange, sectionProp
   const boards = [...new Set(programs.map((program) => program.board?.name ?? program.boardId))].join(', ')
   return <section aria-label="Firmware" {...sectionProps}>
     <header {...headerProps}>
-      <div><h2>Firmware Loader</h2><p>{loaded
+      <PanelHeading icon={<ChipIcon mark="load" className="panel-icon" />} title="Firmware Loader">{loaded
         ? `${loaded.lab.entry.manifest.name} · ${programs.length} emulator${programs.length > 1 ? 's' : ''} on ${boards}${loaded.lab.warnings ? ` · ${loaded.lab.warnings} warning${loaded.lab.warnings > 1 ? 's' : ''}` : ''}`
-        : loading ? 'Loading…' : 'No firmware loaded'}</p></div>
+        : loading ? 'Loading…' : 'No firmware loaded'}</PanelHeading>
       <button className="details-toggle" aria-expanded={open} aria-controls="firmware-body" aria-label={open ? 'Hide firmware' : 'Show firmware'} title={open ? 'Hide firmware' : 'Show firmware'} onClick={() => onExpandedChange(!open)}>{open ? '▲' : '▼'}</button>
       <button className="panel-close" aria-label="Close firmware loader" title="Close (reopen from ☰)" onClick={onClose}>×</button>
     </header>

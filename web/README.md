@@ -78,7 +78,7 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 | **Preset dropdown** | Entries of `public/config/sources.json` and its M3U playlists, grouped; picking one loads it at once. |
 | **Url** | Opens the link box: any http(s) video, `.m3u8` (HLS) or image link, played as is (**Load**, or Enter; **×** or Esc closes it). A typed local path (`K:\…\clip.mov`, `/home/…`) opens the file picker, since pages cannot read local paths. |
 | **File** | Pick a local video file; it is converted in the browser (FFmpeg WASM) to 720×576, 25 fps, PAL pixel aspect, and played. While converting, the progress box shows **Cancel**. |
-| **Load Firmware / Start Emulation / Reset Emulation** | Follows the context: with no firmware loaded it opens the Firmware Loader as the first panel of the page (moved there if needed); with one loaded, starts every emulator; while any runs, resets them all (flash and EEPROM reload on the next start). Each TV's ▶ / ⏸ runs or pauses its own. |
+| **Load Firmware / Start Emulation / Reset Emulation** | Follows the context, with an icon for each (folder, ▶, ↺): with no firmware loaded it glows and opens the Firmware Loader as the first panel of the page (moved there if needed, expanded); with one loaded, starts every emulator; while any runs, resets them all (flash and EEPROM reload on the next start). Each TV's ▶ / ⏸ runs or pauses its own. |
 | **TV1, TV2, …** (right) | One per TV screen of the loaded firmware: shows or hides that screen. |
 
 ### Video panels
@@ -179,7 +179,7 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
     firmware on a board that wires its ports differently drives whatever the board has there. Errors (unknown
     board, MCU, driver, bad inputs / outputs) block it. The last loaded firmware and boards are remembered
     (local storage `analog-video-lab:firmware`).
-  - **Chain firmware** adds the selected firmware after the loaded one(s), on its chosen boards: its programs get
+  - **Add to chain** adds the selected firmware after the loaded one(s), on its chosen boards: its programs get
     the next TV screens (its `tv1` becomes the first free screen, and so on), its `source` input becomes the last TV
     screen of the chain so far (e.g. the V41 *Decoded* screen feeds a chained CV11 encoder: source → TV1 → TV2 →
     TV3 → TV4), its other inputs follow the renumbering, and a firmware with no video input (the Phasor) just adds

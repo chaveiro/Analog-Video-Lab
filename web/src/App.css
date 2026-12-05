@@ -228,6 +228,9 @@ main h3 {
 
 .run {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   background: var(--cyan);
   border: 0;
   color: #08201b;
@@ -235,6 +238,33 @@ main h3 {
   min-height: 36px;
   padding: 4px 16px;
   font-weight: 600;
+
+  .run-icon {
+    width: 13px;
+    height: 13px;
+    flex: none;
+  }
+  /* Load Firmware (nothing to run yet): a glow asks for a click. */
+  &.attention {
+    animation: run-attention 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes run-attention {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(80, 227, 194, 0.7);
+  }
+  50% {
+    box-shadow: 0 0 10px 6px rgba(80, 227, 194, 0.25);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .run.attention {
+    animation: none;
+    box-shadow: 0 0 8px 2px rgba(80, 227, 194, 0.45);
+  }
 }
 
 .run-controls {
@@ -319,11 +349,22 @@ main h3 {
       background: #111820;
       font-size: 12px;
 
-      > span {
+      > .panel-title {
         min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+
+        .panel-icon {
+          width: 17px;
+          height: 17px;
+        }
+        > span:last-child {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
       }
 
       button {
@@ -662,6 +703,12 @@ main h3 {
   }
   button[aria-checked='true']::before {
     content: '✓';
+  }
+  /* Each item's icon (the panels' icons for the panels), the size of its text. */
+  .menu-icon {
+    width: 1em;
+    height: 1em;
+    flex: none;
   }
   button.menu-separated {
     margin-top: 4px;
@@ -1922,13 +1969,15 @@ main h3 {
 }
 
 .page-panel > header {
+  /* The icon top left (`PanelHeading`) sits this far from both edges of the panel's corner. */
+  --corner-inset: 8px;
   min-height: 52px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
-  padding: 8px 16px;
+  padding: var(--corner-inset) 16px var(--corner-inset) var(--corner-inset);
   border-bottom: 1px solid var(--line);
 }
 
@@ -1941,6 +1990,22 @@ main h3 {
 /* Panel titles (h2 + description) are left-aligned; #root centres text by default. */
 .page-panel > header > div:first-child {
   text-align: left;
+}
+
+/* A panel's icon (icons.tsx), top left of its header, as far from the top as from the left (video panels: their
+   title row). */
+.panel-heading {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.panel-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  /* The colour of the panel's name. */
+  color: #ece7e4;
 }
 
 .page-panel > header h2 {
@@ -2569,6 +2634,33 @@ main h3 {
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
+}
+
+/* Load / Reload firmware and Add to chain: outlined buttons, each with its chip icon. */
+.firmware-load,
+.firmware-chain {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 12px;
+  border: 1px solid #3a4b51;
+  border-radius: 6px;
+  background: #151d24;
+  color: #b7c5c5;
+  font-size: 11px;
+  cursor: pointer;
+
+  .firmware-icon {
+    height: 15px;
+    width: auto;
+    flex: none;
+  }
+  &:disabled {
+    border-color: var(--line);
+    color: #5f7076;
+    cursor: default;
+  }
 }
 
 .fw-badge {

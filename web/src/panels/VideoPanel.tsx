@@ -3,6 +3,7 @@ import type { ConnectEncoder } from '../lab/useSourceEncoder'
 import type { RenderMessage, RenderReply } from '../video-driver/renderWorker'
 import type { SourceSignal, VideoStandardDriver } from '../video-driver/videoDriver'
 import { isImageUrl } from '../videoSource'
+import { PlayPauseIcon, TvIcon, WarningIcon } from './icons'
 import { sourceSignalOf, type SourceView } from './sourceView'
 
 export type PanelView = { displayMode: 'raw' | 'tv'; colorMode: 'bw' | 'color' }
@@ -54,15 +55,6 @@ function RasterCursor({ point, ratio }: { point: { x: number; y: number }; ratio
  */
 function SourceVideo({ onVideo, onSize, hidden }: { onVideo: (video: HTMLVideoElement | null) => void; onSize: (size: { width: number; height: number }) => void; hidden: boolean }) {
   return <video ref={onVideo} hidden={hidden} playsInline controls autoPlay loop onLoadedMetadata={(event) => onSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight })} />
-}
-
-/** A small TV set (antenna, screen): the toolbar buttons that show / hide the Source TV and the TV screens. */
-export function TvIcon() {
-  return <svg className="tv-icon" viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M8 2.5l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-    <rect x="2.5" y="6.5" width="19" height="13.5" rx="2.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
-    <rect x="5.5" y="9.5" width="13" height="7.5" rx="1" fill="currentColor" opacity="0.35" />
-  </svg>
 }
 
 /** Compact per-panel view toggles: raw signal ↔ TV picture, the screen shape, B&W ↔ colour. Each button shows the
@@ -126,19 +118,9 @@ function RunButton({ title, run }: { title: string; run: PanelRun }) {
     <button className="panel-run" aria-pressed={run.running}
       aria-label={run.running ? `Pause ${title}'s MCU` : `Run ${title}'s MCU`}
       title={run.running ? `${title}'s MCU is running — click to pause it` : `${title}'s MCU is paused — click to run it`} onClick={run.onToggle}>
-      <svg viewBox="0 0 12 12" aria-hidden="true">
-        {run.running ? <path d="M2.5 1.5h2.5v9H2.5zM7 1.5h2.5v9H7z" /> : <path d="M3 1.5l7 4.5-7 4.5z" />}
-      </svg>
+      <PlayPauseIcon running={run.running} />
     </button>
   </div>
-}
-
-/** Warning sign: the panel-tools button shown while the TV's signal has a problem (its colour says which). */
-function WarningIcon() {
-  return <svg className="warning-icon" viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M12 3L22 20H2z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
-    <path d="M12 9.5v5M12 17v.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-  </svg>
 }
 
 /** A TV's vertical hold: locked (or raw view), lost with the countdown running (the picture rolls), or lost for longer
@@ -432,7 +414,7 @@ export function VideoPanel({
 
   return <section className={`video-panel ${isOriginal ? 'original' : 'tv'}${closed ? ' closed' : ''}${dropSide ? ` tv-drop-${dropSide}` : ''}`} aria-hidden={closed || undefined}
     style={{ '--screen-ratio': ASPECT_RATIO[aspect] } as CSSProperties} {...dropProps}>
-    <header {...headerProps}><span>{grip && <span className="row-grip" aria-label="Move the video row" {...grip} title="Drag to move the video row up or down">⠿</span>}{title}</span><div className="panel-tools">{level && <button className={`panel-warning ${level}`} aria-label={`${title}: ${warningSummary(sync, notes, driver)}`} title={`${warningSummary(sync, notes, driver)} — click for details`} onClick={() => setNotesOpen(true)}><WarningIcon /></button>}{view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} aspect={aspect} onAspect={setAspect} />}{onSourceViewChange && <SourceViewToggles view={sourceView} driver={driver} onChange={onSourceViewChange} aspect={aspect} onAspect={setAspect} />}{audio && <AudioToggle title={title} audio={audio} />}{run && <RunButton title={title} run={run} />}{document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}{onClose && <button className="panel-close" aria-label={`Close ${title}`} title={closeTitle ?? `Close ${title} (reopen it from its TV button on the toolbar)`} onClick={onClose}>×</button>}</div></header>
+    <header {...headerProps}><span className="panel-title">{grip && <span className="row-grip" aria-label="Move the video row" {...grip} title="Drag to move the video row up or down">⠿</span>}<TvIcon className="panel-icon" /><span>{title}</span></span><div className="panel-tools">{level && <button className={`panel-warning ${level}`} aria-label={`${title}: ${warningSummary(sync, notes, driver)}`} title={`${warningSummary(sync, notes, driver)} — click for details`} onClick={() => setNotesOpen(true)}><WarningIcon /></button>}{view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} aspect={aspect} onAspect={setAspect} />}{onSourceViewChange && <SourceViewToggles view={sourceView} driver={driver} onChange={onSourceViewChange} aspect={aspect} onAspect={setAspect} />}{audio && <AudioToggle title={title} audio={audio} />}{run && <RunButton title={title} run={run} />}{document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}{onClose && <button className="panel-close" aria-label={`Close ${title}`} title={closeTitle ?? `Close ${title} (reopen it from its TV button on the toolbar)`} onClick={onClose}>×</button>}</div></header>
     <div className="screen" ref={screenRef} onDoubleClick={isOriginal && !encodedSource ? undefined : toggleFullscreen}>
       {encodedSource && <ScreenCanvas screen={SOURCE_SCREEN} title={title} driver={driver} driverName={driverName} pixels={pixels}
         displayMode={SOURCE_TV_VIEW.displayMode} colorMode={SOURCE_TV_VIEW.colorMode} signal={signal} onEncoder={onConnectEncoder} onFps={setScreenFps} onNotes={setNotes} onSync={setSync} />}

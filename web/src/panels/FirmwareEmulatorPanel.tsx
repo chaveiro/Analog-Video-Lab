@@ -4,6 +4,8 @@ import { tvNumber, type LabConfig } from '../lab/labConfig'
 import type { VideoStandardDriver } from '../video-driver/videoDriver'
 import { FirmwareCoreStatus, RunControls, RuntimeMetrics, type UiFps } from './FirmwareStatus'
 import type { PanelChrome } from './panelChrome'
+import { ChipIcon } from './icons'
+import { PanelHeading } from './PanelHeading'
 
 type EmulatorTab = 'runtime' | 'cpu'
 
@@ -48,7 +50,7 @@ export function FirmwareEmulatorPanel({
 
   return <section aria-label="MCU emulator" {...sectionProps}>
     <header {...headerProps}>
-      <div><h2>MCU Emulator</h2><p>{lab ? `${lab.entry.manifest.name} · ${programs.length} × ${mcus} emulator${programs.length > 1 ? 's' : ''} · ${driver.name} video driver · audio driver ${audio}` : 'No firmware loaded'}</p></div>
+      <PanelHeading icon={<ChipIcon mark="run" className="panel-icon" />} title="MCU Emulator">{lab ? `${lab.entry.manifest.name} · ${programs.length} × ${mcus} emulator${programs.length > 1 ? 's' : ''} · ${driver.name} video driver · audio driver ${audio}` : 'No firmware loaded'}</PanelHeading>
       <RunControls programs={programs} running={running} onToggle={onToggle} onReset={onReset} />
       <button className="details-toggle" aria-expanded={configOpen} aria-controls="firmware-emulator-body" aria-label={configOpen ? 'Hide status' : 'Show status'} title={configOpen ? 'Hide status' : 'Show status'} onClick={() => setConfigOpen((open) => !open)}>{configOpen ? '▲' : '▼'}</button>
       <button className="panel-close" aria-label="Close MCU emulator" title="Close (reopen from ☰)" onClick={onClose}>×</button>

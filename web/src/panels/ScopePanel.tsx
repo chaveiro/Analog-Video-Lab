@@ -4,6 +4,8 @@ import type { OutputChain } from '../board-driver/outputTimeline'
 import { clamp } from '../math'
 import type { CompositeVideoDriver, LineZone, SourceSignal, VideoStandardDriver } from '../video-driver/videoDriver'
 import type { PanelChrome } from './panelChrome'
+import { ScopeIcon } from './icons'
+import { PanelHeading } from './PanelHeading'
 
 /** Point of the frame under the scope cursor. */
 export type ScopeCursor = { line: number; u: number }
@@ -538,7 +540,7 @@ export function ScopePanel({ driver, traces, pixels, signal, onCursor, readAudio
 
   return <section aria-label="Scope" {...sectionProps} className={`${sectionProps.className ?? ''}${maximized ? ' maximized' : ''}`}>
     <header {...headerProps}>
-      <div><h2>Scope</h2><p>{`Full ${driver.name} frame — continuous trace · ${driver.lines} lines × ${driver.lineDurationUs} µs ≈ ${1000 / driver.frameRate} ms`}</p></div>
+      <PanelHeading icon={<ScopeIcon className="panel-icon" />} title="Scope">{`Full ${driver.name} frame — continuous trace · ${driver.lines} lines × ${driver.lineDurationUs} µs ≈ ${1000 / driver.frameRate} ms`}</PanelHeading>
       <button className="panel-maximize" aria-pressed={maximized} aria-label={maximized ? 'Restore scope' : 'Maximize scope'} title={maximized ? 'Restore (Esc)' : 'Maximize to the browser window'} onClick={() => setMaximized((on) => !on)}>{maximized ? '❐' : '▢'}</button>
       <button className="panel-close" aria-label="Close scope" title="Close (reopen from ☰)" onClick={onClose}>×</button>
     </header>
