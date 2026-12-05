@@ -5,7 +5,7 @@ import type { VideoStandardDriver } from '../video-driver/videoDriver'
 import { FirmwareCoreStatus, RunControls, RuntimeMetrics, type UiFps } from './FirmwareStatus'
 import type { PanelChrome } from './panelChrome'
 import { ChipIcon } from './icons'
-import { PanelHeading } from './PanelHeading'
+import { PanelBar, PanelHeading } from './PanelHeading'
 
 type EmulatorTab = 'runtime' | 'cpu'
 
@@ -49,12 +49,12 @@ export function FirmwareEmulatorPanel({
   const audio = [...new Set(programs.map((program) => program.audioDriver))].join(', ') || 'none'
 
   return <section aria-label="MCU emulator" {...sectionProps}>
-    <header {...headerProps}>
-      <PanelHeading icon={<ChipIcon mark="run" className="panel-icon" />} title="MCU Emulator">{lab ? `${lab.entry.manifest.name} · ${programs.length} × ${mcus} emulator${programs.length > 1 ? 's' : ''} · ${driver.name} video driver · audio driver ${audio}` : 'No firmware loaded'}</PanelHeading>
-      <RunControls programs={programs} running={running} onToggle={onToggle} onReset={onReset} />
+    <header {...headerProps}><PanelBar corner={<>
       <button className="details-toggle" aria-expanded={configOpen} aria-controls="firmware-emulator-body" aria-label={configOpen ? 'Hide status' : 'Show status'} title={configOpen ? 'Hide status' : 'Show status'} onClick={() => setConfigOpen((open) => !open)}>{configOpen ? '▲' : '▼'}</button>
       <button className="panel-close" aria-label="Close MCU emulator" title="Close (reopen from ☰)" onClick={onClose}>×</button>
-    </header>
+    </>} tools={<RunControls programs={programs} running={running} onToggle={onToggle} onReset={onReset} />}>
+      <PanelHeading icon={<ChipIcon mark="run" className="panel-icon" />} title="MCU Emulator">{lab ? `${lab.entry.manifest.name} · ${programs.length} × ${mcus} emulator${programs.length > 1 ? 's' : ''} · ${driver.name} video driver · audio driver ${audio}` : 'No firmware loaded'}</PanelHeading>
+    </PanelBar></header>
     {configOpen && <div className="panel-body" id="firmware-emulator-body">
       <nav className="panel-menu" aria-label="MCU emulator sections" aria-orientation="vertical">
         <div className="tab-group">

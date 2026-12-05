@@ -85,27 +85,104 @@ main h3 {
   }
 }
 
-.status {
+/* Status messages (`StatusToast`): a dark glass card centred at the bottom of the window, over everything. It slides
+   up, shows the message beside a glowing cyan dot, and a thin cyan time bar along its bottom runs out in 5 s (paused
+   while the pointer is over the card); then it slides back down. × closes it at once. */
+.status-toast {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  z-index: 60;
+  width: max-content;
+  max-width: min(560px, calc(100vw - 32px));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+  padding: 12px 10px 14px 14px;
+  border: 1px solid #2f4148;
+  border-radius: 10px;
+  background: rgba(16, 23, 29, 0.92);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  color: #c3d0d0;
   font-size: 12px;
-  color: #91a5aa;
-  /* Each message fades out 5 s after it appears (the element is remounted per message). */
-  animation: status-hide 0.4s ease 5s forwards;
+  line-height: 1.4;
+  text-align: left;
+  transform: translateX(-50%);
+  animation: status-toast-in 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
 
-  i {
-    display: inline-block;
-    width: 7px;
-    height: 7px;
+  &.leaving {
+    animation: status-toast-out 0.25s ease-in both;
+  }
+  &:hover .status-timer {
+    animation-play-state: paused;
+  }
+
+  .status-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
     background: var(--cyan);
-    box-shadow: 0 0 12px var(--cyan);
-    margin-right: 8px;
+    box-shadow: 0 0 10px var(--cyan);
+  }
+  .status-message {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .status-close {
+    flex: none;
+    align-self: flex-start;
+    width: 22px;
+    height: 22px;
+    margin: -4px 0 0 4px;
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    color: #8a9ca1;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .status-timer {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    height: 2px;
+    background: var(--cyan);
+    opacity: 0.7;
+    transform-origin: left;
+    animation: status-timer 5s linear forwards;
   }
 }
 
-@keyframes status-hide {
+@keyframes status-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(100% + 24px));
+  }
+}
+
+@keyframes status-toast-out {
   to {
     opacity: 0;
-    visibility: hidden;
+    transform: translate(-50%, calc(100% + 24px));
+  }
+}
+
+@keyframes status-timer {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-toast,
+  .status-toast.leaving {
+    animation-duration: 0.01s;
   }
 }
 
@@ -340,22 +417,22 @@ main h3 {
   .video-panel {
     min-width: 0;
 
-    /* One row; on a narrow panel the tools wrap (to the right, under the title) instead of overflowing it. */
+    /* `PanelBar`: title, tools, ⛶ and × on one line; on a narrow panel the tools go to the whole line below. */
     header {
       min-height: 38px;
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
-      justify-content: space-between;
-      gap: 4px 8px;
-      padding: 4px 10px;
+      padding: 8px 10px;
       border: 1px solid var(--line);
       border-bottom: 0;
       border-radius: 7px 7px 0 0;
       background: #111820;
       font-size: 12px;
 
-      > .panel-title {
+      .panel-bar {
+        gap: 6px 8px;
+      }
+      .panel-title {
         min-width: 0;
         display: flex;
         align-items: center;
@@ -513,12 +590,7 @@ main h3 {
   }
 
   .panel-tools {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    align-items: center;
     gap: 8px;
-    margin-left: auto;
   }
 
   .video-panel header .panel-view {
@@ -1048,8 +1120,7 @@ main h3 {
     margin-inline: 12px;
   }
 
-  /* Top bar: compact title; the status floats over the title as a toast (it fades out after 5 s), so the top
-     bar does not wrap and the toolbar below stays uncovered; the ☰ button stays clear. */
+  /* Top bar: compact title, so the top bar does not wrap; the ☰ button stays clear. */
   .topbar {
     min-height: 56px;
     padding-block: 8px;
@@ -1070,29 +1141,6 @@ main h3 {
     p {
       font-size: 10px;
     }
-  }
-  .status {
-    position: absolute;
-    top: 50%;
-    left: 12px;
-    right: 56px;
-    z-index: 25;
-    /* At most two lines, so the toast stays inside the top bar. */
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    overflow: hidden;
-    transform: translateY(-50%);
-    padding: 6px 10px;
-    border: 1px solid #35444a;
-    border-radius: 6px;
-    background: #10171d;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
-    font-size: 11px;
-    line-height: 1.35;
-    text-align: left;
-    pointer-events: none;
   }
   .app-menu {
     flex: none;
@@ -2008,26 +2056,68 @@ main h3 {
 }
 
 .page-panel > header {
-  /* The icon top left (`PanelHeading`) sits this far from both edges of the panel's corner. */
-  --corner-inset: 8px;
+  /* The icon top left (`PanelHeading`, 5 px down in its 30 px line) sits this far from both edges of the panel's
+     corner. */
+  --corner-inset: 13px;
   min-height: 52px;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  padding: var(--corner-inset) 16px var(--corner-inset) var(--corner-inset);
+  padding: calc(var(--corner-inset) - 5px) 16px calc(var(--corner-inset) - 5px) var(--corner-inset);
   border-bottom: 1px solid var(--line);
 }
 
+/* A panel header's bar (`PanelBar`): heading, tools and corner buttons (expand / maximize / full screen, close) on one
+   line, every item centred on it. `stacked` (the tools do not fit beside the heading): the heading and the corner
+   buttons keep the first line, the corner top right as on one line, and the tools take the whole line below. */
+.panel-bar {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.panel-head {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.panel-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+.panel-corner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.panel-bar.stacked {
+  .panel-corner {
+    order: 1;
+  }
+  .panel-tools {
+    order: 2;
+    flex: 1 1 100%;
+  }
+}
+/* A page panel's heading (name + description, 30 px like its buttons) can wrap onto more lines on a narrow panel: the
+   items keep to the top, level with its first line (the buttons do not slide down to its middle). */
+.page-panel > header .panel-bar {
+  align-items: flex-start;
+}
+
 .firmware-emulator-panel > header .run-controls .run {
+  /* As tall as the header's other buttons (a ⏸ glyph would make the line taller). */
+  height: 30px;
   min-height: 30px;
-  padding: 4px 12px;
+  padding: 0 12px;
   font-size: 12px;
 }
 
 /* Panel titles (h2 + description) are left-aligned; #root centres text by default. */
-.page-panel > header > div:first-child {
+.page-panel > header .panel-head {
   text-align: left;
 }
 
@@ -2048,12 +2138,20 @@ main h3 {
 }
 
 .page-panel > header h2 {
+  min-height: 30px;
+  display: flex;
+  align-items: center;
   margin: 0;
   font-size: 13px;
 }
 
+/* The icon, centred on the heading's first line (the buttons' 30 px). */
+.page-panel > header .panel-icon {
+  margin-top: 5px;
+}
+
 .page-panel > header p {
-  margin: 3px 0 0;
+  margin: -4px 0 0;
   color: #7f9297;
   font-size: 9px;
 }
@@ -2075,11 +2173,7 @@ main h3 {
   color: var(--cyan);
 }
 
-/* Without run controls before it, the toggle sits next to the close button. */
-.firmware-panel > header .details-toggle {
-  margin-left: auto;
-}
-
+/* The corner's buttons. */
 .page-panel > header .panel-close,
 .page-panel > header .panel-maximize {
   width: 30px;
@@ -2090,10 +2184,8 @@ main h3 {
   color: #b7c5c5;
 }
 
-/* Maximize sits just left of the close button. */
+/* Maximize (in the corner, left of the close button). */
 .page-panel > header .panel-maximize {
-  margin-left: auto;
-  margin-right: -4px;
   padding: 0;
   font-size: 14px;
   line-height: 1;

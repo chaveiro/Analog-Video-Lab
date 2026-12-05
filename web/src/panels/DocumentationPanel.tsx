@@ -3,7 +3,7 @@ import type { BoardManifest, FirmwareManifest } from '../lab/manifests'
 import { MarkdownBlocks, type MarkdownResolvers } from './Markdown'
 import { parseMarkdown, plainText } from './markdownParse'
 import { DocumentIcon } from './icons'
-import { PanelHeading } from './PanelHeading'
+import { PanelBar, PanelHeading } from './PanelHeading'
 
 /**
  * Documentation (☰ menu): the repository's own Markdown files and pictures, read where they are (bundled at build
@@ -337,10 +337,9 @@ export function DocumentationPanel({ onClose, onAbout }: { onClose: () => void; 
   }), [view.path, open])
 
   return <section className="page-panel docs-panel" role="dialog" aria-label="Documentation">
-    <header>
+    <header><PanelBar corner={<button className="panel-close" aria-label="Close documentation" title="Close (Esc)" onClick={onClose}>×</button>}>
       <PanelHeading icon={<DocumentIcon className="panel-icon" />} title="Documentation">The lab, firmware and hardware notes of the repository</PanelHeading>
-      <button className="panel-close" aria-label="Close documentation" title="Close (Esc)" onClick={onClose}>×</button>
-    </header>
+    </PanelBar></header>
     <div className="docs-body">
       <nav className="docs-menu" aria-label="Documents" ref={navRef}>
         <MenuTree nodes={menu} isOpen={isOpen} onToggle={toggle} />

@@ -4,6 +4,7 @@ import type { RenderMessage, RenderReply } from '../video-driver/renderWorker'
 import type { SourceSignal, VideoStandardDriver } from '../video-driver/videoDriver'
 import { isImageUrl } from '../videoSource'
 import { PlayPauseIcon, SourceIcon, TvIcon, WarningIcon } from './icons'
+import { PanelBar } from './PanelHeading'
 import { sourceSignalOf, type SourceView } from './sourceView'
 
 export type PanelView = { displayMode: 'raw' | 'tv'; colorMode: 'bw' | 'color' }
@@ -422,22 +423,22 @@ export function VideoPanel({
 
   return <section className={`video-panel ${isOriginal ? 'original' : 'tv'}${closed ? ' closed' : ''}${dropSide ? ` tv-drop-${dropSide}` : ''}`} aria-hidden={closed || undefined}
     style={{ '--screen-ratio': ASPECT_RATIO[aspect] } as CSSProperties} {...dropProps}>
-    <header {...headerProps}>
+    <header {...headerProps}><PanelBar corner={<>
+      {sourceMenu && <button className="panel-source" aria-pressed={selecting} aria-label="Select source"
+        title={selecting ? 'Close the source selection' : 'Select source: a preset, a link or a local file'} onClick={sourceMenu.onToggle}><SourceIcon /></button>}
+      {document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}
+      {onClose && <button className="panel-close" aria-label={`Close ${title}`} title={closeTitle ?? `Close ${title} (reopen it from its TV button on the toolbar)`} onClick={onClose}>×</button>}
+    </>} tools={<>
+      {!selecting && <>
+        {level && <button className={`panel-warning ${level}`} aria-label={`${title}: ${warningSummary(sync, notes, driver)}`} title={`${warningSummary(sync, notes, driver)} — click for details`} onClick={() => setNotesOpen(true)}><WarningIcon /></button>}
+        {view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} aspect={aspect} onAspect={setAspect} />}
+        {onSourceViewChange && <SourceViewToggles view={sourceView} driver={driver} onChange={onSourceViewChange} aspect={aspect} onAspect={setAspect} />}
+        {audio && <AudioToggle title={title} audio={audio} />}
+        {run && <RunButton title={title} run={run} />}
+      </>}
+    </>}>
       <span className="panel-title">{grip && <span className="row-grip" aria-label="Move the video row" {...grip} title="Drag to move the video row up or down">⠿</span>}<TvIcon className="panel-icon" /><span>{title}</span></span>
-      <div className="panel-tools">
-        {!selecting && <>
-          {level && <button className={`panel-warning ${level}`} aria-label={`${title}: ${warningSummary(sync, notes, driver)}`} title={`${warningSummary(sync, notes, driver)} — click for details`} onClick={() => setNotesOpen(true)}><WarningIcon /></button>}
-          {view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} aspect={aspect} onAspect={setAspect} />}
-          {onSourceViewChange && <SourceViewToggles view={sourceView} driver={driver} onChange={onSourceViewChange} aspect={aspect} onAspect={setAspect} />}
-          {audio && <AudioToggle title={title} audio={audio} />}
-          {run && <RunButton title={title} run={run} />}
-        </>}
-        {sourceMenu && <button className="panel-source" aria-pressed={selecting} aria-label="Select source"
-          title={selecting ? 'Close the source selection' : 'Select source: a preset, a link or a local file'} onClick={sourceMenu.onToggle}><SourceIcon /></button>}
-        {document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}
-        {onClose && <button className="panel-close" aria-label={`Close ${title}`} title={closeTitle ?? `Close ${title} (reopen it from its TV button on the toolbar)`} onClick={onClose}>×</button>}
-      </div>
-    </header>
+    </PanelBar></header>
     <div className="screen" ref={screenRef} onDoubleClick={isOriginal && !encodedSource ? undefined : toggleFullscreen}>
       {/* Over the top of the picture; a double-click in it is no full screen request. */}
       {selecting && <div className="source-menu" role="group" aria-label="Select source" onDoubleClick={(event) => event.stopPropagation()}>{sourceMenu?.content}</div>}

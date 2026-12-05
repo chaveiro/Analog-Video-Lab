@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { InfoIcon, TvIcon } from './icons'
-import { PanelHeading } from './PanelHeading'
+import { PanelBar, PanelHeading } from './PanelHeading'
 
 /**
  * About: the logo's PAL line dancing (sync jitters, burst phase drifts, picture edges soften), and the credits from
@@ -174,10 +174,9 @@ export function AboutPanel({ onClose }: { onClose: () => void }) {
   }, [onClose])
 
   return <section className="page-panel credits-panel" role="dialog" aria-label="About">
-    <header>
+    <header><PanelBar corner={<button className="panel-close" aria-label="Close about" title="Close (Esc)" onClick={onClose}>×</button>}>
       <PanelHeading icon={<InfoIcon className="panel-icon" />} title="About">Analog Video Lab</PanelHeading>
-      <button className="panel-close" aria-label="Close about" title="Close (Esc)" onClick={onClose}>×</button>
-    </header>
+    </PanelBar></header>
     <div className="credits-body">
       <DancingLogo />
       <CreditsRoll />

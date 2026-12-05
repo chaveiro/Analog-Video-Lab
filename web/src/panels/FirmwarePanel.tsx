@@ -6,7 +6,7 @@ import type { LabRuntimeApi, LoadedFirmware } from '../lab/useLabRuntime'
 import { EepromEditor, FlashImage } from './FirmwareConfig'
 import type { PanelChrome } from './panelChrome'
 import { ChipIcon } from './icons'
-import { PanelHeading } from './PanelHeading'
+import { PanelBar, PanelHeading } from './PanelHeading'
 
 /** Left-menu item: a firmware folder's details, or the flash / EEPROM of the loaded firmware; none (no firmware loaded
  *  and none picked yet: a prompt to pick one). */
@@ -208,13 +208,14 @@ export function FirmwarePanel({ runtime, expanded, onExpandedChange, sectionProp
 
   const boards = [...new Set(programs.map((program) => program.board?.name ?? program.boardId))].join(', ')
   return <section aria-label="Firmware" {...sectionProps}>
-    <header {...headerProps}>
+    <header {...headerProps}><PanelBar corner={<>
+      <button className="details-toggle" aria-expanded={open} aria-controls="firmware-body" aria-label={open ? 'Hide firmware' : 'Show firmware'} title={open ? 'Hide firmware' : 'Show firmware'} onClick={() => onExpandedChange(!open)}>{open ? '▲' : '▼'}</button>
+      <button className="panel-close" aria-label="Close firmware loader" title="Close (reopen from ☰)" onClick={onClose}>×</button>
+    </>}>
       <PanelHeading icon={<ChipIcon mark="load" className="panel-icon" />} title="Firmware Loader">{loaded
         ? `${loaded.lab.entry.manifest.name} · ${programs.length} emulator${programs.length > 1 ? 's' : ''} on ${boards}${loaded.lab.warnings ? ` · ${loaded.lab.warnings} warning${loaded.lab.warnings > 1 ? 's' : ''}` : ''}`
         : loading ? 'Loading…' : 'No firmware loaded'}</PanelHeading>
-      <button className="details-toggle" aria-expanded={open} aria-controls="firmware-body" aria-label={open ? 'Hide firmware' : 'Show firmware'} title={open ? 'Hide firmware' : 'Show firmware'} onClick={() => onExpandedChange(!open)}>{open ? '▲' : '▼'}</button>
-      <button className="panel-close" aria-label="Close firmware loader" title="Close (reopen from ☰)" onClick={onClose}>×</button>
-    </header>
+    </PanelBar></header>
     {open && <div className="panel-body" id="firmware-body">
       <nav className="panel-menu" aria-label="Firmware" aria-orientation="vertical">
         <div className="tab-group">

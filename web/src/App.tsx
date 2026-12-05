@@ -20,6 +20,7 @@ import { FirmwarePanel } from './panels/FirmwarePanel'
 import type { UiFps } from './panels/FirmwareStatus'
 import { ScopePanel, type ScopeCursor, type ScopeTrace } from './panels/ScopePanel'
 import { AboutPanel, DancingLogo } from './panels/AboutPanel'
+import { StatusToast } from './panels/StatusToast'
 import { ChipIcon, DocumentIcon, InfoIcon, LinkIcon, RunIcon, ScopeIcon, SoundIcon, TvIcon } from './panels/icons'
 import { VideoPanel, type MediaShape, type PanelView } from './panels/VideoPanel'
 import { sourceSignalOf, type SourceView } from './panels/sourceView'
@@ -732,8 +733,6 @@ function App() {
 
   return <main>
     <header className="topbar"><div><button className="mark" aria-label="About" onClick={() => setOverlay('about')}><DancingLogo className="mark-logo" still label="Analog Video Lab logo" /></button><div><h1>Analog TV Video Lab</h1><p>TV Simulator · Osciloscope · MCU Emulator · AV Processor</p></div></div>
-      {/* Remounted per message, so its fade-out (5 s, CSS) restarts. */}
-      <div className="status" key={status} role="status"><i />{status}</div>
       <div className="app-menu" ref={menuRef}>
         {/* Any click or key press on the page lets the sound play (this button is only the hint where to click). */}
         {awaitingGesture && wantsSound && <button className="sound-hint" title="The browser holds the sound back until the page is clicked" onClick={() => setAwaitingGesture(false)}>
@@ -764,6 +763,15 @@ function App() {
       setSource(file)
     }}>
       <button className="tv-toggle" aria-pressed={sourceOpen} aria-label="Source TV" title={sourceOpen ? 'Hide the Source TV' : 'Show the Source TV'} onClick={toggleSourceTv}><TvIcon /></button>
+      {screens.length > 0 && <div className="tv-toggles" role="group" aria-label="TV screens">
+        {screens.map((program) => {
+          const open = !closedTvs[program.id]
+          return <button key={program.output} className="tv-toggle" aria-pressed={open}
+            title={`${open ? 'Hide' : 'Show'} ${program.output.toUpperCase()}: ${program.title}`} onClick={() => toggleTv(program)}>
+            <TvIcon /><span>{program.output.toUpperCase()}</span>
+          </button>
+        })}
+      </div>}
       <input ref={fileInputRef} type="file" hidden disabled={converting} accept="video/*,.avi,.mp4,.mkv,.mov" onChange={(e) => {
         if (e.target.files?.[0]) {
           setSource(e.target.files[0])
@@ -779,19 +787,12 @@ function App() {
           ? <button className="run" onClick={() => lab.start()} title="Start every emulator of the loaded firmware"><RunIcon action="start" />Start Emulation</button>
           // Nothing to run yet: it glows until a firmware is loaded.
           : <button className="run attention" onClick={openFirmwareLoader} title="No firmware loaded: open the Firmware Loader (at the top of the page)"><RunIcon action="load" />Load Firmware</button>}
-      {screens.length > 0 && <div className="tv-toggles" role="group" aria-label="TV screens">
-        {screens.map((program) => {
-          const open = !closedTvs[program.id]
-          return <button key={program.output} className="tv-toggle" aria-pressed={open}
-            title={`${open ? 'Hide' : 'Show'} ${program.output.toUpperCase()}: ${program.title}`} onClick={() => toggleTv(program)}>
-            <TvIcon /><span>{program.output.toUpperCase()}</span>
-          </button>
-        })}
-      </div>}
     </div>
 
     {shown.flatMap((id, index) => [dropSlotLine(index), sections[id]])}
     {dropSlotLine(shown.length)}
+    {/* Remounted per message: each one slides up again with a full time bar. */}
+    <StatusToast key={status} message={status} />
   </main>
 }
 

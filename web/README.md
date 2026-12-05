@@ -69,14 +69,15 @@ boards and firmware of the repository and how to add one are described in
 
 ### Toolbar
 
-Left to right. A video file can be dropped anywhere on the toolbar. Status messages appear in the top bar and fade
-out after 5 s. The source is chosen in the Source TV (its **Select source** menu, below).
+Left to right. A video file can be dropped anywhere on the toolbar. Status messages slide up from the bottom of the
+window, over everything, in a card with a time bar (5 s, paused while the pointer is over it) and **×**; then they
+slide away. The source is chosen in the Source TV (its **Select source** menu, below).
 
 | Control | What it does |
 |---|---|
 | **TV button** (left) | Shows or hides the Source TV. |
+| **TV1, TV2, …** (next to it) | One per TV screen of the loaded firmware: shows or hides that screen. |
 | **Load Firmware / Start Emulation / Reset Emulation** | Follows the context, with an icon for each (folder, ▶, ↺): with no firmware loaded it glows and opens the Firmware Loader as the first panel of the page (moved there if needed, expanded); with one loaded, starts every emulator; while any runs, resets them all (flash and EEPROM reload on the next start). Each TV's ▶ / ⏸ runs or pauses its own. |
-| **TV1, TV2, …** (right) | One per TV screen of the loaded firmware: shows or hides that screen. |
 
 **Select source** (the Source TV's header button, an arrow into a screen, left of ⛶): opens a menu over the top of
 its picture (the header then keeps only this button, ⛶ and ×; the button closes it again); choosing a source closes it:
@@ -133,7 +134,7 @@ its picture (the header then keeps only this button, ⛶ and ×; the button clos
   change; at least 40% of the window): in a wide cell (e.g. a single screen in a large window) it is narrowed to fit
   and centred.
 - **Showing and hiding the screens:** the TV button at the left of the toolbar shows or hides
-  the Source TV; on the right of the toolbar one TV button per screen of the loaded firmware (**TV1**, **TV2**, …)
+  the Source TV; right of it one TV button per screen of the loaded firmware (**TV1**, **TV2**, …)
   shows or hides that screen. A closed Source TV keeps playing hidden (its
   player feeds the firmware); a hidden TV screen stops drawing, while its emulator, scope trace and sound go on.
 - **Removing a TV screen:** the × of a TV screen takes its program (emulator and board) out of the chain. The
@@ -257,7 +258,7 @@ its picture (the header then keeps only this button, ⛶ and ×; the button clos
 
 ### Layout
 
-- **Scrolling:** the top bar (logo, status, ☰) scrolls away with the page; the toolbar then stays at the top of the
+- **Scrolling:** the top bar (logo, ☰) scrolls away with the page; the toolbar then stays at the top of the
   window.
 - **Icons:** every panel has its icon top left of its header, in the colour of its name (Firmware Loader: a chip with
   an upload arrow; MCU Emulator: a chip with ▶; Scope: a scope screen; the Source TV and the TV screens: the TV of
