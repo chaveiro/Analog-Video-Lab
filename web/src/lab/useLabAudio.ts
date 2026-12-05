@@ -66,6 +66,9 @@ export function useLabAudio({ video, lab, snapshot, driver, audible, sound, scop
   const [graph, setGraph] = useState(0)
   const firmwareAudio = lab?.programs.some(handlesAudio) ?? false
   const generatorAudio = lab?.programs.some(makesSound) ?? false
+  /** The player goes into the graph: for the firmware's audio, or for the scope's Source audio (any firmware). Media
+   *  that plays is readable there: remote links load with CORS (`attachVideoSource`), files are local. */
+  const routePlayer = firmwareAudio || scopeAudio
 
   // Build the graph for the current player and firmware: the Original taps the player, each TV screen its own
   // chain node (every program on the screen's path, run in one worklet so the stages share one sample clock).
@@ -73,8 +76,8 @@ export function useLabAudio({ video, lab, snapshot, driver, audible, sound, scop
     // Without a player only a firmware that makes its own sound has anything to play.
     if (!video && !generatorAudio) return
     const sources = sourcesRef.current
-    // A firmware without audio leaves an unrouted player alone (it plays as it always did).
-    if (video && !firmwareAudio && !sources.has(video)) return
+    // Without firmware audio or the scope's, an unrouted player is left alone (it plays as it always did).
+    if (video && !routePlayer && !sources.has(video)) return
     const context = contextRef.current ??= new AudioContext()
     let source: MediaElementAudioSourceNode | null = null
     if (video) {
@@ -134,7 +137,7 @@ export function useLabAudio({ video, lab, snapshot, driver, audible, sound, scop
       gains.clear()
       analysers.clear()
     }
-  }, [video, lab, firmwareAudio, generatorAudio, driver])
+  }, [video, lab, firmwareAudio, generatorAudio, routePlayer, driver])
 
   /** Panel heard. A firmware without audio has no audio buttons: the Original (a player already routed into the graph
    *  by an earlier firmware) is then always heard, as an unrouted player would be. */

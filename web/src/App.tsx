@@ -576,7 +576,7 @@ function App() {
   /** Scope traces: the source, then the signal of every TV screen (the mux chain from the source to it); none while
    *  the scope is closed. */
   const traces = useMemo((): ScopeTrace[] => scopeOpen ? [
-    { id: SOURCE, label: 'Source TV', color: '#dce7e4', chain: [], valid: true, audio: sourceVideo !== null && withAudio.has(SOURCE) },
+    { id: SOURCE, label: 'Source TV', color: '#dce7e4', chain: [], valid: true, audio: sourceVideo !== null },
     ...screens.map((program, index) => ({
       id: program.id,
       label: program.title,

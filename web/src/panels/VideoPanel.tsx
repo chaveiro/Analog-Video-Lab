@@ -334,7 +334,7 @@ export function VideoPanel({
   firmware?: string
   /** The program drives a valid mux output (TV screens). */
   valid?: boolean
-  /** NO SIGNAL hint of a TV screen. */
+  /** STANDBY hint of a TV screen (its program drives no video yet). */
   idleHint?: string
   sourceUrl: string
   sourceLabel: string
@@ -427,7 +427,7 @@ export function VideoPanel({
             : valid && screen && view && onConnectRenderer
             ? <ScreenCanvas screen={screen} title={title} driver={driver} driverName={driverName} pixels={pixels} displayMode={view.displayMode} colorMode={view.colorMode}
               signal={signal} onConnect={onConnectRenderer} onEncoder={onConnectEncoder} onFps={setScreenFps} onNotes={setNotes} onSync={setSync} />
-            : <div className="no-signal"><b>NO SIGNAL</b><span>{idleHint}</span></div>}
+            : <div className="no-signal"><b>STANDBY</b><span>{idleHint}</span></div>}
 
       {(isOriginal || valid) && rasterCursor && <RasterCursor point={rasterCursor} ratio={ASPECT_RATIO[aspect]} />}
     </div>

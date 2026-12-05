@@ -103,7 +103,7 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 - **One TV screen per firmware program** (`tv1`..`tv5`, in screen order), titled from the program's `outputName`
   (e.g. *Encoded* / *Decoded* for the V41 or CV11 encoder + decoder, *Overlay*, *Phasor*). Each picture is rebuilt only from
   the mux switching of the boards on its signal path (from the source to that program), or, for a board that makes
-  its own signal (the Phasor), decoded from its composite by a colour PAL receiver model. It shows NO SIGNAL
+  its own signal (the Phasor), decoded from its composite by a colour PAL receiver model. It shows STANDBY
   until the program drives a connected mux input. In **TV** view, when the receiver has no vertical lock (field sync not
   standard, e.g. the encoded signal), the picture rolls under a 10 s countdown (**Lost Sync N s**); the picture keeps
   rendering, and the warning sign (below) says how the lock stands.
@@ -236,13 +236,17 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   fixed-width cell (a value changing length does not move the others); the cells wrap onto more lines when the
   panel is narrow.
 - **Show** group (left menu): **Show video** (on by default) draws the video traces and their voltages; **Show
-  audio** (only when the firmware handles audio and the source is a video): the
+  audio** (when the source is a video, or a firmware makes its own sound): the Source TV's audio with any firmware
+  (switching it on routes the player into Web Audio; media that plays is readable there, as remote links load with
+  CORS), each TV's when the firmware handles audio: the
   last 40 ms of each trace's audio, drawn under the video on the same time axis, in the trace's colour (1 px).
   With video too, the volt scale runs from −1.5 V to peak white: full-scale audio spans −1.5 to −0.5 V (centre −1 V, a
   faint zero line); with only video or only audio shown, the scale is 0..1 V and that one fills the height. The
   readout gives each trace's audio as 1 V peak to peak (±0.5 V). The audio comes from
   an analyser on each panel's audio before its mute, so muted panels show too (silence while the audio context
-  is suspended, before the first click on the page).
+  is suspended, before the first click on the page). **Show PAL guidelines** (on by default; the standard's name):
+  the line zones shaded behind the traces (front porch, sync, breezeway, colour burst, back porch, active video); off,
+  only the grid stays.
 
 ### Layout
 

@@ -145,11 +145,12 @@ function FrameRangeBar({ driver, view, onChange }: { driver: VideoStandardDriver
 }
 
 /**
- * Static scope layers for a canvas size and view: background (grid and line-zone shading) and the line
- * separators drawn over the traces. They only change with the size or the view, not per snapshot, and
- * each colour is filled or stroked as one path instead of one call per line zone.
+ * Static scope layers for a canvas size and view: background (grid and, with `guides`, the standard's line-zone shading:
+ * sync, porches, burst, active video) and the line separators drawn over the traces. They only change with the size,
+ * the view or the guides, not per snapshot, and each colour is filled or stroked as one path instead of one call per
+ * line zone.
  */
-function drawStaticLayers(driver: CompositeVideoDriver, w: number, h: number, view: FrameView): { background: HTMLCanvasElement; separators: HTMLCanvasElement } {
+function drawStaticLayers(driver: CompositeVideoDriver, w: number, h: number, view: FrameView, guides: boolean): { background: HTMLCanvasElement; separators: HTMLCanvasElement } {
   const layer = () => Object.assign(document.createElement('canvas'), { width: w, height: h })
   const background = layer()
   const separators = layer()
@@ -167,7 +168,7 @@ function drawStaticLayers(driver: CompositeVideoDriver, w: number, h: number, vi
     for (let x = 0; x <= w; x += w / 16) { bg.moveTo(x, 0); bg.lineTo(x, h) }
     for (let y = 0; y <= h; y += h / 8) { bg.moveTo(0, y); bg.lineTo(w, y) }
     bg.stroke()
-    for (const span of driver.composite.lineZones) {
+    for (const span of guides ? driver.composite.lineZones : []) {
       bg.fillStyle = ZONE_COLORS[span.zone]
       bg.beginPath()
       for (let frameLine = 1; frameLine <= driver.lines; frameLine++) {
@@ -195,7 +196,7 @@ function drawStaticLayers(driver: CompositeVideoDriver, w: number, h: number, vi
   return { background, separators }
 }
 
-function Scope({ driver, traces, pixels, signal, onCursor, onCursorLeave, onViewChange, redraw, viewVersion, readAudio, showVideo, fillHeight }: {
+function Scope({ driver, traces, pixels, signal, onCursor, onCursorLeave, onViewChange, redraw, viewVersion, readAudio, showVideo, showGuides, fillHeight }: {
   driver: CompositeVideoDriver
   /** Visible traces, drawn in order. */
   traces: readonly ScopeTrace[]
@@ -213,6 +214,8 @@ function Scope({ driver, traces, pixels, signal, onCursor, onCursorLeave, onView
   readAudio: ReadAudio | null
   /** Draws the video traces. */
   showVideo: boolean
+  /** Shades the standard's line zones (sync, porches, burst, active video) behind the traces. */
+  showGuides: boolean
   /** The canvas fills the panel's height (maximized): its resolution follows the displayed height. */
   fillHeight: boolean
 }) {
@@ -286,8 +289,8 @@ function Scope({ driver, traces, pixels, signal, onCursor, onCursorLeave, onView
     // The visible window [start, end] of the frame stretched over the canvas width.
     const contentWidth = w / (view.end - view.start)
     const panPx = view.start * contentWidth
-    const layersKey = `${driver.name}:${w}x${h}:${view.start}:${view.end}`
-    if (layersRef.current?.key !== layersKey) layersRef.current = { key: layersKey, ...drawStaticLayers(driver, w, h, view) }
+    const layersKey = `${driver.name}:${w}x${h}:${view.start}:${view.end}:${showGuides}`
+    if (layersRef.current?.key !== layersKey) layersRef.current = { key: layersKey, ...drawStaticLayers(driver, w, h, view, showGuides) }
     const { background, separators } = layersRef.current
 
     const drawScope = (pixels: Uint8ClampedArray | null) => {
@@ -358,7 +361,7 @@ function Scope({ driver, traces, pixels, signal, onCursor, onCursorLeave, onView
     drawScope(pixels)
 
     return () => { cancelled = true }
-  }, [driver, traces, pixels, signal, viewVersion, redraw, hover, view, readAudio, showVideo, onScreen])
+  }, [driver, traces, pixels, signal, viewVersion, redraw, hover, view, readAudio, showVideo, showGuides, onScreen])
 
   const wheelHandler = useCallback((event: WheelEvent) => {
     event.preventDefault()
@@ -490,6 +493,8 @@ export function ScopePanel({ driver, traces, pixels, signal, onCursor, readAudio
   /** Left menu "Show": the video traces, and the audio band under the video. */
   const [showVideo, setShowVideo] = useState(true)
   const [showAudio, setShowAudio] = useState(false)
+  /** Left menu "Show … guidelines": the standard's line zones shaded behind the traces. */
+  const [showGuides, setShowGuides] = useState(true)
   const [cursor, setCursor] = useState<ScopeCursor>({ u: 0.5, line: 250 })
   const [frameView, setFrameView] = useState<FrameView>(FULL_FRAME)
   const [viewVersion, setViewVersion] = useState(0)
@@ -561,12 +566,15 @@ export function ScopePanel({ driver, traces, pixels, signal, onCursor, readAudio
           {hasAudio && <label className="check" title="Audio of each trace under the video (1 V peak to peak, -1.5 to -0.5 V on the scale)">
             <input type="checkbox" checked={showAudio} onChange={(event) => setShowAudio(event.target.checked)} />Show audio
           </label>}
+          <label className="check" title={`The ${driver.name} line zones shaded behind the traces: front porch, sync, breezeway, colour burst, back porch, active video`}>
+            <input type="checkbox" checked={showGuides} onChange={(event) => setShowGuides(event.target.checked)} />Show {driver.name} guidelines
+          </label>
         </div>
       </nav>
       <div className="panel-content">
         <Scope driver={driver} traces={shown} pixels={pixels} signal={signal}
           onCursor={(u, hoverLine) => { setCursor({ u, line: hoverLine }); setCursorActive(true); onCursor({ u, line: hoverLine }) }}
-          onCursorLeave={() => { setCursorActive(false); onCursor(null) }} onViewChange={setFrameView} redraw={redraw} viewVersion={viewVersion} readAudio={audioReader} showVideo={showVideo} fillHeight={maximized} />
+          onCursorLeave={() => { setCursorActive(false); onCursor(null) }} onViewChange={setFrameView} redraw={redraw} viewVersion={viewVersion} readAudio={audioReader} showVideo={showVideo} showGuides={showGuides} fillHeight={maximized} />
         <div className="scope-axis">
           <span className="scope-axis-edge">{pointLabel(driver, lineAt(driver, frameView.start))}</span>
           <div className="scope-axis-readout">
