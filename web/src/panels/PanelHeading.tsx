@@ -9,8 +9,19 @@ export function PanelHeading({ icon, title, children }: { icon: ReactNode; title
   </div>
 }
 
-/** Width a heading keeps beside the tools on one line (narrower, it shortens with an ellipsis). */
+/** Least width a heading keeps beside the tools on one line: half the bar, at least 140 px (narrower, it would wrap
+ *  or shorten with an ellipsis); a heading narrower than that on one line needs only its own width. */
 const HEADING_MIN_PX = 140
+const HEADING_MIN_SHARE = 0.5
+
+/** Width an element's content takes on one line (no wrapping, no ellipsis). */
+function oneLineWidth(element: HTMLElement): number {
+  const width = element.style.width
+  element.style.width = 'max-content'
+  const natural = element.getBoundingClientRect().width
+  element.style.width = width
+  return natural
+}
 
 /** Width an element's content takes on one line: a container (div) adds up its children and gaps (they may be wrapped
  *  now), anything else is as wide as it is. */
@@ -26,11 +37,13 @@ function naturalWidth(element: Element): number {
 
 /**
  * A panel header's bar: its heading, its tools and its corner buttons (expand / maximize / full screen, close), one
- * line when the tools fit beside the heading, all centred on it. When they do not, the heading and the corner buttons
- * keep the first line (the corner top right, as on one line) and the tools take the whole line below (wrapping).
+ * line when the tools fit beside the heading, all centred on it. When they do not (the heading would get less than
+ * half the bar), the heading and the corner buttons keep the first line (the corner top right, as on one line) and the
+ * tools take the whole line below (wrapping).
  */
 export function PanelBar({ corner, tools, children }: { corner: ReactNode; tools?: ReactNode; children: ReactNode }) {
   const barRef = useRef<HTMLDivElement>(null)
+  const headRef = useRef<HTMLDivElement>(null)
   const toolsRef = useRef<HTMLDivElement>(null)
   const cornerRef = useRef<HTMLDivElement>(null)
   const [stacked, setStacked] = useState(false)
@@ -43,7 +56,10 @@ export function PanelBar({ corner, tools, children }: { corner: ReactNode; tools
       const cornerBox = cornerRef.current
       if (!toolsBox || !cornerBox) return setStacked(false)
       const gap = parseFloat(getComputedStyle(bar).columnGap) || 0
-      setStacked(HEADING_MIN_PX + naturalWidth(toolsBox) + naturalWidth(cornerBox) + 2 * gap > bar.clientWidth)
+      const heading = headRef.current?.firstElementChild
+      const wanted = Math.max(HEADING_MIN_PX, bar.clientWidth * HEADING_MIN_SHARE)
+      const headingMin = heading instanceof HTMLElement ? Math.min(oneLineWidth(heading), wanted) : wanted
+      setStacked(headingMin + naturalWidth(toolsBox) + naturalWidth(cornerBox) + 2 * gap > bar.clientWidth)
     }
     fit()
     const observer = new ResizeObserver(fit)
@@ -51,7 +67,7 @@ export function PanelBar({ corner, tools, children }: { corner: ReactNode; tools
     return () => observer.disconnect()
   })
   return <div ref={barRef} className={`panel-bar${stacked ? ' stacked' : ''}`}>
-    <div className="panel-head">{children}</div>
+    <div ref={headRef} className="panel-head">{children}</div>
     {tools !== undefined && <div ref={toolsRef} className="panel-tools">{tools}</div>}
     <div ref={cornerRef} className="panel-corner">{corner}</div>
   </div>

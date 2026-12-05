@@ -267,8 +267,9 @@ its picture (the header then keeps only this button, ⛶ and ×; the button clos
   emulators: ▶; Copy link: chain links).
 - **Buttons:** an on / off button (PAL, sound, ▶ / ⏸ on a TV, the toolbar TV buttons, EEPROM ASCII, Scope
   maximize) has a cyan border while on; off, the default border and grey text (a muted sound: a red border). Under
-  the mouse every enabled button is drawn lighter; on touch screens no hover effect stays after a tap. On a narrow
-  screen a video panel's buttons wrap onto a second line of its header instead of overflowing it.
+  the mouse every enabled button is drawn lighter; on touch screens no hover effect stays after a tap. When a panel's
+  buttons do not fit beside its name (the name would get less than half the header), they move to a line of their own
+  below it; ⛶ / ▼ and × stay top right.
 - ☰ menu: show / hide the Firmware Loader panel, the MCU Emulator, the Scope, the **Documentation** and **About**
   (the Scope's open / closed state is remembered across reloads, local storage `analog-video-lab:scope`, open by default);
   **Sound** turns the source's sound on or off. The player's own mute button changes it too, and this
@@ -832,7 +833,7 @@ Served from `public/`, so it can be edited (or mounted in Docker) without a rebu
 | HLS (`.m3u8`) | hls.js on MSE, with audio. If the audio cannot be decoded (fatal media error, e.g. AAC in VS Code's Electron), that stream restarts video only, with a fragment loader that hides the audio streams in each TS segment; native HLS only without MSE. |
 | Local file | Converted with FFmpeg WASM: `scale` + `pad` to 720×576 (lanczos), `setsar` 64:45, 25 fps, H.264 ultrafast CRF 18, audio AAC 160 kbit/s (no audio where the browser cannot decode AAC). |
 
-Remote media must allow **CORS**, otherwise its pixels cannot be read (the status bar says so). Browsers cannot
+Remote media must allow **CORS**, otherwise its pixels cannot be read (a status message says so). Browsers cannot
 send the `#EXTVLCOPT` headers some playlists need (origin, referrer, user agent) nor play ClearKey DRM.
 
 ### Test cards
@@ -907,8 +908,10 @@ web/
    ├─ SourcePresetSelect.tsx memoized preset dropdown
    └─ panels/
       ├─ panelChrome.ts      shared props of movable / closable panels
-      ├─ PanelHeading.tsx    a page panel's heading: icon, name, description
-      ├─ icons.tsx           the app's SVG icons (TV, chip, scope, document, info, run, play / pause, warning, sound, link)
+      ├─ PanelHeading.tsx    a page panel's heading (icon, name, description); PanelBar: every panel's header layout
+      ├─ StatusToast.tsx     status messages: a card sliding up from the bottom, time bar, ×
+      ├─ icons.tsx           the app's SVG icons (TV, chip, scope, document, info, run, play / pause, warning, sound, link,
+      │                      source)
       ├─ VideoPanel.tsx      Source TV / TV screen panel
       ├─ sourceView.ts       the Source TV's signal toggles (PAL on / off, Color / B&W) → SourceSignal
       ├─ ScopePanel.tsx      frame scope, range bar, readouts

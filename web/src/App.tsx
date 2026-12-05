@@ -96,7 +96,9 @@ function App() {
   const [sourcePresets, setSourcePresets] = useState<SourcePreset[]>([])
   /** The original panel's player: plays the source and is sampled for the firmware. */
   const [sourceVideo, setSourceVideo] = useState<HTMLVideoElement | null>(null)
-  const [status, setStatus] = useState('Loading firmware…')
+  /** The last status message; `id` counts them, so the same message again shows the toast again. */
+  const [status, setStatusEntry] = useState({ message: 'Loading firmware…', id: 0 })
+  const setStatus = useCallback((message: string) => setStatusEntry((last) => ({ message, id: last.id + 1 })), [])
   const [conversionProgress, setConversionProgress] = useState(0)
   const [converting, setConverting] = useState(false)
   /** Synchronous guards: a second click arrives before React re-renders. */
@@ -273,7 +275,7 @@ function App() {
       }
       if (DEFAULT_FIRMWARE) await load([{ folder: DEFAULT_FIRMWARE, boards: {} }], autoStartRef.current)
     })()
-  }, [])
+  }, [setStatus])
 
   const setSource = async (file: File) => {
     if (convertingRef.current) return
@@ -442,7 +444,7 @@ function App() {
       video.pause()
       detach()
     }
-  }, [sourceUrl, sourceVideo, driver])
+  }, [sourceUrl, sourceVideo, driver, setStatus])
 
   // The first click or key press after the autoplay fallback muted the source turns the sound on; the
   // player's own mute button switches the Sound setting.
@@ -732,7 +734,7 @@ function App() {
   }
 
   return <main>
-    <header className="topbar"><div><button className="mark" aria-label="About" onClick={() => setOverlay('about')}><DancingLogo className="mark-logo" still label="Analog Video Lab logo" /></button><div><h1>Analog TV Video Lab</h1><p>TV Simulator · Osciloscope · MCU Emulator · AV Processor</p></div></div>
+    <header className="topbar"><div><button className="mark" aria-label="About" onClick={() => setOverlay('about')}><DancingLogo className="mark-logo" still label="Analog Video Lab logo" /></button><div><h1>Analog TV Video Lab</h1><p>CVBS Emulator · Osciloscope · AVR Emulator · AV Processor</p></div></div>
       <div className="app-menu" ref={menuRef}>
         {/* Any click or key press on the page lets the sound play (this button is only the hint where to click). */}
         {awaitingGesture && wantsSound && <button className="sound-hint" title="The browser holds the sound back until the page is clicked" onClick={() => setAwaitingGesture(false)}>
@@ -791,8 +793,8 @@ function App() {
 
     {shown.flatMap((id, index) => [dropSlotLine(index), sections[id]])}
     {dropSlotLine(shown.length)}
-    {/* Remounted per message: each one slides up again with a full time bar. */}
-    <StatusToast key={status} message={status} />
+    {/* Remounted per new message: it slides up with a full time bar (the same message again restarts it). */}
+    <StatusToast key={status.message} message={status.message} id={status.id} />
   </main>
 }
 
