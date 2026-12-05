@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react'
 import type { ConnectEncoder } from '../lab/useSourceEncoder'
 import type { RenderMessage, RenderReply } from '../video-driver/renderWorker'
 import type { SourceSignal, VideoStandardDriver } from '../video-driver/videoDriver'
 import { isImageUrl } from '../videoSource'
-import { PlayPauseIcon, TvIcon, WarningIcon } from './icons'
+import { PlayPauseIcon, SourceIcon, TvIcon, WarningIcon } from './icons'
 import { sourceSignalOf, type SourceView } from './sourceView'
 
 export type PanelView = { displayMode: 'raw' | 'tv'; colorMode: 'bw' | 'color' }
@@ -24,6 +24,8 @@ const SOURCE_TV_VIEW: PanelView = { displayMode: 'tv', colorMode: 'color' }
 export type ScreenAspect = '4:3' | '16:9'
 /** The shape of the source media, one object per media loaded (each load sets every screen's shape, even the same). */
 export type MediaShape = { readonly aspect: ScreenAspect }
+/** The Source TV's Select source menu: open or not, its toggle, and what it holds (the app's source controls). */
+export type SourceMenu = { open: boolean; onToggle: () => void; content: ReactNode }
 const ASPECT_RATIO: Record<ScreenAspect, number> = { '4:3': 4 / 3, '16:9': 16 / 9 }
 /** The shape nearest to a picture's (the geometric mean of 4:3 and 16:9 between them). */
 const nearestAspect = ({ width, height }: { width: number; height: number }): ScreenAspect =>
@@ -323,6 +325,7 @@ export function VideoPanel({
   onSourceVideo,
   mediaShape,
   onMediaShape,
+  sourceMenu,
 }: {
   title: string
   driver: VideoStandardDriver
@@ -375,6 +378,8 @@ export function VideoPanel({
   mediaShape: MediaShape
   /** Original panel: the shape of each media it loads (the nearest to its size). */
   onMediaShape?: (shape: MediaShape) => void
+  /** Original panel: the Select source menu (presets, link, file), opened over the picture by its header button. */
+  sourceMenu?: SourceMenu
 }) {
   /** Screen shape: the source media's on each load (4:3 until one says otherwise); the button changes it. */
   const [aspect, setAspect] = useState<ScreenAspect>(mediaShape.aspect)
@@ -412,10 +417,30 @@ export function VideoPanel({
     else void screenRef.current?.requestFullscreen().catch(() => undefined)
   }
 
+  /** The Select source menu is open: the header keeps only its button, full screen and close. */
+  const selecting = sourceMenu?.open ?? false
+
   return <section className={`video-panel ${isOriginal ? 'original' : 'tv'}${closed ? ' closed' : ''}${dropSide ? ` tv-drop-${dropSide}` : ''}`} aria-hidden={closed || undefined}
     style={{ '--screen-ratio': ASPECT_RATIO[aspect] } as CSSProperties} {...dropProps}>
-    <header {...headerProps}><span className="panel-title">{grip && <span className="row-grip" aria-label="Move the video row" {...grip} title="Drag to move the video row up or down">⠿</span>}<TvIcon className="panel-icon" /><span>{title}</span></span><div className="panel-tools">{level && <button className={`panel-warning ${level}`} aria-label={`${title}: ${warningSummary(sync, notes, driver)}`} title={`${warningSummary(sync, notes, driver)} — click for details`} onClick={() => setNotesOpen(true)}><WarningIcon /></button>}{view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} aspect={aspect} onAspect={setAspect} />}{onSourceViewChange && <SourceViewToggles view={sourceView} driver={driver} onChange={onSourceViewChange} aspect={aspect} onAspect={setAspect} />}{audio && <AudioToggle title={title} audio={audio} />}{run && <RunButton title={title} run={run} />}{document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}{onClose && <button className="panel-close" aria-label={`Close ${title}`} title={closeTitle ?? `Close ${title} (reopen it from its TV button on the toolbar)`} onClick={onClose}>×</button>}</div></header>
+    <header {...headerProps}>
+      <span className="panel-title">{grip && <span className="row-grip" aria-label="Move the video row" {...grip} title="Drag to move the video row up or down">⠿</span>}<TvIcon className="panel-icon" /><span>{title}</span></span>
+      <div className="panel-tools">
+        {!selecting && <>
+          {level && <button className={`panel-warning ${level}`} aria-label={`${title}: ${warningSummary(sync, notes, driver)}`} title={`${warningSummary(sync, notes, driver)} — click for details`} onClick={() => setNotesOpen(true)}><WarningIcon /></button>}
+          {view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} aspect={aspect} onAspect={setAspect} />}
+          {onSourceViewChange && <SourceViewToggles view={sourceView} driver={driver} onChange={onSourceViewChange} aspect={aspect} onAspect={setAspect} />}
+          {audio && <AudioToggle title={title} audio={audio} />}
+          {run && <RunButton title={title} run={run} />}
+        </>}
+        {sourceMenu && <button className="panel-source" aria-pressed={selecting} aria-label="Select source"
+          title={selecting ? 'Close the source selection' : 'Select source: a preset, a link or a local file'} onClick={sourceMenu.onToggle}><SourceIcon /></button>}
+        {document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}
+        {onClose && <button className="panel-close" aria-label={`Close ${title}`} title={closeTitle ?? `Close ${title} (reopen it from its TV button on the toolbar)`} onClick={onClose}>×</button>}
+      </div>
+    </header>
     <div className="screen" ref={screenRef} onDoubleClick={isOriginal && !encodedSource ? undefined : toggleFullscreen}>
+      {/* Over the top of the picture; a double-click in it is no full screen request. */}
+      {selecting && <div className="source-menu" role="group" aria-label="Select source" onDoubleClick={(event) => event.stopPropagation()}>{sourceMenu?.content}</div>}
       {encodedSource && <ScreenCanvas screen={SOURCE_SCREEN} title={title} driver={driver} driverName={driverName} pixels={pixels}
         displayMode={SOURCE_TV_VIEW.displayMode} colorMode={SOURCE_TV_VIEW.colorMode} signal={signal} onEncoder={onConnectEncoder} onFps={setScreenFps} onNotes={setNotes} onSync={setSync} />}
       {isOriginal && stillUrl

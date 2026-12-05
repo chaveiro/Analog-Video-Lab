@@ -69,17 +69,23 @@ boards and firmware of the repository and how to add one are described in
 
 ### Toolbar
 
-Left to right (on phones the presets and the open link box take their own rows). A video file can be dropped
-anywhere on the toolbar. Status messages appear in the top bar and fade out after 5 s.
+Left to right. A video file can be dropped anywhere on the toolbar. Status messages appear in the top bar and fade
+out after 5 s. The source is chosen in the Source TV (its **Select source** menu, below).
 
 | Control | What it does |
 |---|---|
-| **TV button** (left) | Shows or hides the Source TV together with the source controls below. |
-| **Preset dropdown** | Entries of `public/config/sources.json` and its M3U playlists, grouped; picking one loads it at once. |
-| **Url** | Opens the link box: any http(s) video, `.m3u8` (HLS) or image link, played as is (**Load**, or Enter; **×** or Esc closes it). A typed local path (`K:\…\clip.mov`, `/home/…`) opens the file picker, since pages cannot read local paths. |
-| **File** | Pick a local video file; it is converted in the browser (FFmpeg WASM) to 720×576, 25 fps, PAL pixel aspect, and played. While converting, the progress box shows **Cancel**. |
+| **TV button** (left) | Shows or hides the Source TV. |
 | **Load Firmware / Start Emulation / Reset Emulation** | Follows the context, with an icon for each (folder, ▶, ↺): with no firmware loaded it glows and opens the Firmware Loader as the first panel of the page (moved there if needed, expanded); with one loaded, starts every emulator; while any runs, resets them all (flash and EEPROM reload on the next start). Each TV's ▶ / ⏸ runs or pauses its own. |
 | **TV1, TV2, …** (right) | One per TV screen of the loaded firmware: shows or hides that screen. |
+
+**Select source** (the Source TV's header button, an arrow into a screen, left of ⛶): opens a menu over the top of
+its picture (the header then keeps only this button, ⛶ and ×; the button closes it again); choosing a source closes it:
+
+| Control | What it does |
+|---|---|
+| **Preset dropdown** | Entries of `public/config/sources.json` and its M3U playlists, grouped; picking one loads it at once. |
+| **Url** | Opens the link box: any http(s) video, `.m3u8` (HLS) or image link, played as is (**Load**, or Enter; **×** or Esc closes it). A typed local path (`K:\…\clip.mov`, `/home/…`) opens the file picker, since pages cannot read local paths. |
+| **File** | Pick a local video file; it is converted in the browser (FFmpeg WASM) to 720×576, 25 fps, PAL pixel aspect, and played. While converting, the progress box (in the toolbar) shows **Cancel**. |
 
 ### Video panels
 
@@ -126,8 +132,8 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   the window below where the video row starts (the top bar, toolbar and any panel above it are measured as they
   change; at least 40% of the window): in a wide cell (e.g. a single screen in a large window) it is narrowed to fit
   and centred.
-- **Showing and hiding the screens:** the TV button at the left of the toolbar (before the presets) shows or hides
-  the Source TV together with the source controls (presets, **Url**, **File**); on the right of the toolbar one TV button per screen of the loaded firmware (**TV1**, **TV2**, …)
+- **Showing and hiding the screens:** the TV button at the left of the toolbar shows or hides
+  the Source TV; on the right of the toolbar one TV button per screen of the loaded firmware (**TV1**, **TV2**, …)
   shows or hides that screen. A closed Source TV keeps playing hidden (its
   player feeds the firmware); a hidden TV screen stops drawing, while its emulator, scope trace and sound go on.
 - **Removing a TV screen:** the × of a TV screen takes its program (emulator and board) out of the chain. The
@@ -251,6 +257,8 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
 
 ### Layout
 
+- **Scrolling:** the top bar (logo, status, ☰) scrolls away with the page; the toolbar then stays at the top of the
+  window.
 - **Icons:** every panel has its icon top left of its header, in the colour of its name (Firmware Loader: a chip with
   an upload arrow; MCU Emulator: a chip with ▶; Scope: a scope screen; the Source TV and the TV screens: the TV of
   the toolbar buttons; Documentation: a page; About: ⓘ), as far from the panel's top as from its left; the ☰ menu

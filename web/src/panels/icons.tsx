@@ -83,6 +83,15 @@ export function WarningIcon({ className = 'warning-icon' }: IconProps) {
   </svg>
 }
 
+/** An arrow going into a screen: select the source (a preset, a link, a file). */
+export function SourceIcon({ className = 'source-icon' }: IconProps) {
+  return <svg className={className} viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4"
+    strokeLinecap="round" strokeLinejoin="round">
+    <path d="M6 3h7.5a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H6" />
+    <path d="M1.5 8h8M7 5.5L9.5 8 7 10.5" />
+  </svg>
+}
+
 /** A speaker with sound waves: sound. */
 export function SoundIcon({ className = 'sound-icon' }: IconProps) {
   return <svg className={className} viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4"

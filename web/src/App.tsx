@@ -114,6 +114,8 @@ function App() {
   const [menuOpen, setMenuOpen] = useState(false)
   /** The link box is shown only after "Url" is clicked. */
   const [linkOpen, setLinkOpen] = useState(false)
+  /** The Source TV's Select source menu (presets, Url, File) is open over its picture. */
+  const [sourceMenuOpen, setSourceMenuOpen] = useState(false)
   const [scopeOpen, setScopeOpen] = useStoredFlag('analog-video-lab:scope', linkShows('scope'))
   /** Full-height panel over the page, opened from the ☰ menu (one at a time). */
   const [overlay, setOverlay] = useState<'about' | 'documentation' | null>(
@@ -331,10 +333,13 @@ function App() {
     if (linkInputRef.current) linkInputRef.current.value = url
     setSourceLink(url, presets)
   }
-  // Stable callback for the memoized dropdown; it calls the latest `pickPreset`.
+  // Stable callback for the memoized dropdown; it calls the latest `pickPreset`. Picking one closes the source menu.
   const pickPresetRef = useRef(pickPreset)
   useEffect(() => { pickPresetRef.current = pickPreset })
-  const selectPreset = useCallback((url: string) => pickPresetRef.current(url), [])
+  const selectPreset = useCallback((url: string) => {
+    pickPresetRef.current(url)
+    setSourceMenuOpen(false)
+  }, [])
   /** Entry being shown, selected in the dropdown ('' for a typed link, a file or no source). */
   const selectedPresetUrl = useMemo(
     () => sourcePresets.some((preset) => preset.url === sourceUrl) ? sourceUrl : '',
@@ -665,10 +670,31 @@ function App() {
     onClose,
   })
 
+  /** The Source TV's Select source menu: the preset list, then "Url" (the link box) and "File". A source chosen
+   *  closes the menu. */
+  const sourceControls = <>
+    <SourcePresetSelect presets={sourcePresets} value={selectedPresetUrl} disabled={converting} onSelect={selectPreset} />
+    {linkOpen
+      ? <form className="source-link" onSubmit={(event) => {
+        event.preventDefault()
+        if (!setSourceLink(new FormData(event.currentTarget).get('link')?.toString() ?? '')) return
+        setLinkOpen(false)
+        setSourceMenuOpen(false)
+      }} onKeyDown={(event) => { if (event.key === 'Escape') setLinkOpen(false) }}>
+        <button type="submit" className="load" disabled={converting}>Load</button>
+        <input ref={linkInputRef} name="link" type="text" autoFocus disabled={converting} defaultValue={sourceUrl.startsWith('blob:') ? '' : sourceUrl}
+          placeholder="Video / .m3u8 / image link or local path" aria-label="Video link" />
+        <button type="button" className="close" aria-label="Close the link box" title="Close (Esc)" onClick={() => setLinkOpen(false)}>×</button>
+      </form>
+      : <button className="source-button" disabled={converting} title="Enter a video, .m3u8 or image link" onClick={() => setLinkOpen(true)}>Url</button>}
+    <button className="source-button" disabled={converting} title="Open a local video file (or drop one on the toolbar)" onClick={() => fileInputRef.current?.click()}>File</button>
+  </>
+
   const sections: Record<SectionId, ReactNode> = {
     videos: <section key="videos" ref={panelsRef} {...dropZone('videos', 'panels')} style={{ '--columns': Math.max(1, Math.min(3, (sourceOpen ? 1 : 0) + openScreens.length)) } as CSSProperties}>
       {/* A playing source always has a sound button: its panel's (audio firmware) or else the player's (☰ Sound). */}
-      <VideoPanel title="Source TV" driver={driver} driverName={driverName} onSourceVideo={setSourceVideo} sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} sourceView={sourceView} onSourceViewChange={setSourceView} mediaShape={mediaShape} onMediaShape={setMediaShape} onConnectEncoder={sourceEncoder.connect} audio={sourceVideo ? panelAudio(SOURCE) ?? { on: soundOn, onToggle: () => setSoundOn(!soundOn) } : undefined} onClose={toggleSourceTv} closed={!sourceOpen} rasterCursor={scopeOpen && scopeCursor ? driver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} grip={dragHandle('videos')} />
+      <VideoPanel title="Source TV" driver={driver} driverName={driverName} onSourceVideo={setSourceVideo} sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} sourceView={sourceView} onSourceViewChange={setSourceView} mediaShape={mediaShape} onMediaShape={setMediaShape} onConnectEncoder={sourceEncoder.connect}
+        sourceMenu={{ open: sourceMenuOpen, onToggle: () => setSourceMenuOpen((open) => !open), content: sourceControls }} audio={sourceVideo ? panelAudio(SOURCE) ?? { on: soundOn, onToggle: () => setSoundOn(!soundOn) } : undefined} onClose={toggleSourceTv} closed={!sourceOpen} rasterCursor={scopeOpen && scopeCursor ? driver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} grip={dragHandle('videos')} />
       {openScreens.map((program) => {
         const upstream = program.chain.map((id) => loaded?.lab.programs.find((each) => each.id === id)?.name ?? id)
         return <VideoPanel key={program.id} title={program.title} driver={driver} driverName={driverName}
@@ -730,30 +756,21 @@ function App() {
     {overlay === 'about' && <AboutPanel onClose={() => setOverlay(null)} />}
     {overlay === 'documentation' && <Suspense fallback={null}><DocumentationPanel onClose={() => setOverlay(null)} onAbout={() => setOverlay('about')} /></Suspense>}
 
-    {/* Source TV button and presets first; "Url" opens the link box, "File" a file. A file can be dropped anywhere on the toolbar. */}
+    {/* Source TV button first (its Select source menu holds the presets, Url and File). A file can be dropped anywhere on the toolbar. */}
     <div className="toolbar" onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }} onDrop={(event) => {
       const file = event.dataTransfer.files[0]
       if (!file || convertingRef.current) return
       event.preventDefault()
       setSource(file)
     }}>
-      <button className="tv-toggle" aria-pressed={sourceOpen} aria-label="Source TV" title={sourceOpen ? 'Hide the Source TV and the source controls' : 'Show the Source TV and the source controls'} onClick={toggleSourceTv}><TvIcon /></button>
-      {sourceOpen && <>
-      <SourcePresetSelect presets={sourcePresets} value={selectedPresetUrl} disabled={converting} onSelect={selectPreset} />
-      {linkOpen
-        ? <form className="source-link" onSubmit={(event) => {
-          event.preventDefault()
-          if (setSourceLink(new FormData(event.currentTarget).get('link')?.toString() ?? '')) setLinkOpen(false)
-        }} onKeyDown={(event) => { if (event.key === 'Escape') setLinkOpen(false) }}>
-          <button type="submit" className="load" disabled={converting}>Load</button>
-          <input ref={linkInputRef} name="link" type="text" autoFocus disabled={converting} defaultValue={sourceUrl.startsWith('blob:') ? '' : sourceUrl}
-            placeholder="Video / .m3u8 / image link or local path" aria-label="Video link" />
-          <button type="button" className="close" aria-label="Close the link box" title="Close (Esc)" onClick={() => setLinkOpen(false)}>×</button>
-        </form>
-        : <button className="source-button" disabled={converting} title="Enter a video, .m3u8 or image link" onClick={() => setLinkOpen(true)}>Url</button>}
-      <button className="source-button" disabled={converting} title="Open a local video file (or drop one on the toolbar)" onClick={() => fileInputRef.current?.click()}>File</button>
-      </>}
-      <input ref={fileInputRef} type="file" hidden disabled={converting} accept="video/*,.avi,.mp4,.mkv,.mov" onChange={(e) => { if (e.target.files?.[0]) setSource(e.target.files[0]); e.target.value = '' }} />
+      <button className="tv-toggle" aria-pressed={sourceOpen} aria-label="Source TV" title={sourceOpen ? 'Hide the Source TV' : 'Show the Source TV'} onClick={toggleSourceTv}><TvIcon /></button>
+      <input ref={fileInputRef} type="file" hidden disabled={converting} accept="video/*,.avi,.mp4,.mkv,.mov" onChange={(e) => {
+        if (e.target.files?.[0]) {
+          setSource(e.target.files[0])
+          setSourceMenuOpen(false)
+        }
+        e.target.value = ''
+      }} />
       {converting && <div className="transport"><span>Converting {Math.round(conversionProgress * 100)}%</span>
         <button className="cancel" onClick={() => { cancelledRef.current = true; cancelConversion() }}>Cancel</button></div>}
       {anyRunning

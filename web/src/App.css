@@ -109,7 +109,12 @@ main h3 {
   }
 }
 
+/* The top bar scrolls away with the page; the toolbar then stays at the top of the window (sticky), over the
+   panels (under the ☰ menu, overlays and the maximized scope). */
 .toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   min-height: 58px;
   display: flex;
   flex-wrap: wrap;
@@ -117,6 +122,7 @@ main h3 {
   gap: 12px;
   padding: 8px 28px;
   border-bottom: 1px solid var(--line);
+  background: #0d1319;
 }
 
 .source-button {
@@ -422,9 +428,9 @@ main h3 {
     display: none;
   }
 
-  /* Full screen (⛶) and close (×): the colours of the other panels' header buttons (details toggle, close), the size
-     of the TV header's icon buttons (▶ / ⏸, 🔊 / 🔇). */
-  .video-panel header :is(.panel-fullscreen, .panel-close) {
+  /* Select source (the Source TV), full screen (⛶) and close (×): the colours of the other panels' header buttons
+     (details toggle, close), the size of the TV header's icon buttons (▶ / ⏸, 🔊 / 🔇). */
+  .video-panel header :is(.panel-source, .panel-fullscreen, .panel-close) {
     display: grid;
     place-items: center;
     height: 20px;
@@ -439,6 +445,39 @@ main h3 {
   }
   .video-panel header .panel-close {
     font-size: 16px;
+  }
+  /* A toggle: its menu open = on. */
+  .video-panel header .panel-source {
+    svg {
+      width: 13px;
+      height: 13px;
+    }
+    &[aria-pressed='true'] {
+      border-color: var(--toggle-on-border);
+      color: var(--cyan);
+    }
+  }
+
+  /* The Select source menu, over the top of the Source TV's picture: the presets on their own row, then Url / the link
+     box and File. */
+  .source-menu {
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 4;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px;
+    border-bottom: 1px solid var(--line);
+    background: rgba(13, 19, 25, 0.94);
+
+    .source-presets {
+      flex: 1 1 100%;
+    }
+    .source-link {
+      flex: 1 1 200px;
+    }
   }
 
   /* A TV screen's MCU core, as the MCU Emulator's run buttons: cyan border while paused (▶), filled cyan while
@@ -2158,13 +2197,15 @@ main h3 {
   color: var(--cyan);
 }
 
+/* Cells as wide as their content, stretched to fill the row: one row when they all fit, wrapping only when not. */
 .cpu-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 5px;
 }
 
 .cpu-metrics > div {
+  flex: 1 1 auto;
   display: grid;
   grid-template-columns: auto 1fr;
   align-items: center;
@@ -2249,13 +2290,15 @@ main h3 {
   white-space: nowrap;
 }
 
+/* As `.cpu-metrics`: the eight bits on one row when they fit. */
 .port-bits {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 3px;
 }
 
 .port-bits span {
+  flex: 1 1 auto;
   min-width: 0;
   justify-content: space-between;
 }
@@ -2718,13 +2761,15 @@ main h3 {
   font: 10px 'IBM Plex Mono', monospace;
 }
 
+/* As `.cpu-metrics`: the facts on one row when they fit. */
 .fw-facts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   margin: 0 0 10px;
 
   > div {
+    flex: 1 1 auto;
     min-width: 0;
     padding: 4px 6px;
     border: 1px solid var(--line);
@@ -2816,9 +2861,6 @@ main h3 {
 }
 
 @media (max-width: 600px) {
-  .fw-facts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .fw-programs {
     grid-template-columns: 1fr;
   }
