@@ -1,12 +1,14 @@
 import { EMPTY_TIMELINE, type OutputTimeline } from '../board-driver/outputTimeline'
+import type { EncodedFrame } from './encoderWorker'
 import { videoDriverFor } from './videoDrivers'
-import type { ColorMode, DisplayMode, SourceSignal } from './videoDriver'
+import type { ColorMode, DisplayMode, SourceInput, SourceSignal } from './videoDriver'
 
 /**
  * Renders one TV screen (the output of one firmware program, or the Source TV) on an OffscreenCanvas, off the UI
  * thread. Inputs: view settings, the screen's signal path and source pixels from the UI; output timelines straight
- * from the firmware worker over a MessageChannel (they never pass through the UI thread). The Source TV (an empty
- * signal path) needs no timelines: it draws when its source or view changes.
+ * from the firmware worker over a MessageChannel (they never pass through the UI thread); the encoded source from the
+ * page's source encoder over another. The Source TV (an empty signal path) needs no timelines: it draws when its
+ * source or view changes.
  */
 
 type WorkerScope = {
@@ -30,6 +32,8 @@ export type RenderView = {
 export type RenderMessage =
   | { type: 'canvas'; canvas: OffscreenCanvas }
   | { type: 'channel'; port: MessagePort }
+  /** The port the page's source encoder sends its frames on (`EncodedFrame`). */
+  | { type: 'encoder'; port: MessagePort }
   | { type: 'source'; pixels: ArrayBuffer | null }
   /** The screen's canvas is on screen; off screen (scrolled away, hidden) frames are not drawn. */
   | { type: 'visible'; on: boolean }
@@ -47,15 +51,25 @@ export type RenderReply = RenderLockMessage | RenderFpsMessage
 
 /** Frame rate report interval (ms). */
 const FPS_INTERVAL_MS = 1000
+/** Changed notes reach the UI at most this often (a change of vertical lock at once): a signal whose measured
+ *  departures differ frame by frame would otherwise re-render its panel on every frame. */
+const NOTES_INTERVAL_MS = 1000
 
 const scope = globalThis as unknown as WorkerScope
 let context: OffscreenCanvasRenderingContext2D | null = null
 let pixels: Uint8ClampedArray | null = null
+/** The source encoder's last frame. */
+let encoded: { driver: string; colorMode: ColorMode; frame: Float32Array } | null = null
 let view: RenderView | null = null
 let timelines: Record<string, OutputTimeline> | null = null
 let scheduled = false
 let visible = true
-let lastLock: string | undefined
+/** The lock last sent to the UI (its notes joined), when, and a later one waiting for `NOTES_INTERVAL_MS`. */
+let sentVertical: boolean | null | undefined
+let sentNotes = ''
+let sentAt = -Infinity
+let waitingLock: RenderLockMessage | null = null
+let lockTimer: ReturnType<typeof setTimeout> | undefined
 let frames = 0
 let framesSince = performance.now()
 setInterval(() => {
@@ -65,6 +79,37 @@ setInterval(() => {
   framesSince = now
 }, FPS_INTERVAL_MS)
 
+/** The screen's source: the raster for the signal model, else the encoder's frame of the view's signal and driver
+ *  (null until it comes). */
+const sourceOf = ({ signal, driver }: RenderView): SourceInput | null =>
+  signal === 'model' ? { pixels, encoded: null }
+    : encoded?.colorMode === signal && encoded.driver === driver ? { pixels: null, encoded: encoded.frame } : null
+
+const sendLock = (message: RenderLockMessage) => {
+  clearTimeout(lockTimer)
+  lockTimer = undefined
+  waitingLock = null
+  sentVertical = message.vertical
+  sentNotes = message.notes.join('\n')
+  sentAt = performance.now()
+  scope.postMessage(message)
+}
+/** The lock of the frame drawn: sent when it changes (notes at most every `NOTES_INTERVAL_MS`, the latest). */
+const reportLock = (message: RenderLockMessage) => {
+  if (message.vertical !== sentVertical) return sendLock(message)
+  if (message.notes.join('\n') === sentNotes) {
+    waitingLock = null
+    return
+  }
+  const wait = sentAt + NOTES_INTERVAL_MS - performance.now()
+  if (wait <= 0) return sendLock(message)
+  waitingLock = message
+  lockTimer ??= setTimeout(() => {
+    lockTimer = undefined
+    if (waitingLock) sendLock(waitingLock)
+  }, wait)
+}
+
 // Messages only store the latest state; a draw that runs late renders the newest frame, never a backlog.
 // Off screen nothing is drawn; coming back on screen draws the latest frame at once.
 const scheduleDraw = () => {
@@ -73,13 +118,12 @@ const scheduleDraw = () => {
   setTimeout(() => {
     scheduled = false
     if (!context || !view || (!timelines && view.chain.length > 0)) return
+    const source = sourceOf(view)
+    if (!source) return
     const chain = view.chain.map((id) => timelines?.[id] ?? EMPTY_TIMELINE)
-    const lock = videoDriverFor(view.driver).drawFrame(context, chain, pixels, view.displayMode, view.colorMode, view.screen, view.signal)
+    const lock = videoDriverFor(view.driver).drawFrame(context, chain, source, view.displayMode, view.colorMode, view.screen)
     frames++
-    const message: RenderLockMessage = { type: 'lock', vertical: lock?.vertical ?? null, notes: lock?.notes ?? [] }
-    const key = `${message.vertical}|${message.notes.join('|')}`
-    if (key !== lastLock) scope.postMessage(message)
-    lastLock = key
+    reportLock({ type: 'lock', vertical: lock?.vertical ?? null, notes: lock?.notes ?? [] })
   }, 0)
 }
 
@@ -91,8 +135,16 @@ scope.onmessage = (event) => {
       timelines = portEvent.data.timelines
       scheduleDraw()
     }
-  } else if (message.type === 'source') pixels = message.pixels ? new Uint8ClampedArray(message.pixels) : null
-  else if (message.type === 'visible') visible = message.on
+  } else if (message.type === 'encoder') {
+    message.port.onmessage = ({ data }: MessageEvent<EncodedFrame>) => {
+      encoded = { driver: data.driver, colorMode: data.colorMode, frame: new Float32Array(data.frame) }
+      scheduleDraw()
+    }
+  } else if (message.type === 'source') {
+    pixels = message.pixels ? new Uint8ClampedArray(message.pixels) : null
+    // Only the signal model draws the raster (an encoder signal draws the encoder's frames).
+    if (view?.signal !== 'model') return
+  } else if (message.type === 'visible') visible = message.on
   else view = message
   scheduleDraw()
 }

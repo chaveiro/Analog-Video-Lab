@@ -9,6 +9,7 @@ import { isCompositeDriver } from './video-driver/videoDriver'
 import { chainTimelines, SOURCE } from './lab/labConfig'
 import { DEFAULT_FIRMWARE, firmwareEntry } from './lab/manifests'
 import { storedChain, storedFirmware, useLabRuntime } from './lab/useLabRuntime'
+import { useSourceEncoder } from './lab/useSourceEncoder'
 import {
   DEFAULT_SECTION_ORDER, LINK_AUDIO, LINK_CHAIN, LINK_CLOSED, LINK_FIRMWARE, LINK_FPS, LINK_LAYOUT, LINK_MODE, LINK_OPEN, LINK_ORDER,
   LINK_REQUEST, LINK_SOURCE, LINK_VIEWS, linkShows, pageLink, type SectionId,
@@ -145,10 +146,15 @@ function App() {
   /** How the source's composite is made (the Source TV's signal toggles; this session only). */
   const [sourceView, setSourceView] = useState<SourceView>({ encoded: false, colorMode: 'color' })
   const sourceSignal = sourceSignalOf(sourceView)
-  const lab = useLabRuntime({ setStatus, uiFps, cpuStats: emulatorOpen && cpuStats, sourcePixelsRef, sourceSignal })
+  /** The standard encoder's composite of the source, made once per frame for the boards and every screen. */
+  const sourceEncoder = useSourceEncoder()
+  const lab = useLabRuntime({ setStatus, uiFps, cpuStats: emulatorOpen && cpuStats, sourcePixelsRef, sourceSignal, connectEncoder: sourceEncoder.connect })
   const { loaded, snapshot, running } = lab
   const driverName = loaded?.lab.videoDriver ?? DEFAULT_VIDEO_DRIVER
   const driver = videoDriverFor(driverName)
+  useEffect(() => {
+    if (sourceSignal !== 'model') sourceEncoder.encode(driverName, sourcePixels, sourceSignal)
+  }, [sourceEncoder, driverName, sourcePixels, sourceSignal])
   const anyRunning = Object.values(running).some(Boolean)
   /** TV screens: one per program, in screen order (tv1, tv2, ...). */
   const screens = useMemo(() => [...(loaded?.lab.programs ?? [])].sort((a, b) => tvNumber(a.output) - tvNumber(b.output)), [loaded?.lab])
@@ -632,7 +638,7 @@ function App() {
   const sections: Record<SectionId, ReactNode> = {
     videos: <section key="videos" {...dropZone('videos', 'panels')} style={{ '--columns': Math.max(1, Math.min(3, (sourceOpen ? 1 : 0) + openScreens.length)) } as CSSProperties}>
       {/* A playing source always has a sound button: its panel's (audio firmware) or else the player's (☰ Sound). */}
-      <VideoPanel title="Source TV" driver={driver} driverName={driverName} onSourceVideo={setSourceVideo} sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} sourceView={sourceView} onSourceViewChange={setSourceView} audio={sourceVideo ? panelAudio(SOURCE) ?? { on: soundOn, onToggle: () => setSoundOn(!soundOn) } : undefined} onClose={toggleSourceTv} closed={!sourceOpen} rasterCursor={scopeOpen && scopeCursor ? driver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} grip={dragHandle('videos')} />
+      <VideoPanel title="Source TV" driver={driver} driverName={driverName} onSourceVideo={setSourceVideo} sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} sourceView={sourceView} onSourceViewChange={setSourceView} onConnectEncoder={sourceEncoder.connect} audio={sourceVideo ? panelAudio(SOURCE) ?? { on: soundOn, onToggle: () => setSoundOn(!soundOn) } : undefined} onClose={toggleSourceTv} closed={!sourceOpen} rasterCursor={scopeOpen && scopeCursor ? driver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} grip={dragHandle('videos')} />
       {openScreens.map((program) => {
         const upstream = program.chain.map((id) => loaded?.lab.programs.find((each) => each.id === id)?.name ?? id)
         return <VideoPanel key={program.id} title={program.title} driver={driver} driverName={driverName}
@@ -642,7 +648,9 @@ function App() {
           sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} sourceView={sourceView}
           view={panelViews[program.id] ?? DEFAULT_VIEW} onViewChange={(view) => setPanelViews((views) => ({ ...views, [program.id]: view }))}
           audio={sourceVideo || makesSoundPath(loaded?.lab, program) ? panelAudio(program.id) : undefined}
+          run={{ running: Boolean(running[program.id]), onToggle: () => lab.toggle(program.id) }}
           onConnectRenderer={connectRenderer}
+          onConnectEncoder={sourceEncoder.connect}
           // The only TV screen unloads the firmware (nothing left in the chain).
           onClose={() => lab.removeScreen(program.id)}
           closeTitle={screens.length > 1

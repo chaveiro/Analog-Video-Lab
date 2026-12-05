@@ -369,6 +369,19 @@ main h3 {
     }
   }
 
+  /* A TV screen's MCU core (a panel-view button): play while paused, pause while running. */
+  .video-panel header .panel-view button.panel-run {
+    display: grid;
+    place-items: center;
+    min-width: 28px;
+
+    svg {
+      width: 10px;
+      height: 10px;
+      fill: currentColor;
+    }
+  }
+
   .panel-tools {
     display: flex;
     align-items: center;

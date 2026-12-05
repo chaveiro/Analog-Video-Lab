@@ -2,9 +2,9 @@ import type { BoardReply, BoardRequest, SourceBuffers } from './boardWorker'
 import type { BoardSnapshot, OutputWrites } from './avrBoard'
 import type { LabSnapshot, RunState, RuntimeProgram } from './labRuntime'
 import type { RenderTimelinesMessage } from '../video-driver/renderWorker'
-import type { EncoderReply, EncoderRequest } from '../video-driver/encoderWorker'
+import type { EncodedFrame } from '../video-driver/encoderWorker'
 import type { OutputTimeline } from '../board-driver/outputTimeline'
-import { NO_SOURCE, type ColorMode, type SourceInput, type SourceSignal } from '../video-driver/videoDriver'
+import { NO_SOURCE, type SourceInput, type SourceSignal } from '../video-driver/videoDriver'
 import { DEFAULT_VIDEO_DRIVER, videoDriverFor } from '../video-driver/videoDrivers'
 
 /**
@@ -32,6 +32,8 @@ export type LabRequest =
   | { type: 'reset' }
   /** Source frame (RGBA raster; null = no source, the default grey picture) and how its composite is made. */
   | { type: 'source'; pixels: ArrayBuffer | null; signal: SourceSignal }
+  /** The port the page's source encoder sends its frames on (`EncodedFrame`). */
+  | { type: 'encoder'; port: MessagePort }
   | { type: 'fps'; fps: number }
   | { type: 'ack' }
   /** A (re)created render worker of a TV screen (the program id it shows). */
@@ -65,10 +67,8 @@ let sourcePixels: Uint8ClampedArray | null = null
 let sourceSignal: SourceSignal = 'model'
 /** What the boards' video inputs get: the raster (signal model) or the last encoded frame. */
 let sourceInput: SourceInput = NO_SOURCE
-/** Encoder worker (made on first use): one request in flight, `encodeAgain` when a newer frame or mode waits. */
-let encoder: Worker | null = null
-let encoding = false
-let encodeAgain = false
+/** The page's source encoder's last frame (its driver and colour mode may not be the current ones). */
+let encodedFrame: EncodedFrame | null = null
 let uiFps = 25
 /** Snapshots carry the boards' CPU state (registers, ports, timers). */
 let withStatus = false
@@ -114,32 +114,13 @@ const setBoardSource = (input: SourceInput) => {
   if (!anyRunning()) requestSnapshot(true)
 }
 
-/** The boards' source from the current frame and signal: the raster at once, or the encoder's frame when it is done. */
+/** The boards' source from the current frame and signal: the raster, or the encoder's frame of this signal and driver
+ *  (until it comes, the boards keep their source). */
 const updateSource = () => {
   if (sourceSignal === 'model') setBoardSource({ pixels: sourcePixels, encoded: null })
-  else encodeSource(sourceSignal)
+  else if (encodedFrame?.colorMode === sourceSignal && encodedFrame.driver === driverName) setBoardSource({ pixels: null, encoded: new Float32Array(encodedFrame.frame) })
 }
 
-const encodeSource = (colorMode: ColorMode) => {
-  if (encoding) {
-    encodeAgain = true
-    return
-  }
-  encoding = true
-  if (!encoder) {
-    encoder = new Worker(new URL('../video-driver/encoderWorker.ts', import.meta.url), { type: 'module' })
-    encoder.onmessage = ({ data }: MessageEvent<EncoderReply>) => {
-      encoding = false
-      if (data.encoded && data.colorMode === sourceSignal) setBoardSource({ pixels: null, encoded: new Float32Array(data.encoded) })
-      if (encodeAgain && sourceSignal !== 'model') {
-        encodeAgain = false
-        encodeSource(sourceSignal)
-      }
-    }
-  }
-  const pixels = sourcePixels?.slice().buffer ?? null
-  encoder.postMessage({ type: 'encode', driver: driverName, pixels, colorMode } satisfies EncoderRequest, pixels ? [pixels] : [])
-}
 const anyRunning = () => programs.some((program) => running[program.id])
 const maxInFlight = () => STEP_SLACK + Math.max(0, ...programs.map((program) => program.chain.length))
 
@@ -345,8 +326,11 @@ scope.onmessage = ({ data: message }) => {
       driverName = message.driver
       driver = videoDriverFor(driverName)
       programs = message.programs
-      // An encoded source is the previous driver's composite: encode it again.
-      if (sourceSignal !== 'model') encodeSource(sourceSignal)
+      // An encoded source is the previous driver's composite: the boards wait for this driver's.
+      if (sourceSignal !== 'model') {
+        sourceInput = NO_SOURCE
+        updateSource()
+      }
       break
     // rewire: at once between steps, else once the steps in flight are done (no new step starts meanwhile).
     case 'rewire':
@@ -371,10 +355,19 @@ scope.onmessage = ({ data: message }) => {
       renderers.set(message.screen, message.port)
       requestSnapshot(true)
       break
-    case 'source':
+    // source: the raster goes to the boards at once (signal model); an encoded source changes with the encoder's frames.
+    case 'source': {
+      const signalChanged = message.signal !== sourceSignal
       sourcePixels = message.pixels ? new Uint8ClampedArray(message.pixels) : null
       sourceSignal = message.signal
-      updateSource()
+      if (sourceSignal === 'model' || signalChanged) updateSource()
+      break
+    }
+    case 'encoder':
+      message.port.onmessage = ({ data }: MessageEvent<EncodedFrame>) => {
+        encodedFrame = data
+        if (sourceSignal !== 'model') updateSource()
+      }
       break
     case 'fps':
       uiFps = message.fps

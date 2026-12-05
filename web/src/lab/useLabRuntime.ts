@@ -6,6 +6,7 @@ import type { LabReply, LabRequest } from '../avr-emulator/labWorker'
 import type { SourceSignal } from '../video-driver/videoDriver'
 import { firmwareEntry, readFirmwareFile } from './manifests'
 import { arrangeChain, chainEntry, orderWithLastLink, resolveLab, runtimePrograms, tvNumber, type BoardOverrides, type ChainLink, type LabConfig, type LabProgram } from './labConfig'
+import type { ConnectEncoder } from './useSourceEncoder'
 import { LINK_MODE } from '../pageLink'
 
 /**
@@ -66,7 +67,10 @@ export function eepromFromHex(text: string, size: number): Uint8Array<ArrayBuffe
   return bytes
 }
 
-export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef, sourceSignal }: {
+/** The firmware worker's subscription to the page's source encoder. */
+const ENCODER_SUBSCRIBER = 'firmware'
+
+export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef, sourceSignal, connectEncoder }: {
   setStatus: (message: string) => void
   uiFps: number
   /** The CPU stats view is open: snapshots carry the boards' CPU state (otherwise it is not taken). */
@@ -75,6 +79,8 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef, sou
   sourcePixelsRef: { readonly current: Uint8ClampedArray | null }
   /** How the source's composite is made for the boards (the Source TV's signal toggles). */
   sourceSignal: SourceSignal
+  /** Subscribes the firmware worker to the page's source encoder (the boards' encoded source). */
+  connectEncoder: ConnectEncoder
 }) {
   const [loaded, setLoadedState] = useState<LoadedFirmware | null>(null)
   /** Mirror of `loaded` for actions that run right after a load (before React re-renders). */
@@ -101,6 +107,7 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef, sou
     workerRef.current?.postMessage({ type: 'reset' } satisfies LabRequest)
     workerRef.current?.terminate()
     workerRef.current = null
+    connectEncoder(ENCODER_SUBSCRIBER, null)
     setRunning({})
     setSnapshot(null)
     setRunningEeprom(null)
@@ -141,6 +148,9 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef, sou
     post({ type: 'fps', fps: uiFpsRef.current })
     post({ type: 'details', status: cpuStatsRef.current })
     postSource(sourcePixelsRef.current)
+    const encoderChannel = new MessageChannel()
+    post({ type: 'encoder', port: encoderChannel.port1 }, [encoderChannel.port1])
+    connectEncoder(ENCODER_SUBSCRIBER, encoderChannel.port2)
     return worker
   }
 
@@ -360,10 +370,12 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef, sou
   /** Gives the firmware worker the port it pushes output timelines to a screen's render worker on. */
   const connectRenderer = (screen: string, port: MessagePort) => post({ type: 'renderer', screen, port }, [port])
 
-  /** New source frame for the boards (a copy is transferred); null = no source (the default grey picture). */
+  /** New source frame for the boards (a copy is transferred); null = no source (the default grey picture). An encoder
+   *  signal sends no raster: the boards get the page encoder's frames (the raster is sent again when the signal model
+   *  is chosen). */
   const postSource = (pixels: Uint8ClampedArray | null) => {
     if (!workerRef.current) return
-    const transfer = pixels?.slice() ?? null
+    const transfer = sourceSignalRef.current === 'model' ? pixels?.slice() ?? null : null
     post({ type: 'source', pixels: transfer?.buffer ?? null, signal: sourceSignalRef.current }, transfer ? [transfer.buffer] : [])
   }
 

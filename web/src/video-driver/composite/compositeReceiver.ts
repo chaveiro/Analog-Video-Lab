@@ -64,6 +64,9 @@ const ENCODED_START_LINES = 9.25
  *  the line sync's trailing edge (also where a burst the gate misses is searched for). */
 const MEASURE_EVERY_LINES = 24
 const BURST_SEARCH_US = 5
+/** Lines whose gate misses the burst are searched only if the frame has colour at the gates, or if a probe of every
+ *  this many of them finds a burst (a burst displaced on whole blocks of lines, e.g. early line syncs). */
+const SEARCH_PROBE = 8
 /** Back porch samples farther than this (volts) from the black level the sync tip implies (the standard's sync depth
  *  above it) are no black level and no burst (e.g. a board's pulse there): the clamp and the burst gate skip them. */
 const PORCH_RANGE_V = 0.25
@@ -461,36 +464,54 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
       gate.i = i * (2 / BURST_SAMPLES)
     }
     const blackAboveSync = levels.black - levels.syncTip
+    /** Black level each line's sync tip implies (the standard's sync depth above it), for the burst search. */
+    const lineBlacks = new Float64Array(lineCount)
+    /** Lines whose gate found no burst. */
+    const missed: number[] = []
     for (let line = 0; line < lineCount; line++) {
       const from = Math.round(syncEnds[line] + gateFrom)
       if (from + BURST_SAMPLES > count) {
         lineClamps[line] = levels.black
         continue
       }
-      // The black level the line's sync tip implies (the standard's sync depth above it).
       let tip = 0
       for (let n = lineStarts[line]; n < syncEnds[line]; n++) tip += voltage[n]
       const black = tip / Math.max(1, syncEnds[line] - lineStarts[line]) + blackAboveSync
+      lineBlacks[line] = black
       readGate(from, black)
       // Clamp: the back porch.
       lineClamps[line] = gate.level
-      if (Math.hypot(gate.q, gate.i) <= MIN_BURST) {
-        let best = from
-        let bestSize = 0
-        const last = Math.min(count, syncEnds[line] + burstSearch) - BURST_SAMPLES
-        for (let start = syncEnds[line]; start <= last; start += 2) {
-          readGate(start, black)
-          const size = Math.hypot(gate.q, gate.i)
-          if (size > bestSize) {
-            bestSize = size
-            best = start
-          }
+      burstQ[line] = gate.q
+      burstI[line] = gate.i
+      if (Math.hypot(gate.q, gate.i) <= MIN_BURST) missed.push(line)
+    }
+    /** The burst a line's gate missed, searched for over its back porch (its strongest window); true if found. */
+    const searchBurst = (line: number) => {
+      const black = lineBlacks[line]
+      let best = Math.round(syncEnds[line] + gateFrom)
+      let bestSize = 0
+      const last = Math.min(count, syncEnds[line] + burstSearch) - BURST_SAMPLES
+      for (let start = syncEnds[line]; start <= last; start += 2) {
+        readGate(start, black)
+        const size = Math.hypot(gate.q, gate.i)
+        if (size > bestSize) {
+          bestSize = size
+          best = start
         }
-        readGate(best, black)
       }
-      const { q, i } = gate
-      burstQ[line] = q
-      burstI[line] = i
+      readGate(best, black)
+      burstQ[line] = gate.q
+      burstI[line] = gate.i
+      return Math.hypot(gate.q, gate.i) > MIN_BURST
+    }
+    // Searched when the frame is in colour at the gates, or when a probe of every `SEARCH_PROBE`th missed line finds a
+    // burst: a frame without one (black and white) skips the search, whose result would be the colour killer anyway.
+    if (lineCount - missed.length >= MIN_BURST_LINES || missed.some((line, index) => index % SEARCH_PROBE === 0 && searchBurst(line))) {
+      for (const line of missed) searchBurst(line)
+    }
+    for (let line = 0; line < lineCount; line++) {
+      const q = burstQ[line]
+      const i = burstI[line]
       const size = Math.hypot(q, i)
       if (size > MIN_BURST) {
         refQ += q
@@ -522,12 +543,10 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
       const gain = acc / (levels.peakWhite - levels.black)
       const before = Math.round(usToSamples(hSyncUs))
       /** Per line at half rate (every other sample), with two zeros at each end for the low-pass: demodulated U / V,
-       *  then low-passed and through the delay line (`previous`: the line before). */
+       *  and the low-passed values before the delay line (`current`; `previous`: the line before). */
       const points = (samplesPerLine >> 1) + 1
       const rawU = new Float32Array(points + 4)
       const rawV = new Float32Array(points + 4)
-      const outU = new Float32Array(points)
-      const outV = new Float32Array(points)
       let previousU = new Float32Array(points)
       let previousV = new Float32Array(points)
       let currentU = new Float32Array(points)
@@ -543,36 +562,59 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
         const length = end - start
         const half = (length + 1) >> 1
         // Demodulate samples start, start + 2, … (stored from index 2): one subcarrier period around n (n-1..n+2) on
-        // the sample grid, sin terms on odd samples.
+        // the sample grid, sin terms on odd samples (the points of a line are all odd or all even). The period slides
+        // two samples a point.
         rawU[0] = rawU[1] = rawV[0] = rawV[1] = 0
         rawU.fill(0, half + 2)
         rawV.fill(0, half + 2)
+        const odd = start & 1
+        let before1 = signed[start - 1]
+        let at0 = signed[start]
         for (let m = 0; m < half; m++) {
           const n = start + 2 * m
-          const odd = n & 1
-          const q = 0.5 * (odd ? signed[n] + signed[n + 2] : signed[n - 1] + signed[n + 1])
-          const i = 0.5 * (odd ? signed[n - 1] + signed[n + 1] : signed[n] + signed[n + 2])
+          const after1 = signed[n + 1]
+          const after2 = signed[n + 2]
+          const q = 0.5 * (odd ? at0 + after2 : before1 + after1)
+          const i = 0.5 * (odd ? before1 + after1 : at0 + after2)
           rawU[m + 2] = (q * rotQ - i * rotI) * gain
           rawV[m + 2] = (q * rotI + i * rotQ) * gain * sign
+          before1 = after1
+          at0 = after2
         }
-        // Low-pass and delay line at half rate.
+        // One pass: low-pass (the five taps slide in registers), delay line, and every sample: the half-rate value
+        // at n, the mean of it and the next one at n + 1 (written one point behind).
+        let u0 = rawU[0], u1 = rawU[1], u2 = rawU[2], u3 = rawU[3]
+        let v0 = rawV[0], v1 = rawV[1], v2 = rawV[2], v3 = rawV[3]
+        let lastU = 0
+        let lastV = 0
         for (let m = 0; m < half; m++) {
-          const lowU = (rawU[m] + rawU[m + 4] + 4 * (rawU[m + 1] + rawU[m + 3]) + 6 * rawU[m + 2]) * CHROMA_SCALE
-          const lowV = (rawV[m] + rawV[m + 4] + 4 * (rawV[m + 1] + rawV[m + 3]) + 6 * rawV[m + 2]) * CHROMA_SCALE
+          const u4 = rawU[m + 4]
+          const v4 = rawV[m + 4]
+          const lowU = (u0 + u4 + 4 * (u1 + u3) + 6 * u2) * CHROMA_SCALE
+          const lowV = (v0 + v4 + 4 * (v1 + v3) + 6 * v2) * CHROMA_SCALE
           currentU[m] = lowU
           currentV[m] = lowV
-          outU[m] = delayed ? (lowU + previousU[m]) / 2 : lowU
-          outV[m] = delayed ? (lowV + previousV[m]) / 2 : lowV
+          const outU = Math.fround(delayed ? (lowU + previousU[m]) / 2 : lowU)
+          const outV = Math.fround(delayed ? (lowV + previousV[m]) / 2 : lowV)
+          if (m > 0) {
+            const n = start + 2 * m - 2
+            chromaU[n] = lastU
+            chromaV[n] = lastV
+            chromaU[n + 1] = (lastU + outU) / 2
+            chromaV[n + 1] = (lastV + outV) / 2
+          }
+          lastU = outU
+          lastV = outV
+          u0 = u1; u1 = u2; u2 = u3; u3 = u4
+          v0 = v1; v1 = v2; v2 = v3; v3 = v4
         }
-        // Every sample: the half-rate values and the mean of two between them.
-        for (let m = 0; m < half; m++) {
-          const n = start + 2 * m
-          chromaU[n] = outU[m]
-          chromaV[n] = outV[m]
-          if (2 * m + 1 < length) {
-            const next = m + 1 < half ? m + 1 : m
-            chromaU[n + 1] = (outU[m] + outU[next]) / 2
-            chromaV[n + 1] = (outV[m] + outV[next]) / 2
+        if (half > 0) {
+          const n = start + 2 * half - 2
+          chromaU[n] = lastU
+          chromaV[n] = lastV
+          if (2 * half - 1 < length) {
+            chromaU[n + 1] = lastU
+            chromaV[n + 1] = lastV
           }
         }
         ;[previousU, currentU] = [currentU, previousU]

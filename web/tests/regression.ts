@@ -100,14 +100,14 @@ for (const set of SETS) {
       clock = 0
       const target = canvas(w, h)
       // Twice: the second frame reuses the receivers' caches and state.
-      const locks = [0, 1].map(() => JSON.stringify(driver.drawFrame(target.context, chain, pixels, displayMode, colorMode, prefix, 'model')))
+      const locks = [0, 1].map(() => JSON.stringify(driver.drawFrame(target.context, chain, { pixels, encoded: null }, displayMode, colorMode, prefix)))
       result[`${prefix}/frame ${displayMode} ${colorMode} ${w}`] = `${digest(target.pixels())} ${locks.join(' ')}`
     }
     // The same chain on the standard encoder's source: the encoded frame through its stages, decoded.
     seed = 1
     clock = 0
     const palTarget = canvas(720, 576)
-    const palLock = JSON.stringify(driver.drawFrame(palTarget.context, chain, pixels, 'tv', 'color', `${prefix}-pal`, 'color'))
+    const palLock = JSON.stringify(driver.drawFrame(palTarget.context, chain, { pixels: null, encoded: composite.encode(pixels, 'color') }, 'tv', 'color', `${prefix}-pal`))
     result[`${prefix}/frame tv color 720 encoded source`] = `${digest(palTarget.pixels())} ${palLock}`
     let samples = ''
     for (let line = 1; line <= driver.lines; line += 3) for (let k = 0; k < 64; k++) {
@@ -126,7 +126,7 @@ for (const set of SETS) {
     seed = 1
     clock = 0
     const target = canvas(720, 576)
-    const lock = JSON.stringify(driver.drawFrame(target.context, chain, pixels, 'tv', 'color', `${prefix}-mid`, 'model'))
+    const lock = JSON.stringify(driver.drawFrame(target.context, chain, { pixels, encoded: null }, 'tv', 'color', `${prefix}-mid`))
     result[`${prefix}/frame tv color 720 mid-frame snapshot`] = `${digest(target.pixels())} ${timelineDigest(midFrame.boards[each.id].timeline)} ${lock}`
   }
 }
@@ -167,7 +167,7 @@ for (const colorMode of ['color', 'bw'] as const) {
     seed = 1
     clock = 0
     const target = canvas(720, 576)
-    const lock = JSON.stringify(driver.drawFrame(target.context, [], pixels, displayMode, 'color', `source-${colorMode}`, colorMode))
+    const lock = JSON.stringify(driver.drawFrame(target.context, [], { pixels: null, encoded: frame }, displayMode, 'color', `source-${colorMode}`))
     result[`encoder/${colorMode}/source tv ${displayMode}`] = `${digest(target.pixels())} ${lock}`
   }
 }

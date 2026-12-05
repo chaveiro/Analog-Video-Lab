@@ -1,5 +1,5 @@
 import { lastGeneratorStage, type OutputChain } from '../../board-driver/outputTimeline'
-import type { ColorMode, CompositeVideoDriver, DisplayMode, FrameContext, ReceiverLock, SourceSignal } from '../videoDriver'
+import type { ColorMode, CompositeVideoDriver, DisplayMode, FrameContext, ReceiverLock, SourceInput } from '../videoDriver'
 import { createCompositeRaster } from './compositeRaster'
 import { createCompositeReceiver, type ReceiverHead } from './compositeReceiver'
 import { createCompositeSignal } from './compositeSignal'
@@ -24,20 +24,14 @@ export function createCompositeDriver(standard: CompositeStandard): CompositeVid
   const verticalRoll = createVerticalHold(timing.lines)
   const drawMuxFrame = createMuxRenderer(timing, raster, signal, createMuxSync(timing, separator), verticalRoll)
   const receiver = createCompositeReceiver(timing, separator)
-  /** Last encoded source frame: a screen redraws it until the source or its colour mode changes. */
-  let encoded: { pixels: Uint8ClampedArray | null; colorMode: ColorMode; frame: Float32Array } | null = null
-  const encodedSource = (pixels: Uint8ClampedArray | null, colorMode: ColorMode) => {
-    if (encoded?.pixels !== pixels || encoded.colorMode !== colorMode) encoded = { pixels, colorMode, frame: signal.encode(pixels, colorMode) }
-    return encoded.frame
-  }
 
-  function drawFrame(ctx: FrameContext, chain: OutputChain, pixels: Uint8ClampedArray | null, displayMode: DisplayMode, colorMode: ColorMode, key: string, source: SourceSignal): ReceiverLock | null {
+  function drawFrame(ctx: FrameContext, chain: OutputChain, source: SourceInput, displayMode: DisplayMode, colorMode: ColorMode, key: string): ReceiverLock | null {
     const generator = lastGeneratorStage(chain)
     let head: ReceiverHead
     if (generator >= 0) head = { generator }
     // The standard encoder's source: the encoded frame through the chain's stages, decoded as a TV does.
-    else if (source !== 'model') head = { encoded: encodedSource(pixels, source) }
-    else return drawMuxFrame(ctx, chain, pixels, displayMode, colorMode, key)
+    else if (source.encoded) head = { encoded: source.encoded }
+    else return drawMuxFrame(ctx, chain, source.pixels, displayMode, colorMode, key)
     // Without vertical lock the TV view shows the frame's lines rolling, as for the mux chains.
     let roll: number | null = null
     const lock = receiver.drawFrame(ctx, chain, head, displayMode, colorMode, key, {

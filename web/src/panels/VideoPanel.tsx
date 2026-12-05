@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes } from 'react'
+import type { ConnectEncoder } from '../lab/useSourceEncoder'
 import type { RenderMessage, RenderReply } from '../video-driver/renderWorker'
 import type { SourceSignal, VideoStandardDriver } from '../video-driver/videoDriver'
 import { isImageUrl } from '../videoSource'
@@ -111,6 +112,22 @@ function AudioToggle({ title, audio }: { title: string; audio: PanelAudio }) {
   </div>
 }
 
+/** A TV screen's MCU core: running or paused, and the action that switches it. */
+export type PanelRun = { running: boolean; onToggle: () => void }
+
+/** Run / pause button of a TV screen's MCU core: shows the action (play while paused, pause while running). */
+function RunButton({ title, run }: { title: string; run: PanelRun }) {
+  return <div className="panel-view" role="group" aria-label={`${title} MCU`}>
+    <button className={`panel-run${run.running ? ' running' : ''}`} aria-pressed={run.running}
+      aria-label={run.running ? `Pause ${title}'s MCU` : `Run ${title}'s MCU`}
+      title={run.running ? `${title}'s MCU is running — click to pause it` : `${title}'s MCU is paused — click to run it`} onClick={run.onToggle}>
+      <svg viewBox="0 0 12 12" aria-hidden="true">
+        {run.running ? <path d="M2.5 1.5h2.5v9H2.5zM7 1.5h2.5v9H7z" /> : <path d="M3 1.5l7 4.5-7 4.5z" />}
+      </svg>
+    </button>
+  </div>
+}
+
 /** Warning sign: the panel-tools button shown while the TV's signal has a problem (its colour says which). */
 function WarningIcon() {
   return <svg className="warning-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -166,7 +183,7 @@ const NO_SIGNAL_DELAY_MS = 10000
  * picture rolls under a countdown (`onSync`: the panel's warning sign turns orange, then red when it runs out; the
  * picture keeps rendering, so a lock shows at once).
  */
-function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, colorMode, signal, onConnect, onFps, onNotes, onSync }: {
+function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, colorMode, signal, onConnect, onEncoder, onFps, onNotes, onSync }: {
   screen: TvScreen
   title: string
   driver: VideoStandardDriver
@@ -178,6 +195,8 @@ function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, 
   signal: SourceSignal
   /** Firmware outputs: hands the firmware worker the port for this screen's timelines. */
   onConnect?: ConnectRenderer
+  /** Subscribes the render worker to the page's source encoder (the encoded source, made once for every screen). */
+  onEncoder: ConnectEncoder
   /** Frames drawn per second, from the render worker (null: no canvas). */
   onFps: (fps: number | null) => void
   /** Where the signal departs from the standard's tolerances (empty: standard), on each change. */
@@ -205,14 +224,19 @@ function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, 
     const worker = new Worker(new URL('../video-driver/renderWorker.ts', import.meta.url), { type: 'module' })
     /** The notes last reported, joined: the panel re-renders only when they change, not on every frame. */
     let notesKey = ''
+    /** Vertical lock lost (the panel re-renders only when that changes; the countdown has its own clock). */
+    let lost = false
     worker.onmessage = ({ data }: MessageEvent<RenderReply>) => {
       if (data.type === 'fps') {
         onFps(data.fps)
         return
       }
-      const time = performance.now()
-      setLostSince((since) => data.vertical === false ? since ?? time : null)
-      setNow(time)
+      if ((data.vertical === false) !== lost) {
+        lost = !lost
+        const time = performance.now()
+        setNow(time)
+        setLostSince(lost ? time : null)
+      }
       const key = data.notes.join('\n')
       if (key !== notesKey) {
         notesKey = key
@@ -226,21 +250,28 @@ function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, 
       worker.postMessage({ type: 'channel', port: channel.port1 } satisfies RenderMessage, [channel.port1])
       onConnect(screen.id, channel.port2)
     }
+    const encoderSubscriber = `screen:${screen.id}`
+    const encoderChannel = new MessageChannel()
+    worker.postMessage({ type: 'encoder', port: encoderChannel.port1 } satisfies RenderMessage, [encoderChannel.port1])
+    onEncoder(encoderSubscriber, encoderChannel.port2)
     workerRef.current = worker
     // Off screen (scrolled away, hidden) the render worker skips drawing: no CPU for a picture nobody sees.
     const observer = new IntersectionObserver(([entry]) => worker.postMessage({ type: 'visible', on: entry?.isIntersecting ?? true } satisfies RenderMessage))
     observer.observe(canvas)
     return () => {
       observer.disconnect()
+      onEncoder(encoderSubscriber, null)
       worker.terminate()
       canvas.remove()
       workerRef.current = null
       onFps(null)
       onNotes([])
     }
-  }, [screen.id, title, driver, onConnect, onFps, onNotes])
+  }, [screen.id, title, driver, onConnect, onEncoder, onFps, onNotes])
 
   useEffect(() => {
+    // An encoder signal: the render worker draws the encoder's frames, not the raster (no copy for it).
+    if (signal !== 'model') return
     // No source: the render worker drops its frame too (default grey picture, as when the page opens).
     if (!pixels) {
       post({ type: 'source', pixels: null })
@@ -248,7 +279,7 @@ function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, 
     }
     const copy = pixels.slice()
     post({ type: 'source', pixels: copy.buffer }, [copy.buffer])
-  }, [pixels, screen.id])
+  }, [pixels, signal, screen.id])
 
   const chainKey = screen.chain.join(' ')
   useEffect(() => {
@@ -291,6 +322,7 @@ export function VideoPanel({
   view,
   onViewChange,
   audio,
+  run,
   onClose,
   closeTitle,
   closed = false,
@@ -300,6 +332,7 @@ export function VideoPanel({
   dropProps,
   dropSide = null,
   onConnectRenderer,
+  onConnectEncoder,
   onSourceVideo,
 }: {
   title: string
@@ -326,6 +359,8 @@ export function VideoPanel({
   onViewChange?: (view: PanelView) => void
   /** Audio button, when the firmware handles audio on this panel's path. */
   audio?: PanelAudio
+  /** TV screens: run / pause button of the program's MCU core. */
+  run?: PanelRun
   /** × in the header: close the panel (the Source TV: reopened from its toolbar TV button; a TV screen: removed from
    *  the chain). */
   onClose?: () => void
@@ -343,6 +378,8 @@ export function VideoPanel({
   dropSide?: 'before' | 'after' | null
   /** Hands a render worker's channel port to the firmware worker (TV screens). */
   onConnectRenderer?: ConnectRenderer
+  /** Subscribes a screen's render worker to the page's source encoder. */
+  onConnectEncoder: ConnectEncoder
   /** Original panel: receives its source `<video>` element (null when it is removed). */
   onSourceVideo?: (video: HTMLVideoElement | null) => void
 }) {
@@ -379,10 +416,10 @@ export function VideoPanel({
 
   return <section className={`video-panel ${isOriginal ? 'original' : 'tv'}${closed ? ' closed' : ''}${dropSide ? ` tv-drop-${dropSide}` : ''}`} aria-hidden={closed || undefined}
     style={{ '--screen-ratio': ASPECT_RATIO[aspect] } as CSSProperties} {...dropProps}>
-    <header {...headerProps}><span>{grip && <span className="row-grip" aria-label="Move the video row" {...grip} title="Drag to move the video row up or down">⠿</span>}{title}</span><div className="panel-tools">{level && <button className={`panel-warning ${level}`} aria-label={`${title}: ${warningSummary(sync, notes, driver)}`} title={`${warningSummary(sync, notes, driver)} — click for details`} onClick={() => setNotesOpen(true)}><WarningIcon /></button>}{view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} aspect={aspect} onAspect={setAspect} />}{onSourceViewChange && <SourceViewToggles view={sourceView} driver={driver} onChange={onSourceViewChange} aspect={aspect} onAspect={setAspect} />}{audio && <AudioToggle title={title} audio={audio} />}{document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}{onClose && <button className="panel-close" aria-label={`Close ${title}`} title={closeTitle ?? `Close ${title} (reopen it from its TV button on the toolbar)`} onClick={onClose}>×</button>}</div></header>
+    <header {...headerProps}><span>{grip && <span className="row-grip" aria-label="Move the video row" {...grip} title="Drag to move the video row up or down">⠿</span>}{title}</span><div className="panel-tools">{level && <button className={`panel-warning ${level}`} aria-label={`${title}: ${warningSummary(sync, notes, driver)}`} title={`${warningSummary(sync, notes, driver)} — click for details`} onClick={() => setNotesOpen(true)}><WarningIcon /></button>}{view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} aspect={aspect} onAspect={setAspect} />}{onSourceViewChange && <SourceViewToggles view={sourceView} driver={driver} onChange={onSourceViewChange} aspect={aspect} onAspect={setAspect} />}{audio && <AudioToggle title={title} audio={audio} />}{run && <RunButton title={title} run={run} />}{document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}{onClose && <button className="panel-close" aria-label={`Close ${title}`} title={closeTitle ?? `Close ${title} (reopen it from its TV button on the toolbar)`} onClick={onClose}>×</button>}</div></header>
     <div className="screen" ref={screenRef} onDoubleClick={isOriginal && !encodedSource ? undefined : toggleFullscreen}>
       {encodedSource && <ScreenCanvas screen={SOURCE_SCREEN} title={title} driver={driver} driverName={driverName} pixels={pixels}
-        displayMode={SOURCE_TV_VIEW.displayMode} colorMode={SOURCE_TV_VIEW.colorMode} signal={signal} onFps={setScreenFps} onNotes={setNotes} onSync={setSync} />}
+        displayMode={SOURCE_TV_VIEW.displayMode} colorMode={SOURCE_TV_VIEW.colorMode} signal={signal} onEncoder={onConnectEncoder} onFps={setScreenFps} onNotes={setNotes} onSync={setSync} />}
       {isOriginal && stillUrl
         ? <div className="bitmap-source" hidden={encodedSource}><img src={stillUrl} alt={sourceLabel} onLoad={(event) => onMediaSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} /></div>
         : isOriginal && sourceUrl && onSourceVideo
@@ -391,7 +428,7 @@ export function VideoPanel({
             ? <div className="no-signal"><b>NO SOURCE</b><span>Pick a preset, enter a link or load a video</span></div>
             : valid && screen && view && onConnectRenderer
             ? <ScreenCanvas screen={screen} title={title} driver={driver} driverName={driverName} pixels={pixels} displayMode={view.displayMode} colorMode={view.colorMode}
-              signal={signal} onConnect={onConnectRenderer} onFps={setScreenFps} onNotes={setNotes} onSync={setSync} />
+              signal={signal} onConnect={onConnectRenderer} onEncoder={onConnectEncoder} onFps={setScreenFps} onNotes={setNotes} onSync={setSync} />
             : <div className="no-signal"><b>NO SIGNAL</b><span>{idleHint}</span></div>}
 
       {(isOriginal || valid) && rasterCursor && <RasterCursor point={rasterCursor} ratio={ASPECT_RATIO[aspect]} />}

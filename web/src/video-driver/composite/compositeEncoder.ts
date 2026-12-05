@@ -40,24 +40,24 @@ function besselI0(x: number): number {
   return sum
 }
 
-/** Taps of a resampling low-pass: per output sample, its first source pixel, and the weights (DC gain 1) tap by tap:
- *  tap t of output sample i at `t × count + i` (a line is filtered one tap at a time over all its samples). */
-type Resampler = { readonly taps: number; readonly count: number; readonly first: Int32Array; readonly weights: Float64Array }
+/** Taps of a resampling low-pass: per output sample, its first source pixel, and the weights (DC gain `gain`) sample by
+ *  sample: tap t of output sample i at `i × taps + t`. */
+type Resampler = { readonly taps: number; readonly first: Int32Array; readonly weights: Float64Array }
 
 /** A resampler over `half` pixels either side of each position (in pixels) of `positions`, weighted by `kernel`. */
-function resampler(positions: Float64Array, half: number, kernel: (offset: number) => number): Resampler {
+function resampler(positions: Float64Array, half: number, gain: number, kernel: (offset: number) => number): Resampler {
   const taps = 2 * half
-  const count = positions.length
-  const first = new Int32Array(count)
-  const weights = new Float64Array(count * taps)
+  const first = new Int32Array(positions.length)
+  const weights = new Float64Array(positions.length * taps)
   positions.forEach((position, index) => {
     const from = Math.floor(position) - half + 1
     first[index] = from
+    const at = index * taps
     let sum = 0
-    for (let tap = 0; tap < taps; tap++) sum += weights[tap * count + index] = kernel(position - (from + tap))
-    for (let tap = 0; tap < taps; tap++) weights[tap * count + index] /= sum
+    for (let tap = 0; tap < taps; tap++) sum += weights[at + tap] = kernel(position - (from + tap))
+    for (let tap = 0; tap < taps; tap++) weights[at + tap] *= gain / sum
   })
-  return { taps, count, first, weights }
+  return { taps, first, weights }
 }
 
 export function createCompositeEncoder(timing: CompositeTiming, raster: CompositeRaster) {
@@ -84,12 +84,12 @@ export function createCompositeEncoder(timing: CompositeTiming, raster: Composit
     ((pictureFirst + index + 0.5) * sampleUs - active.start * lineUs) / pixelUs - 0.5)
 
   // Luma: passband to `lumaMHz`, stopband from the raster's first image; cutoff halfway, Kaiser length from the
-  // transition band (Kaiser's formulas).
+  // transition band (Kaiser's formulas). Both filters' weights include the picture range: they give volts above black.
   const lumaStopMHz = pixelMHz - encoder.lumaMHz
   const lumaCutoff = (encoder.lumaMHz + lumaStopMHz) / 2 / pixelMHz
   const kaiserBeta = 0.5842 * (STOPBAND_DB - 21) ** 0.4 + 0.07886 * (STOPBAND_DB - 21)
   const lumaHalf = Math.ceil((STOPBAND_DB - 8) / (2.285 * 2 * Math.PI * ((lumaStopMHz - encoder.lumaMHz) / pixelMHz)) / 2)
-  const lumaTaps = resampler(positions, lumaHalf, (offset) => {
+  const lumaTaps = resampler(positions, lumaHalf, pictureRange, (offset) => {
     const ratio = offset / lumaHalf
     if (Math.abs(ratio) >= 1) return 0
     const x = 2 * Math.PI * lumaCutoff * offset
@@ -97,7 +97,7 @@ export function createCompositeEncoder(timing: CompositeTiming, raster: Composit
   })
   // Colour difference: Gaussian, −3 dB at `chromaMHz` (σ in frequency = chromaMHz / √(ln 2)).
   const chromaSigma = (pixelMHz * Math.sqrt(Math.LN2)) / (2 * Math.PI * encoder.chromaMHz)
-  const chromaTaps = resampler(positions, Math.ceil(GAUSSIAN_SPAN * chromaSigma), (offset) => Math.exp(-(offset * offset) / (2 * chromaSigma * chromaSigma)))
+  const chromaTaps = resampler(positions, Math.ceil(GAUSSIAN_SPAN * chromaSigma), pictureRange, (offset) => Math.exp(-(offset * offset) / (2 * chromaSigma * chromaSigma)))
 
   /** One raster row as Y', U', V', with zeros either side (black beyond the picture): pixel j at `PAD + j`. */
   const PAD = Math.max(lumaTaps.taps, chromaTaps.taps)
@@ -140,35 +140,40 @@ export function createCompositeEncoder(timing: CompositeTiming, raster: Composit
     }
   }
 
-  /** Composite (volts) of active-line sample k of `line` from the Y' and the colour difference filtered there (the
-   *  U' or V' term of C, whichever is not zero at that sample). */
   const { black } = levels
-  function compositeVoltage(line: number, k: number, y: number, difference: number, color: boolean): number {
-    if (!color) return black + pictureRange * y
-    const phase = phaseOf(line, k)
-    return black + pictureRange * (y + (phase & 1 ? S[phase] : vSign(line) * C[phase]) * difference)
-  }
-  /** Colour difference term at the sample of `phase`: U' on odd phases, V' on even ones. */
-  const planeOf = (phase: number) => (phase & 1 ? rowU : rowV)
-
-  const COUNT = pictureEnd - pictureFirst
   const { taps: LUMA_TAPS, weights: lumaWeights } = lumaTaps
   const { taps: CHROMA_TAPS, weights: chromaWeights } = chromaTaps
   /** First tap's index in the row buffers, per active-line sample. */
   const lumaStarts = lumaTaps.first.map((first) => PAD + first)
   const chromaStarts = chromaTaps.first.map((first) => PAD + first)
-  /** Active-line sample `index` of the row buffers' line: Y', and the colour difference of `plane`. Summed tap by tap
-   *  in the order `encodeFrame` sums them, so both give the same sample. */
+  /** Active-line sample `index` of the row buffers' line, filtered (volts above black): Y', and the colour difference
+   *  of `plane`. Two chains of additions (even and odd taps; the tap counts are even) run side by side. */
   function filteredY(index: number): number {
-    let y = 0
-    for (let tap = 0; tap < LUMA_TAPS; tap++) y += lumaWeights[tap * COUNT + index] * rowY[lumaStarts[index] + tap]
-    return y
+    let even = 0
+    let odd = 0
+    for (let w = index * LUMA_TAPS, p = lumaStarts[index], end = w + LUMA_TAPS; w < end; w += 2, p += 2) {
+      even += lumaWeights[w] * rowY[p]
+      odd += lumaWeights[w + 1] * rowY[p + 1]
+    }
+    return even + odd
   }
   function filteredDifference(index: number, plane: Float64Array): number {
-    let difference = 0
-    for (let tap = 0; tap < CHROMA_TAPS; tap++) difference += chromaWeights[tap * COUNT + index] * plane[chromaStarts[index] + tap]
-    return difference
+    let even = 0
+    let odd = 0
+    for (let w = index * CHROMA_TAPS, p = chromaStarts[index], end = w + CHROMA_TAPS; w < end; w += 2, p += 2) {
+      even += chromaWeights[w] * plane[p]
+      odd += chromaWeights[w + 1] * plane[p + 1]
+    }
+    return even + odd
   }
+  /** Composite (volts) of active-line sample `index`, at grid `phase`, from the row buffers' line: Y' and, in colour,
+   *  the term of C not zero at that sample (U' sin on odd phases, V' cos on even ones, V' of sign `vSignOfLine`). */
+  function pictureVoltage(index: number, phase: number, vSignOfLine: number, color: boolean): number {
+    const y = black + filteredY(index)
+    if (!color) return y
+    return y + (phase & 1 ? S[phase] * filteredDifference(index, rowU) : vSignOfLine * C[phase] * filteredDifference(index, rowV))
+  }
+  const COUNT = pictureEnd - pictureFirst
 
   /** The frame without its picture (sync, blanking, burst, black), per colour mode: built on first use. */
   const structures = new Map<ColorMode, Float32Array>()
@@ -190,33 +195,16 @@ export function createCompositeEncoder(timing: CompositeTiming, raster: Composit
   const pictureLines = Array.from({ length: lines }, (_, index) => index + 1)
     .filter((line) => lineClass(line) === 'visible' && raster.rasterRow(line) !== null)
 
-  /** One frame of the composite of `pixels` (RGBA raster): a new array. Each picture line is filtered one tap at a
-   *  time over all its samples (no chain of dependent additions per sample). */
-  const lineY = new Float64Array(COUNT)
-  const lineDifference = new Float64Array(COUNT)
+  /** One frame of the composite of `pixels` (RGBA raster): a new array. */
   function encodeFrame(pixels: Uint8ClampedArray, colorMode: ColorMode): Float32Array {
     const frame = structure(colorMode).slice()
     const color = colorMode === 'color'
     for (const line of pictureLines) {
       loadRow(pixels, raster.rasterRow(line) as number, 0, width)
-      lineY.fill(0)
-      for (let tap = 0; tap < LUMA_TAPS; tap++) {
-        const at = tap * COUNT
-        for (let index = 0; index < COUNT; index++) lineY[index] += lumaWeights[at + index] * rowY[lumaStarts[index] + tap]
-      }
-      if (color) {
-        lineDifference.fill(0)
-        // Samples alternate between the U' and the V' term: each parity reads one plane.
-        for (let parity = 0; parity < 2; parity++) {
-          const plane = planeOf(phaseOf(line, pictureFirst + parity))
-          for (let tap = 0; tap < CHROMA_TAPS; tap++) {
-            const at = tap * COUNT
-            for (let index = parity; index < COUNT; index += 2) lineDifference[index] += chromaWeights[at + index] * plane[chromaStarts[index] + tap]
-          }
-        }
-      }
       const base = (line - 1) * samplesPerLine + pictureFirst
-      for (let index = 0; index < COUNT; index++) frame[base + index] = compositeVoltage(line, pictureFirst + index, lineY[index], lineDifference[index], color)
+      const firstPhase = phaseOf(line, pictureFirst)
+      const sign = vSign(line)
+      for (let index = 0; index < COUNT; index++) frame[base + index] = pictureVoltage(index, (firstPhase + index) & 3, sign, color)
     }
     return frame
   }
@@ -232,8 +220,7 @@ export function createCompositeEncoder(timing: CompositeTiming, raster: Composit
     const lumaFrom = lumaTaps.first[index]
     const chromaFrom = chromaTaps.first[index]
     loadRow(pixels, row, Math.min(lumaFrom, chromaFrom), Math.max(lumaFrom + LUMA_TAPS, chromaFrom + CHROMA_TAPS))
-    const difference = color ? filteredDifference(index, planeOf(phaseOf(line, k))) : 0
-    return Math.fround(compositeVoltage(line, k, filteredY(index), difference, color))
+    return Math.fround(pictureVoltage(index, phaseOf(line, k), vSign(line), color))
   }
 
   return { samplesPerLine, frameSamples, encodeFrame, sampleAt }

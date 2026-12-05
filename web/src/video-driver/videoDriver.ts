@@ -86,18 +86,17 @@ export interface VideoStandardDriver {
 
   /**
    * Renders the end of a firmware chain as a video frame. `key` names the screen (receiver state such as the
-   * vertical roll is kept per key). The source alone (`chain` empty) made by the standard's encoder (`source` not
-   * 'model') is decoded from that composite, as a TV fed by the encoder shows it. Returns the TV receiver's lock state
-   * (TV view), or null where no receiver is modelled (raw view).
+   * vertical roll is kept per key). A source made by the standard's encoder (`source.encoded`, sent by the page's
+   * source encoder) is decoded from that composite, through the chain's stages, as a TV fed by the encoder shows it.
+   * Returns the TV receiver's lock state (TV view), or null where no receiver is modelled (raw view).
    */
   drawFrame(
     ctx: FrameContext,
     chain: OutputChain,
-    pixels: Uint8ClampedArray | null,
+    source: SourceInput,
     displayMode: DisplayMode,
     colorMode: ColorMode,
     key: string,
-    source: SourceSignal,
   ): ReceiverLock | null
 }
 
