@@ -356,7 +356,7 @@ main h3 {
   gap: 6px;
 }
 
-/* Show / hide a video panel: the Source TV (left of the presets) and each TV screen (TV1, TV2, … on the right). */
+/* Show / hide a video panel: the Source TV (left) and each TV screen, named as its panel (the firmware's screen name). */
 .tv-toggle {
   display: inline-flex;
   align-items: center;
@@ -374,6 +374,12 @@ main h3 {
     width: 19px;
     height: 19px;
   }
+  span {
+    max-width: 16ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   &[aria-pressed='true'] {
     border-color: var(--toggle-on-border);
     color: var(--cyan);
@@ -382,6 +388,7 @@ main h3 {
 
 .tv-toggles {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 

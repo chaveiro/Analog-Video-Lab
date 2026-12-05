@@ -767,8 +767,8 @@ function App() {
         {screens.map((program) => {
           const open = !closedTvs[program.id]
           return <button key={program.output} className="tv-toggle" aria-pressed={open}
-            title={`${open ? 'Hide' : 'Show'} ${program.output.toUpperCase()}: ${program.title}`} onClick={() => toggleTv(program)}>
-            <TvIcon /><span>{program.output.toUpperCase()}</span>
+            title={`${open ? 'Hide' : 'Show'} ${program.title} (${program.output.toUpperCase()})`} onClick={() => toggleTv(program)}>
+            <TvIcon /><span>{program.title}</span>
           </button>
         })}
       </div>}

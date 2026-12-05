@@ -76,7 +76,7 @@ slide away. The source is chosen in the Source TV (its **Select source** menu, b
 | Control | What it does |
 |---|---|
 | **TV button** (left) | Shows or hides the Source TV. |
-| **TV1, TV2, …** (next to it) | One per TV screen of the loaded firmware: shows or hides that screen. |
+| **Screen buttons** (next to it, e.g. **Encoded**, **Decoded**) | One per TV screen of the loaded firmware, named as its panel: shows or hides that screen. |
 | **Load Firmware / Start Emulation / Reset Emulation** | Follows the context, with an icon for each (folder, ▶, ↺): with no firmware loaded it glows and opens the Firmware Loader as the first panel of the page (moved there if needed, expanded); with one loaded, starts every emulator; while any runs, resets them all (flash and EEPROM reload on the next start). Each TV's ▶ / ⏸ runs or pauses its own. |
 
 **Select source** (the Source TV's header button, an arrow into a screen, left of ⛶): opens a menu over the top of
@@ -134,7 +134,7 @@ its picture (the header then keeps only this button, ⛶ and ×; the button clos
   change; at least 40% of the window): in a wide cell (e.g. a single screen in a large window) it is narrowed to fit
   and centred.
 - **Showing and hiding the screens:** the TV button at the left of the toolbar shows or hides
-  the Source TV; right of it one TV button per screen of the loaded firmware (**TV1**, **TV2**, …)
+  the Source TV; right of it one TV button per screen of the loaded firmware, named as its panel (e.g. **Encoded**, **Decoded**)
   shows or hides that screen. A closed Source TV keeps playing hidden (its
   player feeds the firmware); a hidden TV screen stops drawing, while its emulator, scope trace and sound go on.
 - **Removing a TV screen:** the × of a TV screen takes its program (emulator and board) out of the chain. The
