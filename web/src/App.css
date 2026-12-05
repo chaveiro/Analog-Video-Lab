@@ -1019,39 +1019,7 @@ main h3 {
 .no-signal b { color: #a3b1b4; letter-spacing: 0.18em; font: 600 18px 'IBM Plex Mono', monospace; }
 .no-signal span { font-size: 11px; }
 
-/* NO SIGNAL over a still-rendering output canvas (TV view without vertical lock for 5 s). */
-.no-signal.screen-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  height: auto;
-  /* Same scanlines at 60 % opacity: the rolling picture shows through; text and button stay opaque. */
-  background: repeating-linear-gradient(0deg, rgba(8, 11, 14, 0.6) 0, rgba(8, 11, 14, 0.6) 3px, rgba(13, 18, 22, 0.6) 3px, rgba(13, 18, 22, 0.6) 6px);
-
-  b,
-  span {
-    color: #fff;
-  }
-}
-
-.no-signal .show-anyway {
-  justify-self: center;
-  margin-top: 4px;
-  padding: 6px 12px;
-  border: 1px solid #36444b;
-  border-radius: 5px;
-  background: #151d24;
-  color: #b7c5c5;
-  font-size: 11px;
-  cursor: pointer;
-
-  &:hover {
-    border-color: var(--cyan);
-    color: var(--cyan);
-  }
-}
-
-/* Countdown while the TV view has no vertical lock, before NO SIGNAL. */
+/* Countdown while the TV view has no vertical lock (then the warning sign turns red). */
 .vsync-countdown {
   position: absolute;
   top: 8px;
@@ -1068,22 +1036,43 @@ main h3 {
   pointer-events: none;
 }
 
-/* Panel tools: the TV's signal departs from the standard's tolerances (click: the window listing where). */
-.panel-warning {
+/* Panel tools: the TV's signal has a problem (click: the window describing it). White: timing outside the standard,
+   locked; orange: no vertical sync, countdown running; red, flashing: countdown over. Scoped as the header's buttons
+   (their grey would win otherwise). */
+.panels .video-panel header .panel-warning {
   display: grid;
   place-items: center;
   padding: 0;
   border: 0;
   background: none;
-  color: #e0c060;
+  color: #e8eeec;
   cursor: pointer;
 
   .warning-icon {
     width: 16px;
     height: 16px;
   }
+  &.rolling {
+    color: var(--orange);
+  }
+  &.lost {
+    color: #ff4d4d;
+    animation: warning-flash 0.8s steps(1, end) infinite;
+  }
   &:hover {
-    color: #ffd970;
+    filter: brightness(1.25);
+  }
+}
+
+@keyframes warning-flash {
+  50% {
+    opacity: 0.15;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panels .video-panel header .panel-warning.lost {
+    animation: none;
   }
 }
 

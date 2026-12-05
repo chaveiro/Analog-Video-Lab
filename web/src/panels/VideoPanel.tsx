@@ -111,7 +111,7 @@ function AudioToggle({ title, audio }: { title: string; audio: PanelAudio }) {
   </div>
 }
 
-/** Warning sign: the panel-tools button shown while the TV's signal departs from the standard's tolerances. */
+/** Warning sign: the panel-tools button shown while the TV's signal has a problem (its colour says which). */
 function WarningIcon() {
   return <svg className="warning-icon" viewBox="0 0 24 24" aria-hidden="true">
     <path d="M12 3L22 20H2z" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
@@ -119,23 +119,43 @@ function WarningIcon() {
   </svg>
 }
 
-/** Window listing where a TV's signal departs from the standard's tolerances (kept up to date while open). */
-function StandardNotesDialog({ title, driver, notes, onClose }: { title: string; driver: VideoStandardDriver; notes: readonly string[]; onClose: () => void }) {
+/** A TV's vertical hold: locked (or raw view), lost with the countdown running (the picture rolls), or lost for longer
+ *  than a TV waits (`NO_SIGNAL_DELAY_MS`). */
+type SyncState = 'locked' | 'rolling' | 'lost'
+
+/** The warning sign's state: hidden (all fine), white (timing outside the standard, locked), orange (no vertical
+ *  sync, countdown running), red, flashing (countdown over). */
+const warningLevel = (sync: SyncState, notes: readonly string[]) =>
+  sync === 'lost' ? 'lost' : sync === 'rolling' ? 'rolling' : notes.length > 0 ? 'timing' : null
+
+/** One-line description of the warning (the sign's tooltip). */
+function warningSummary(sync: SyncState, notes: readonly string[], driver: VideoStandardDriver): string {
+  if (sync === 'lost') return `No Signal, TV cannot lock onto vertical sync.`
+  if (sync === 'rolling') return 'No vertical sync, picture rolls.'
+  return `TV Locked, but signal outside the ${driver.name} standard (${notes.length} issue${notes.length > 1 ? 's' : ''}).`
+}
+
+/** Window describing the TV's signal problem: the vertical hold and where the signal departs from the standard's
+ *  tolerances (kept up to date while open). */
+function StandardNotesDialog({ title, driver, sync, notes, onClose }: { title: string; driver: VideoStandardDriver; sync: SyncState; notes: readonly string[]; onClose: () => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   useEffect(() => dialogRef.current?.showModal(), [])
-  return <dialog ref={dialogRef} className="standard-dialog" aria-labelledby="standard-dialog-title" onClose={onClose}>
-    <h3 id="standard-dialog-title">{title}: non-standard {driver.name} signal</h3>
+  return <dialog ref={dialogRef} className={`standard-dialog ${warningLevel(sync, notes) ?? 'fine'}`} aria-labelledby="standard-dialog-title" onClose={onClose}>
+    <h3 id="standard-dialog-title">{title}: {warningLevel(sync, notes) ? warningSummary(sync, notes, driver) : `standard ${driver.name} signal`}</h3>
+    {sync === 'rolling' && <p>No Signal: no vertical sync field. The picture rolls. After {NO_SIGNAL_DELAY_MS / 1000}s.</p>}
+    {sync === 'lost' && <p>No Signal: picture is still drawn, rolling.</p>}
     {notes.length > 0
       ? <>
-        <p>{driver.name} standard's tolerances not met, TV still shows what it can lock to.</p>
+        <p>{driver.name} standard's tolerances not met{sync === 'locked' ? ', the TV still locks to it' : ''}:</p>
         <ul>{notes.map((note) => <li key={note}>{note}</li>)}</ul>
       </>
-      : <p>The signal is now within the {driver.name} standard's tolerances.</p>}
+      : <p>The signal's timing is within the {driver.name} standard's tolerances.</p>}
     <button onClick={() => dialogRef.current?.close()}>Close</button>
   </dialog>
 }
 
-/** Without vertical lock, a TV shows NO SIGNAL after this long (a countdown runs until then). */
+/** Without vertical lock, a TV shows NO SIGNAL after this long: a countdown runs until then, then the warning sign
+ *  turns red. */
 const NO_SIGNAL_DELAY_MS = 10000
 
 /**
@@ -143,9 +163,10 @@ const NO_SIGNAL_DELAY_MS = 10000
  * an OffscreenCanvas: the UI thread never blocks on the per-pixel signal model, and the screens render in parallel.
  * The output timelines go from the firmware worker to the render worker over a MessageChannel (`onConnect`),
  * bypassing the UI thread. In TV view the render worker reports the receiver's vertical lock: while it is lost the
- * picture rolls under a countdown, then NO SIGNAL covers it (the canvas keeps rendering, so a lock shows at once).
+ * picture rolls under a countdown (`onSync`: the panel's warning sign turns orange, then red when it runs out; the
+ * picture keeps rendering, so a lock shows at once).
  */
-function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, colorMode, signal, onConnect, onFps, onNotes }: {
+function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, colorMode, signal, onConnect, onFps, onNotes, onSync }: {
   screen: TvScreen
   title: string
   driver: VideoStandardDriver
@@ -161,6 +182,8 @@ function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, 
   onFps: (fps: number | null) => void
   /** Where the signal departs from the standard's tolerances (empty: standard), on each change. */
   onNotes: (notes: readonly string[]) => void
+  /** The vertical hold, on each change. */
+  onSync: (sync: SyncState) => void
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const workerRef = useRef<Worker | null>(null)
@@ -168,8 +191,6 @@ function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, 
   /** When vertical lock was lost (performance.now), or null while locked / in raw view. */
   const [lostSince, setLostSince] = useState<number | null>(null)
   const [now, setNow] = useState(0)
-  /** `lostSince` of the loss the user chose to ignore ("show anyway"); a new loss shows the overlay again. */
-  const [ignoredLoss, setIgnoredLoss] = useState<number | null>(null)
 
   // The canvas is created here, not in JSX: control of a canvas can be transferred only once.
   useEffect(() => {
@@ -234,21 +255,22 @@ function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, 
     post({ type: 'view', driver: driverName, screen: screen.id, chain: chainKey ? chainKey.split(' ') : [], displayMode, colorMode, signal })
   }, [driverName, screen.id, chainKey, displayMode, colorMode, signal])
 
-  // Countdown clock while the vertical lock is lost.
+  // Countdown clock while the vertical lock is lost (until it runs out).
+  const remaining = lostSince === null ? null : Math.max(0, NO_SIGNAL_DELAY_MS - (now - lostSince))
+  const counting = remaining !== null && remaining > 0
   useEffect(() => {
-    if (lostSince === null) return
+    if (!counting) return
     const timer = setInterval(() => setNow(performance.now()), 250)
     return () => clearInterval(timer)
-  }, [lostSince])
+  }, [counting])
 
-  const remaining = lostSince === null || lostSince === ignoredLoss ? null : Math.max(0, NO_SIGNAL_DELAY_MS - (now - lostSince))
+  const sync: SyncState = remaining === null ? 'locked' : remaining > 0 ? 'rolling' : 'lost'
+  useEffect(() => onSync(sync), [sync, onSync])
+  useEffect(() => () => onSync('locked'), [onSync])
 
   return <>
     <div ref={hostRef} className="firmware-output-host" />
-    {remaining !== null && (remaining > 0
-      ? <div className="vsync-countdown" role="status">Lost Sync {Math.ceil(remaining / 1000)} s</div>
-      : <div className="no-signal screen-overlay"><b>NO SIGNAL</b><span>TV cannot lock to this signal</span>
-        <button className="show-anyway" onClick={() => setIgnoredLoss(lostSince)} title="Show anyway until lock returns and is lost again">Ignore</button></div>)}
+    {counting && <div className="vsync-countdown" role="status">Lost Sync {Math.ceil(remaining / 1000)} s</div>}
   </>
 }
 
@@ -337,6 +359,9 @@ export function VideoPanel({
   /** Where the TV screen's signal departs from the standard's tolerances (empty: standard), and its window. */
   const [notes, setNotes] = useState<readonly string[]>([])
   const [notesOpen, setNotesOpen] = useState(false)
+  /** The TV's vertical hold (`locked` while not drawing), and the warning sign it gives with the notes. */
+  const [sync, setSync] = useState<SyncState>('locked')
+  const level = warningLevel(sync, notes)
   const signal = sourceSignalOf(sourceView)
   /** The Source TV shows the standard encoder's signal as a TV decodes it (its player plays on, hidden). */
   const encodedSource = isOriginal && sourceView.encoded && sourceUrl !== ''
@@ -354,10 +379,10 @@ export function VideoPanel({
 
   return <section className={`video-panel ${isOriginal ? 'original' : 'tv'}${closed ? ' closed' : ''}${dropSide ? ` tv-drop-${dropSide}` : ''}`} aria-hidden={closed || undefined}
     style={{ '--screen-ratio': ASPECT_RATIO[aspect] } as CSSProperties} {...dropProps}>
-    <header {...headerProps}><span>{grip && <span className="row-grip" aria-label="Move the video row" {...grip} title="Drag to move the video row up or down">⠿</span>}{title}</span><div className="panel-tools">{notes.length > 0 && <button className="panel-warning" aria-label={`${title}: non-standard ${driver.name} signal`} title={`Non-standard ${driver.name} signal — click for details`} onClick={() => setNotesOpen(true)}><WarningIcon /></button>}{view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} aspect={aspect} onAspect={setAspect} />}{onSourceViewChange && <SourceViewToggles view={sourceView} driver={driver} onChange={onSourceViewChange} aspect={aspect} onAspect={setAspect} />}{audio && <AudioToggle title={title} audio={audio} />}{document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}{onClose && <button className="panel-close" aria-label={`Close ${title}`} title={closeTitle ?? `Close ${title} (reopen it from its TV button on the toolbar)`} onClick={onClose}>×</button>}</div></header>
+    <header {...headerProps}><span>{grip && <span className="row-grip" aria-label="Move the video row" {...grip} title="Drag to move the video row up or down">⠿</span>}{title}</span><div className="panel-tools">{level && <button className={`panel-warning ${level}`} aria-label={`${title}: ${warningSummary(sync, notes, driver)}`} title={`${warningSummary(sync, notes, driver)} — click for details`} onClick={() => setNotesOpen(true)}><WarningIcon /></button>}{view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} aspect={aspect} onAspect={setAspect} />}{onSourceViewChange && <SourceViewToggles view={sourceView} driver={driver} onChange={onSourceViewChange} aspect={aspect} onAspect={setAspect} />}{audio && <AudioToggle title={title} audio={audio} />}{document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}{onClose && <button className="panel-close" aria-label={`Close ${title}`} title={closeTitle ?? `Close ${title} (reopen it from its TV button on the toolbar)`} onClick={onClose}>×</button>}</div></header>
     <div className="screen" ref={screenRef} onDoubleClick={isOriginal && !encodedSource ? undefined : toggleFullscreen}>
       {encodedSource && <ScreenCanvas screen={SOURCE_SCREEN} title={title} driver={driver} driverName={driverName} pixels={pixels}
-        displayMode={SOURCE_TV_VIEW.displayMode} colorMode={SOURCE_TV_VIEW.colorMode} signal={signal} onFps={setScreenFps} onNotes={setNotes} />}
+        displayMode={SOURCE_TV_VIEW.displayMode} colorMode={SOURCE_TV_VIEW.colorMode} signal={signal} onFps={setScreenFps} onNotes={setNotes} onSync={setSync} />}
       {isOriginal && stillUrl
         ? <div className="bitmap-source" hidden={encodedSource}><img src={stillUrl} alt={sourceLabel} onLoad={(event) => onMediaSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} /></div>
         : isOriginal && sourceUrl && onSourceVideo
@@ -366,7 +391,7 @@ export function VideoPanel({
             ? <div className="no-signal"><b>NO SOURCE</b><span>Pick a preset, enter a link or load a video</span></div>
             : valid && screen && view && onConnectRenderer
             ? <ScreenCanvas screen={screen} title={title} driver={driver} driverName={driverName} pixels={pixels} displayMode={view.displayMode} colorMode={view.colorMode}
-              signal={signal} onConnect={onConnectRenderer} onFps={setScreenFps} onNotes={setNotes} />
+              signal={signal} onConnect={onConnectRenderer} onFps={setScreenFps} onNotes={setNotes} onSync={setSync} />
             : <div className="no-signal"><b>NO SIGNAL</b><span>{idleHint}</span></div>}
 
       {(isOriginal || valid) && rasterCursor && <RasterCursor point={rasterCursor} ratio={ASPECT_RATIO[aspect]} />}
@@ -378,6 +403,6 @@ export function VideoPanel({
         : [[`${screen?.output.toUpperCase() ?? ''} · ${driver.formatLabel}`, valid && screenFps !== null ? `${screenFps.toFixed(1)} fps` : null].filter(Boolean).join(' · '),
           firmware].filter(Boolean).join('\n')}
     </div>
-    {notesOpen && <StandardNotesDialog title={title} driver={driver} notes={notes} onClose={() => setNotesOpen(false)} />}
+    {notesOpen && <StandardNotesDialog title={title} driver={driver} sync={sync} notes={notes} onClose={() => setNotesOpen(false)} />}
   </section>
 }

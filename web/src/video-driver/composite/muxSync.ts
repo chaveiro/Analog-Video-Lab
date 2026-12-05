@@ -214,7 +214,9 @@ export function createMuxSync(timing: CompositeTiming, separator: SyncSeparator)
     const fields = separator.fieldSyncs(pulses, lineUs)
     const spacings = fields.map((field, index) => ((fields[(index + 1) % fields.length].start - field.start + frameUs) % frameUs || frameUs) / lineUs)
     const vertical = fields.length > 0 && spacings.every(separator.fieldSpacingHolds)
-    const notes = separator.compliance(pulses, fields, spacings, measureLineTiming(chain))
+    // Measured on whole cycles: a duration on the edge of its tolerance (the source's 52 µs active line) may read a
+    // cycle off.
+    const notes = separator.compliance(pulses, fields, spacings, measureLineTiming(chain), 1 / ticksPerUs)
 
     const lines = new Uint8Array(LINES + 1)
     const offsets = new Float32Array(LINES + 1)

@@ -104,9 +104,8 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   the mux switching of the boards on its signal path (from the source to that program), or, for a board that makes
   its own signal (the Phasor), decoded from its composite by a colour PAL receiver model. It shows NO SIGNAL
   until the program drives a connected mux input. In **TV** view, when the receiver has no vertical lock (field sync not
-  standard, e.g. the encoded signal), the picture rolls under a 10 s countdown and then a semi-transparent NO SIGNAL
-  covers it (the picture keeps rendering underneath); **Ignore, show anyway** hides it until the lock returns and is
-  lost again. It disappears as soon as the lock returns.
+  standard, e.g. the encoded signal), the picture rolls under a 10 s countdown (**Lost Sync N s**); the picture keeps
+  rendering, and the warning sign (below) says how the lock stands.
 - **Audio / Muted** (next to **Color / B&W**): when a board of the loaded firmware has an audio driver (CV11, V5,
   V6), the Source TV
   and every TV screen whose signal path has one get their own sound button. The source's audio follows the video
@@ -145,13 +144,15 @@ anywhere on the toolbar. Status messages appear in the top bar and fade out afte
   line sync that comes early or late (within 8 µs, e.g. the V41 encoder v2's blocks 2.4 µs early) is
   followed like a TV's horizontal AFC does: those lines shift by that offset, steadily. **Raw** is
   never moved.
-- **Warning sign** (TV screens, first of the panel tools): the signal departs from the standard (the tolerances in
+- **Warning sign** (first of the panel tools), its colour the screen's state: hidden when all is fine; **white** when
+  locked but the timing is outside the standard; **orange** while the vertical sync is lost (the countdown runs);
+  **red, flashing** once the countdown has run out (a TV would show NO SIGNAL; the picture is still drawn). Hovering
+  gives a one-line description. The standard's tolerances (in
   `palStandard.ts`, next to each duration: 4.5–4.9 µs line syncs, 2.25–2.45 µs equalizing and 27.2–27.4 µs broad
   pulses; 5 equalizing + 5 broad + 5 equalizing pulses per field sync, interlaced 312.5-line fields; on picture
   lines a 1.2–1.52 µs front porch, a 2.02–2.48 µs burst when there is one, a 52–52.3 µs active line). Clicking it
-  opens a window listing how (e.g. the Phasor: progressive 312-line fields, 30 µs broad pulses, 6 pre-equalizing
-  pulses; the V41 encoder: a 0.3 µs front porch, a 52.9 µs active line), with a Close button (or Esc). The TV still
-  shows what it can lock to.
+  opens a window with the vertical hold and every departure from them (e.g. the Phasor: progressive 312-line fields,
+  30 µs broad pulses, 6 pre-equalizing pulses), with a Close button (or Esc).
 - The label under each picture gives the source (preset, kind, host, raster) or, on a TV screen, the output format
   with the frames its render worker draws per second (TV1 · PAL 625 / 50i · 720×576 · 25.0 fps; at most the UI
   refresh rate, 0 while paused or off screen), then the firmware, program and board it shows (TV Cabo V41 Encoder +
