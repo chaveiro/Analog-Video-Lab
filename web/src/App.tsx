@@ -70,14 +70,21 @@ const storeSource = (url: string) => {
   try { localStorage.setItem(SOURCE_KEY, url) } catch { /* storage unavailable */ }
 }
 
-/** Which panels are heard (panel id → on), remembered in this browser so a reload starts with the same sound. */
+/** Which panels are heard (panel id → on) and for which firmware (`LabConfig.entry.folder`, a chain's folders joined;
+ *  `*` = whichever loads first: a page link's choice). Remembered in this browser so a reload starts with the same
+ *  sound; another firmware starts from its defaults (a choice made for one, e.g. the Source TV heard with V41, would
+ *  otherwise add a second heard panel to another, e.g. the Phasor's music). */
+type Audible = { readonly firmware: string | null; readonly audible: Record<string, boolean> }
 const AUDIBLE_KEY = 'analog-video-lab:audible'
-const storedAudible = (): Record<string, boolean> => {
-  if (LINK_MODE) return LINK_AUDIO ? { [SOURCE]: LINK_AUDIO === SOURCE, [LINK_AUDIO]: LINK_AUDIO !== 'none' } : {}
+const storedAudible = (): Audible => {
+  if (LINK_MODE) return { firmware: '*', audible: LINK_AUDIO ? { [SOURCE]: LINK_AUDIO === SOURCE, [LINK_AUDIO]: LINK_AUDIO !== 'none' } : {} }
   try {
-    const value = JSON.parse(localStorage.getItem(AUDIBLE_KEY) ?? '{}') as unknown
-    return value && typeof value === 'object' ? value as Record<string, boolean> : {}
-  } catch { return {} }
+    const value = JSON.parse(localStorage.getItem(AUDIBLE_KEY) ?? '{}') as Partial<Audible> | null
+    // Older entries (a plain panel map, no firmware) are dropped.
+    return typeof value?.firmware === 'string' && value.audible && typeof value.audible === 'object'
+      ? { firmware: value.firmware, audible: value.audible }
+      : { firmware: null, audible: {} }
+  } catch { return { firmware: null, audible: {} } }
 }
 
 /** Move `dragged` to drop slot `slot` of the shown sections (slot i = before shown[i], the last one = at the end);
@@ -150,9 +157,10 @@ function App() {
       window.removeEventListener('resize', update)
     }
   }, [])
-  /** Source TV shown (closed, it stays on the page hidden: its player keeps feeding the firmware); the source
-   *  controls of the toolbar are shown with it. Hidden at first when the page link names a firmware. */
-  const [sourceOpen, setSourceOpen] = useState(linkShows('source'))
+  /** Source TV shown. Closed, it stays on the page hidden while a firmware takes the source (its player feeds the
+   *  boards), else it is unloaded (`sourceActive`). Remembered in this browser (closed stays closed after a reload);
+   *  a page link says it instead. */
+  const [sourceOpen, setSourceOpen] = useStoredFlag('analog-video-lab:source-tv', linkShows('source'))
   /** TV screens closed with their ×, by program id; reopened from the toolbar TV buttons. */
   const [closedTvs, setClosedTvs] = useState<Record<string, boolean>>(() => Object.fromEntries([...LINK_CLOSED].map((id) => [id, true])))
   const [uiFps, setUiFps] = useState<UiFps>(LINK_FPS !== null && UI_FPS_VALUES.includes(LINK_FPS) ? LINK_FPS as UiFps : 25)
@@ -198,14 +206,25 @@ function App() {
   })
   const connectRenderer = useCallback((screen: string, port: MessagePort) => connectRendererRef.current(screen, port), [])
 
-  /** Sound per panel (SOURCE or a program id): the source audio through the firmware's audio stages. */
-  const [audible, setAudible] = useState<Record<string, boolean>>(storedAudible)
+  /** Sound per panel (SOURCE or a program id): the source audio through the firmware's audio stages; the stored
+   *  choice applies only to the firmware it was made for. */
+  const [audibleState, setAudibleState] = useState<Audible>(storedAudible)
+  const firmwareKey = loaded?.lab.entry.folder ?? null
+  const audible = useMemo(() => audibleState.firmware === firmwareKey || audibleState.firmware === '*' ? audibleState.audible : {},
+    [audibleState, firmwareKey])
+  const setAudible = useCallback((next: Record<string, boolean>) => setAudibleState({ firmware: firmwareKey, audible: next }), [firmwareKey])
   useEffect(() => {
-    if (LINK_MODE) return
-    try { localStorage.setItem(AUDIBLE_KEY, JSON.stringify(audible)) } catch { /* storage unavailable */ }
-  }, [audible])
+    if (LINK_MODE || audibleState.firmware === null) return
+    try { localStorage.setItem(AUDIBLE_KEY, JSON.stringify(audibleState)) } catch { /* storage unavailable */ }
+  }, [audibleState])
   /** The scope shows audio traces (keeps the audio chains running even when muted). */
   const [scopeAudio, setScopeAudio] = useState(false)
+  /** A program's video input is the source (its chain starts there): the boards need the source's frames, and an
+   *  audio firmware its sound. */
+  const sourceUsed = useMemo(() => loaded?.lab.programs.some((program) => program.manifest.input === SOURCE) ?? false, [loaded?.lab])
+  /** The Source TV is loaded (its player plays and is sampled): shown, or needed by the firmware. Otherwise it is
+   *  unloaded to save resources (also when the page opens with it hidden); its TV button loads it again. */
+  const sourceActive = sourceOpen || sourceUsed
   const { readAudio } = useLabAudio({ video: sourceVideo, lab: loaded?.lab, snapshot, driver, audible, sound: soundOn, scopeAudio: scopeOpen && scopeAudio })
   const withAudio = useMemo(() => audioPanels(loaded?.lab), [loaded?.lab])
   // A page link naming the heard panel: that one only (the defaults would add another, e.g. a sound generator's).
@@ -214,7 +233,7 @@ function App() {
     if (!LINK_AUDIO || linkAudioAppliedRef.current || withAudio.size === 0) return
     linkAudioAppliedRef.current = true
     setAudible(Object.fromEntries([...withAudio].map((panel) => [panel, panel === LINK_AUDIO])))
-  }, [withAudio])
+  }, [withAudio, setAudible])
   const panelAudio = (panel: string) => withAudio.has(panel) ? {
     on: audible[panel] ?? defaultAudible(panel, loaded?.lab),
     onToggle: () => {
@@ -400,8 +419,8 @@ function App() {
       setStatus(message)
     }
 
-    // No source yet: nothing to sample (the default source comes from the config presets).
-    if (!sourceUrl) return
+    // No source yet, or the Source TV unloaded (hidden and not needed): nothing to sample.
+    if (!sourceUrl || !sourceActive) return
 
     // Still frame: an image link (e.g. a test card).
     if (isImageUrl(sourceUrl)) {
@@ -473,7 +492,7 @@ function App() {
       video.pause()
       detach()
     }
-  }, [sourceUrl, sourceVideo, driver, setStatus])
+  }, [sourceUrl, sourceVideo, driver, setStatus, sourceActive])
 
   // The first click or key press after the autoplay fallback muted the source turns the sound on; the
   // player's own mute button switches the Sound setting.
@@ -522,18 +541,20 @@ function App() {
   const menuAction = (action: () => void) => () => { action(); setMenuOpen(false) }
   /** ☰ Copy link: the current set-up as a page link (see pageLink.ts), to the clipboard. */
   const copyLink = () => {
-    const heardPanel = [...withAudio].find((panel) => heard(panel))
+    // An unloaded Source TV (closed, no firmware takes the source) plays nothing: the link names no source and does
+    // not make it the heard panel.
+    const heardPanel = [...withAudio].find((panel) => (sourceActive || panel !== SOURCE) && heard(panel))
     const url = pageLink({
       links: loaded?.links ?? [],
       order: loaded?.order ?? null,
       open: [firmwareOpen && 'firmware', emulatorOpen && 'emulator', scopeOpen && 'scope', sourceOpen && 'source'].filter((name): name is string => Boolean(name)),
       closed: screens.filter((program) => closedTvs[program.id]).map((program) => program.id),
-      source: sourceUrl,
+      source: sourceActive ? sourceUrl : '',
       views: Object.fromEntries(screens.flatMap((program) => panelViews[program.id] ? [[program.id, panelViews[program.id]]] : [])),
       audio: withAudio.size ? heardPanel ?? 'none' : null,
       layout: sectionOrder,
     })
-    const local = sourceUrl.startsWith('blob:') ? ' (the local file is not in it)' : ''
+    const local = sourceActive && sourceUrl.startsWith('blob:') ? ' (the local file is not in it)' : ''
     navigator.clipboard.writeText(url)
       .then(() => setStatus(`Link to this set-up copied${local}`))
       .catch(() => window.prompt('Copy this link', url))
@@ -726,9 +747,10 @@ function App() {
 
   const sections: Record<SectionId, ReactNode> = {
     videos: <section key="videos" ref={panelsRef} {...dropZone('videos', 'panels')} style={{ '--columns': Math.max(1, Math.min(3, (sourceOpen ? 1 : 0) + openScreens.length)) } as CSSProperties}>
-      {/* A playing source always has a sound button: its panel's (audio firmware) or else the player's (☰ Sound). */}
-      <VideoPanel title="Source TV" driver={driver} driverName={driverName} onSourceVideo={setSourceVideo} sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} sourceView={sourceView} onSourceViewChange={setSourceView} mediaShape={mediaShape} onMediaShape={setMediaShape} onConnectEncoder={sourceEncoder.connect}
-        sourceMenu={{ open: sourceMenuOpen, onToggle: () => setSourceMenuOpen((open) => !open), content: sourceControls, attention: !sourceLive, failed: sourceFailed }} audio={sourceVideo ? panelAudio(SOURCE) ?? { on: soundOn, onToggle: () => setSoundOn(!soundOn) } : undefined} onClose={toggleSourceTv} closed={!sourceOpen} rasterCursor={scopeOpen && scopeCursor ? driver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} grip={dragHandle('videos')} />
+      {/* A playing source always has a sound button: its panel's (audio firmware) or else the player's (☰ Sound).
+          Hidden and not needed, it is not on the page at all (no player): see `sourceActive`. */}
+      {sourceActive && <VideoPanel title="Source TV" driver={driver} driverName={driverName} onSourceVideo={setSourceVideo} sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} sourceView={sourceView} onSourceViewChange={setSourceView} mediaShape={mediaShape} onMediaShape={setMediaShape} onConnectEncoder={sourceEncoder.connect}
+        sourceMenu={{ open: sourceMenuOpen, onToggle: () => setSourceMenuOpen((open) => !open), content: sourceControls, attention: !sourceLive, failed: sourceFailed }} audio={sourceVideo ? panelAudio(SOURCE) ?? { on: soundOn, onToggle: () => setSoundOn(!soundOn) } : undefined} onClose={toggleSourceTv} closed={!sourceOpen} rasterCursor={scopeOpen && scopeCursor ? driver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} grip={dragHandle('videos')} />}
       {openScreens.map((program) => {
         const upstream = program.chain.map((id) => loaded?.lab.programs.find((each) => each.id === id)?.name ?? id)
         return <VideoPanel key={program.id} title={program.title} driver={driver} driverName={driverName}

@@ -123,8 +123,9 @@ Load Firmware):
   path: a TV screen plays it through the audio driver of every board on its path (scrambled on *Encoded*,
   descrambled on *Decoded*). A board that makes its own sound (the Phasor's music) needs no source: its screen has
   a sound button and is the one heard by default. One panel is heard at a time: the Source TV at first, and unmuting another panel mutes
-  the rest, so the sound is never doubled. The choice is remembered in this browser (local storage
-  `analog-video-lab:audible`), so after a reload with **Auto-start emulators** the same panel (e.g. *Decoded*) is
+  the rest, so the sound is never doubled. The choice is remembered in this browser for that firmware (local storage
+  `analog-video-lab:audible`; another firmware starts from its own default, e.g. the Phasor's music), so after a
+  reload with **Auto-start emulators** the same panel (e.g. *Decoded*) is
   heard again (browsers keep audio paused until the first click on the page; while a screen should be heard, a
   pulsing **🔇 Click to enable sound** button in the toolbar, left of the run button, shows it until any click or key press on the page). ☰ **Sound** stays the master switch (switching a panel's audio on
   turns it on). Boards without audio (V41,
@@ -137,15 +138,19 @@ Load Firmware):
   and centred.
 - **Showing and hiding the screens:** the TV button at the left of the toolbar shows or hides
   the Source TV; right of it one TV button per screen of the loaded firmware, named as its panel (e.g. **Encoded**, **Decoded**)
-  shows or hides that screen. A closed Source TV keeps playing hidden (its
-  player feeds the firmware); a hidden TV screen stops drawing, while its emulator, scope trace and sound go on.
+  shows or hides that screen. A closed Source TV keeps playing hidden while a firmware takes the source as its
+  video input (its player feeds the boards); otherwise it is unloaded (no player, no sampling) and its TV button
+  loads it again. Shown or closed is remembered in this browser (a page link's `open` says it instead), so a page
+  opened with it closed does not load it either. A hidden TV screen stops drawing, while its emulator, scope trace and
+  sound go on.
 - **Removing a TV screen:** the × of a TV screen takes its program (emulator and board) out of the chain. The
   screens left form one linear chain in their order (the TV on its right is then fed by the one on its left) and are
   renumbered. Only the boards' inputs and outputs change: the emulators are not reset (running ones run on with
   their state, flash images and EEPROMs included). The × of the only TV screen unloads the firmware (no emulator,
   no TV screen), and the page then opens without firmware until one is loaded. Loading the firmware again from the
   Firmware Loader restores a removed one; the removal is
-  remembered in this browser with the firmware (a reload keeps it) and **☰ Copy link** keeps it in `order=`. The Source TV's × only hides it.
+  remembered in this browser with the firmware (a reload keeps it) and **☰ Copy link** keeps it in `order=`. The Source TV's × hides it (and unloads it when
+  no firmware takes the source).
 - **TV** behaves like a receiver, with a real TV's tolerances (one sync separator for every TV screen,
   `video-driver/composite/syncSeparator.ts`; the numbers are the standard's `receiver` block): line syncs 3.5–6.5 µs,
   any sync-level pulse of 20 µs or more counts as a broad pulse (the vertical integrator), field syncs (groups of broad
@@ -298,7 +303,8 @@ Load Firmware):
     controls), `documentation` (or `docs`), `about`, `all` (the first four) or `none`. Without it a firmware link
     shows only the TV screens, any other link every panel.
   - `closed=<program id>,...` TV screens hidden with their toolbar TV button; `view=<program id>:<tv|raw>-<color|bw>,...` TV
-    views; `audio=<source|program id|none>` the panel heard; `source=<url>` the source link; `layout=<sections>` the
+    views; `audio=<source|program id|none>` the panel heard; `source=<url>` the source link (left out while the Source TV is unloaded: closed, with no firmware taking the
+    source; neither is it then the heard panel); `layout=<sections>` the
     page panels' order (`firmware,emulator,videos,scope`); `fps=<n>` the UI refresh rate (only read: **Copy link**
     leaves it out).
   - E.g. `#firmware=phasor&open=all` starts the Phasor with the four page panels shown.
