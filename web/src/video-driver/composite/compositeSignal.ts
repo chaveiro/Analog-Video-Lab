@@ -10,13 +10,10 @@ import { CLEAN, type CleanPart, type CompositeTiming } from './compositeTiming'
  * The composite signal of the source, and through board stages: the only voltage model of the lab's source side.
  * Scope traces and readouts (`signalAt`) and the boards' video inputs (`inputVoltageAtCycle`) use it, so a readout
  * always equals the plotted trace and what the firmware's comparator sees. The source is the signal model (picture
- * luminance and the selected standard's model burst) or the standard's encoder (`compositeEncoder.ts`).
+ * luminance and the standard's burst, the encoder's: `timing.burstVoltage`) or the standard's encoder
+ * (`compositeEncoder.ts`).
  */
 
-/** Real subcarrier radians per line of the selected composite standard (PAL = 2π × 283.75). */
-export function subcarrierRadiansPerLine(standard: { colour: { subcarrierPerLine: number } }): number {
-  return 2 * Math.PI * standard.colour.subcarrierPerLine
-}
 /** Mid grey used when no source raster is available. */
 export const DEFAULT_LUMINANCE = 0.46
 /** Source luminance named as peak white / black from these. */
@@ -38,11 +35,10 @@ const INVERTED_LEVEL: Record<SignalLevel, SignalLevel> = {
 export type CompositeSignal = ReturnType<typeof createCompositeSignal>
 
 export function createCompositeSignal(timing: CompositeTiming, raster: CompositeRaster) {
-  const { standard, lineCycles, frameCycles, lineZone, cleanPartAt } = timing
+  const { standard, lineCycles, frameCycles, lineZone, cleanPartAt, samplesPerLine, sampleOf, burstVoltage } = timing
   const { levels } = standard
   const luma = standard.colour.luma
   const encoder = createCompositeEncoder(timing, raster)
-  const { samplesPerLine } = encoder
 
   const normalizeVoltage = (voltage: number) => clamp((voltage - levels.syncTip) / (levels.peakWhite - levels.syncTip), 0, 1)
 
@@ -90,24 +86,23 @@ export function createCompositeSignal(timing: CompositeTiming, raster: Composite
     return (pixels[offset] * luma.r + pixels[offset + 1] * luma.g + pixels[offset + 2] * luma.b) / 255
   }
 
-  /** Clean composite voltage of a part: `burstSine` = the model subcarrier there, `luminance` (0..1) of the picture. */
-  function cleanVoltage(part: CleanPart, burstSine: number, luminance: number): number {
+  /** Clean composite voltage of a part: `burst` = the burst's voltage there (`timing.burstVoltage`), `luminance` (0..1)
+   *  of the picture. */
+  function cleanVoltage(part: CleanPart, burst: number, luminance: number): number {
     switch (part) {
       case CLEAN.sync: return levels.syncTip
-      case CLEAN.burst: return levels.blanking + levels.burstAmplitude * burstSine
+      case CLEAN.burst: return burst
       case CLEAN.black: return levels.black
       case CLEAN.picture: return levels.black + clamp(luminance, 0, 1) * (levels.peakWhite - levels.black)
       default: return levels.blanking
     }
   }
 
-  const burstSineAt = (u: number) => Math.sin(u * subcarrierRadiansPerLine(standard))
-
   /** Clean composite: the source signal at the first board's video input (and its 4051 `video` input). */
   function cleanSignalAt(line: number, u: number, luminance: number): SignalSample {
     const zone = lineZone(u)
     const part = cleanPartAt(line, u, zone)
-    const voltage = cleanVoltage(part, part === CLEAN.burst ? burstSineAt(u) : 0, luminance)
+    const voltage = cleanVoltage(part, part === CLEAN.burst ? burstVoltage(line, sampleOf(u)) : 0, luminance)
     if (part === CLEAN.sync) return sample('sync-tip', 'sync', voltage)
     if (part !== CLEAN.picture) return sample(zone, CLEAN_LEVEL[part], voltage)
     const y = clamp(luminance, 0, 1)
@@ -120,7 +115,7 @@ export function createCompositeSignal(timing: CompositeTiming, raster: Composite
     const line = Math.floor(frameCycle / lineCycles) + 1
     const u = (frameCycle % lineCycles) / lineCycles
     const part = cleanPartAt(line, u, lineZone(u))
-    return cleanVoltage(part, part === CLEAN.burst ? burstSineAt(u) : 0, part === CLEAN.picture ? luminanceAt(pixels, line, u) : 0)
+    return cleanVoltage(part, part === CLEAN.burst ? burstVoltage(line, sampleOf(u)) : 0, part === CLEAN.picture ? luminanceAt(pixels, line, u) : 0)
   }
 
   /**
@@ -152,7 +147,7 @@ export function createCompositeSignal(timing: CompositeTiming, raster: Composite
   function encodedSignalAt(line: number, u: number, pixels: Uint8ClampedArray | null, colorMode: ColorMode): SignalSample {
     const zone = lineZone(u)
     const part = cleanPartAt(line, u, zone)
-    const voltage = encoder.sampleAt(sourcePixels(pixels), colorMode, line, Math.min(samplesPerLine - 1, Math.floor(u * samplesPerLine)))
+    const voltage = encoder.sampleAt(sourcePixels(pixels), colorMode, line, sampleOf(u))
     if (part === CLEAN.sync) return sample('sync-tip', 'sync', voltage)
     if (part !== CLEAN.picture) return sample(zone, CLEAN_LEVEL[part], voltage)
     return sample(zone, dcLevel(voltage), voltage)

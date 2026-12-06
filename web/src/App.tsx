@@ -117,6 +117,14 @@ function App() {
   const [menuOpen, setMenuOpen] = useState(false)
   /** The Source TV's Select source menu (presets, URL, File) is open over its picture. */
   const [sourceMenuOpen, setSourceMenuOpen] = useState(false)
+  /** The source a frame was read from (an image's pixels, or a video's first sampled frame): while it is the current
+   *  source, the source plays. Until then the Select source button asks for attention, and the menu stays open. */
+  const [liveUrl, setLiveUrl] = useState<string | null>(null)
+  const sourceLive = sourceUrl !== '' && liveUrl === sourceUrl
+  /** The source that failed to load (bad link, unreadable pixels, media or HLS error; '' = a file whose conversion
+   *  failed): while it is the current source and nothing shows, the Select source button has a red border. */
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  const sourceFailed = failedUrl === sourceUrl && !sourceLive
   const [scopeOpen, setScopeOpen] = useStoredFlag('analog-video-lab:scope', linkShows('scope'))
   /** Full-height panel over the page, opened from the ☰ menu (one at a time). */
   const [overlay, setOverlay] = useState<'about' | 'documentation' | null>(
@@ -293,6 +301,8 @@ function App() {
       setSourceUrl('')
       setSourceLabel('')
       setConversionProgress(0)
+      // A cancelled conversion is no failure.
+      setFailedUrl(cancelledRef.current ? null : '')
       setStatus(cancelledRef.current
         ? `Conversion of ${file.name} cancelled`
         : error instanceof Error ? error.message : `Media conversion failed: ${String(error)}`)
@@ -317,6 +327,11 @@ function App() {
       setStatus('Enter an http(s) video, .m3u8 or image link, or a local file path')
       return false
     }
+    // The source already showing: nothing to reload (the effect below would not run again to close the menu).
+    if (url.href === sourceUrl) {
+      if (sourceLive) setSourceMenuOpen(false)
+      return true
+    }
     if (sourceUrl.startsWith('blob:')) URL.revokeObjectURL(sourceUrl)
     setSourceUrl(url.href)
     storeSource(url.href)
@@ -334,13 +349,10 @@ function App() {
     if (linkInputRef.current) linkInputRef.current.value = url
     setSourceLink(url, presets)
   }
-  // Stable callback for the memoized dropdown; it calls the latest `pickPreset`. Picking one closes the source menu.
+  // Stable callback for the memoized dropdown; it calls the latest `pickPreset` (the menu closes once it shows).
   const pickPresetRef = useRef(pickPreset)
   useEffect(() => { pickPresetRef.current = pickPreset })
-  const selectPreset = useCallback((url: string) => {
-    pickPresetRef.current(url)
-    setSourceMenuOpen(false)
-  }, [])
+  const selectPreset = useCallback((url: string) => pickPresetRef.current(url), [])
   /** Entry being shown, selected in the dropdown ('' for a typed link, a file or no source). */
   const selectedPresetUrl = useMemo(
     () => sourcePresets.some((preset) => preset.url === sourceUrl) ? sourceUrl : '',
@@ -377,6 +389,16 @@ function App() {
       setSourcePixels(null)
       postSourceRef.current(null)
     }
+    /** The new source shows: the Select source menu closes (a failed one keeps it open). */
+    const live = () => {
+      setLiveUrl(sourceUrl)
+      setSourceMenuOpen(false)
+    }
+    /** The new source failed: the Select source button turns red (until a source shows). */
+    const failed = (message: string) => {
+      setFailedUrl(sourceUrl)
+      setStatus(message)
+    }
 
     // No source yet: nothing to sample (the default source comes from the config presets).
     if (!sourceUrl) return
@@ -385,11 +407,12 @@ function App() {
     if (isImageUrl(sourceUrl)) {
       loadImagePixels(sourceUrl, driver).then((pixels) => {
         if (cancelled) return
-        if (!pixels) setStatus('Cannot read the image pixels: load error, or the link does not allow cross-origin (CORS) access')
+        if (!pixels) failed('Cannot read the image pixels: load error, or the link does not allow cross-origin (CORS) access')
         setSourcePixels(pixels)
         if (pixels) {
           sourcePixelsRef.current = pixels.slice()
           postSourceRef.current(pixels)
+          live()
         }
       })
       return () => { cancelled = true }
@@ -397,7 +420,13 @@ function App() {
 
     const video = sourceVideo
     if (!video) return () => { cancelled = true }
-    const detach = attachVideoSource(video, sourceUrl, (message) => setStatus(message))
+    const detach = attachVideoSource(video, sourceUrl, failed)
+    // A media error (bad link, unsupported format), also after it showed: nothing plays any more.
+    const lost = () => {
+      setLiveUrl(null)
+      setFailedUrl(sourceUrl)
+    }
+    video.addEventListener('error', lost)
     const sampleCanvas = document.createElement('canvas')
     sampleCanvas.width = driver.rasterWidth
     sampleCanvas.height = driver.rasterHeight
@@ -415,8 +444,9 @@ function App() {
           sourcePixelsRef.current = pixels
           setSourcePixels(pixels)
           postSourceRef.current(pixels)
+          if (lastFrameTime < 0) live()
         } catch {
-          setStatus('Cannot read video pixels: the link does not allow cross-origin (CORS) access')
+          failed('Cannot read video pixels: the link does not allow cross-origin (CORS) access')
           return
         }
         lastFrameTime = video.currentTime
@@ -439,6 +469,7 @@ function App() {
     requestAnimationFrame(sample)
     return () => {
       cancelled = true
+      video.removeEventListener('error', lost)
       video.pause()
       detach()
     }
@@ -671,7 +702,8 @@ function App() {
     onClose,
   })
 
-  /** The Source TV's Select source menu, one labelled row each: Preset (dropdown), URL (text box, Load), File (Open). */
+  /** The Source TV's Select source menu, one labelled row each: Preset (dropdown), URL (text box, Load), File (Open).
+   *  It closes once the chosen source shows (Esc closes it at once). */
   const sourceControls = <>
     <div className="source-preset">
       <span className="source-link-label">Preset</span>
@@ -679,8 +711,7 @@ function App() {
     </div>
     <form className="source-link" onSubmit={(event) => {
       event.preventDefault()
-      if (!setSourceLink(new FormData(event.currentTarget).get('link')?.toString() ?? '')) return
-      setSourceMenuOpen(false)
+      setSourceLink(new FormData(event.currentTarget).get('link')?.toString() ?? '')
     }} onKeyDown={(event) => { if (event.key === 'Escape') setSourceMenuOpen(false) }}>
       <span className="source-link-label">URL</span>
       <input ref={linkInputRef} name="link" type="text" disabled={converting} defaultValue={sourceUrl.startsWith('blob:') ? '' : sourceUrl}
@@ -697,7 +728,7 @@ function App() {
     videos: <section key="videos" ref={panelsRef} {...dropZone('videos', 'panels')} style={{ '--columns': Math.max(1, Math.min(3, (sourceOpen ? 1 : 0) + openScreens.length)) } as CSSProperties}>
       {/* A playing source always has a sound button: its panel's (audio firmware) or else the player's (☰ Sound). */}
       <VideoPanel title="Source TV" driver={driver} driverName={driverName} onSourceVideo={setSourceVideo} sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} sourceView={sourceView} onSourceViewChange={setSourceView} mediaShape={mediaShape} onMediaShape={setMediaShape} onConnectEncoder={sourceEncoder.connect}
-        sourceMenu={{ open: sourceMenuOpen, onToggle: () => setSourceMenuOpen((open) => !open), content: sourceControls }} audio={sourceVideo ? panelAudio(SOURCE) ?? { on: soundOn, onToggle: () => setSoundOn(!soundOn) } : undefined} onClose={toggleSourceTv} closed={!sourceOpen} rasterCursor={scopeOpen && scopeCursor ? driver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} grip={dragHandle('videos')} />
+        sourceMenu={{ open: sourceMenuOpen, onToggle: () => setSourceMenuOpen((open) => !open), content: sourceControls, attention: !sourceLive, failed: sourceFailed }} audio={sourceVideo ? panelAudio(SOURCE) ?? { on: soundOn, onToggle: () => setSoundOn(!soundOn) } : undefined} onClose={toggleSourceTv} closed={!sourceOpen} rasterCursor={scopeOpen && scopeCursor ? driver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} grip={dragHandle('videos')} />
       {openScreens.map((program) => {
         const upstream = program.chain.map((id) => loaded?.lab.programs.find((each) => each.id === id)?.name ?? id)
         return <VideoPanel key={program.id} title={program.title} driver={driver} driverName={driverName}
@@ -736,9 +767,6 @@ function App() {
   return <main>
     <header className="topbar"><div><button className="mark" aria-label="About" onClick={() => setOverlay('about')}><DancingLogo className="mark-logo" still label="Analog Video Lab logo" /></button><div><h1>Analog TV Video Lab</h1><p>CVBS Emulator · AVR Emulator · Oscilloscope · AV Processor</p></div></div>
       <div className="app-menu" ref={menuRef}>
-        {/* Any click or key press on the page lets the sound play (this button is only the hint where to click). */}
-        {awaitingGesture && wantsSound && <button className="sound-hint" title="The browser holds the sound back until the page is clicked" onClick={() => setAwaitingGesture(false)}>
-          <b aria-hidden="true">🔇</b><span>Click to enable sound</span></button>}
         <button className="config-menu" aria-label="Menu" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>☰</button>
         {menuOpen && <div className="menu-popup" role="menu">
           <button role="menuitemcheckbox" aria-checked={firmwareOpen} onClick={menuAction(() => setFirmwareOpen((open) => !open))}><ChipIcon mark="load" className="menu-icon" />Firmware Loader</button>
@@ -775,18 +803,20 @@ function App() {
         })}
       </div>}
       <input ref={fileInputRef} type="file" hidden disabled={converting} accept="video/*,.avi,.mp4,.mkv,.mov" onChange={(e) => {
-        if (e.target.files?.[0]) {
-          setSource(e.target.files[0])
-          setSourceMenuOpen(false)
-        }
+        // Converted, then played: the menu closes once it shows.
+        if (e.target.files?.[0]) setSource(e.target.files[0])
         e.target.value = ''
       }} />
       {converting && <div className="transport"><span>Converting {Math.round(conversionProgress * 100)}%</span>
         <button className="cancel" onClick={() => { cancelledRef.current = true; cancelConversion() }}>Cancel</button></div>}
+      {/* Any click or key press on the page lets the sound play (this button is only the hint where to click). */}
+      {awaitingGesture && wantsSound && <button className="sound-hint" title="The browser holds the sound back until the page is clicked" onClick={() => setAwaitingGesture(false)}>
+        <b aria-hidden="true">🔇</b><span>Click to enable sound</span></button>}
       {anyRunning
         ? <button className="run" onClick={lab.reset} title="Reset every emulator (firmware and EEPROM reload on the next start); pause each one with its TV's ⏸ button"><RunIcon action="reset" />Reset Emulation</button>
         : loaded
-          ? <button className="run" onClick={() => lab.start()} title="Start every emulator of the loaded firmware"><RunIcon action="start" />Start Emulation</button>
+          // Loaded, nothing running (no auto-start): it glows too.
+          ? <button className="run attention" onClick={() => lab.start()} title="Start every emulator of the loaded firmware"><RunIcon action="start" />Start Emulation</button>
           // Nothing to run yet: it glows until a firmware is loaded.
           : <button className="run attention" onClick={openFirmwareLoader} title="No firmware loaded: open the Firmware Loader (at the top of the page)"><RunIcon action="load" />Load Firmware</button>}
     </div>

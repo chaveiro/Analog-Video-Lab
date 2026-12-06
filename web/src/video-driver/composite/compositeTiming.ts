@@ -14,6 +14,10 @@ export type CompositeTiming = ReturnType<typeof createCompositeTiming>
 export const CLEAN = { sync: 0, blanking: 1, burst: 2, black: 3, picture: 4 } as const
 export type CleanPart = (typeof CLEAN)[keyof typeof CLEAN]
 
+/** The 4 fsc sample grid's sin / cos (4 samples per subcarrier period): grid phase `p` = sample index & 3. */
+export const GRID_SIN = [0, 1, 0, -1] as const
+export const GRID_COS = [1, 0, -1, 0] as const
+
 export function createCompositeTiming(standard: CompositeStandard) {
   const { lines, lineUs, ticksPerUs } = standard
   const equalizingPulseUs = standard.equalizingPulse.us
@@ -21,6 +25,23 @@ export function createCompositeTiming(standard: CompositeStandard) {
   const halfLineUs = lineUs / 2
   const lineCycles = lineUs * ticksPerUs
   const frameCycles = lineCycles * lines
+  const { colour } = standard
+  /** Samples a line on the 4 fsc grid (PAL: 1135); sample k of line L is grid sample (L − 1) × samplesPerLine + k. */
+  const samplesPerLine = Math.round(colour.subcarrierPerLine * 4)
+  /** The grid sample holding line fraction u. */
+  const sampleOf = (u: number) => Math.min(samplesPerLine - 1, Math.floor(u * samplesPerLine))
+  /** 4 fsc grid phase of sample k of a line: the subcarrier runs on across lines (PAL: 283.75 periods a line). */
+  const phaseOf = (line: number, k: number) => ((line - 1) * samplesPerLine + k) & 3
+  /** Sign of V on a line (PAL item 10f: + on odd lines; + on every line without an alternating V). */
+  const vSign = (line: number) => (!colour.alternatingV || line & 1 ? 1 : -1)
+  const burstAngle = (colour.burstPhaseDeg * Math.PI) / 180
+  const burstU = standard.levels.burstAmplitude * Math.cos(burstAngle)
+  const burstV = standard.levels.burstAmplitude * Math.sin(burstAngle)
+  /** The burst's voltage at sample k of a line: blanking + U sin + V cos at the standard's burst phase (PAL: ±135°). */
+  const burstVoltage = (line: number, k: number) => {
+    const phase = phaseOf(line, k)
+    return standard.levels.blanking + burstU * GRID_SIN[phase] + vSign(line) * burstV * GRID_COS[phase]
+  }
 
   const lineZones: readonly LineZoneSpan[] = (() => {
     let startUs = 0
@@ -127,6 +148,7 @@ export function createCompositeTiming(standard: CompositeStandard) {
 
   return {
     standard, lines, lineUs, halfLineUs, ticksPerUs, lineCycles, frameCycles,
+    samplesPerLine, sampleOf, phaseOf, vSign, burstVoltage,
     lineZones, active, hSyncUs, lineSync, lineSyncUs, fieldSyncPulses, levels, lineZone, lineClass, inSync, inSyncSince, lineZoneName,
     cleanPart, cleanPartAt, burstBlanked, equalizingHalfLines, fieldSyncHalfLines,
   }

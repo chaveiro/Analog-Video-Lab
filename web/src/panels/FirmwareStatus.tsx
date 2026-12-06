@@ -75,7 +75,8 @@ export function RunControls({ programs, running, onToggle, onReset }: {
   return <div className="run-controls">
     {programs.map((program) => {
       const on = Boolean(running[program.id])
-      return <button key={program.id} className={`run core${on ? ' active' : ''}`} aria-pressed={on} title={on ? `Pause ${program.name} (state kept)` : `Run ${program.name}`} onClick={() => onToggle(program.id)}>{on ? '⏸' : '▶'} {program.name}</button>
+      // Paused: it glows (the toolbar's `.run.attention`) to ask for a click.
+      return <button key={program.id} className={`run core${on ? ' active' : ' attention'}`} aria-pressed={on} title={on ? `Pause ${program.name} (state kept)` : `Run ${program.name}`} onClick={() => onToggle(program.id)}>{on ? '⏸' : '▶'} {program.name}</button>
     })}
     <button className="run reset" onClick={onReset} aria-label="Reset every emulator" title="Reset every emulator (firmware and EEPROM reload on the next start)">↺ Reset</button>
   </div>

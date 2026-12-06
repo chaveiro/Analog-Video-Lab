@@ -7,6 +7,8 @@
   --toggle-on-border: var(--cyan);
   --toggle-off-text: #6f7f86;
   --toggle-muted-border: #8a3b3b;
+  /* Something failed (e.g. a source that did not load): the lost-signal red. */
+  --error: #ff4d4d;
 }
 
 /* Every enabled button is drawn lighter under the pointer than its own colours (background, border, text), on devices
@@ -361,6 +363,17 @@ main h3 {
   }
 }
 
+/* The same glow in the error red (`--error`): something failed and asks for a click. */
+@keyframes error-attention {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 77, 77, 0.7);
+  }
+  50% {
+    box-shadow: 0 0 10px 6px rgba(255, 77, 77, 0.25);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .run.attention {
     animation: none;
@@ -558,10 +571,31 @@ main h3 {
       border-color: var(--toggle-on-border);
       color: var(--cyan);
     }
+    /* Nothing playing: the toolbar's Load Firmware glow asks for a source. */
+    &.attention {
+      animation: run-attention 1.6s ease-in-out infinite;
+    }
+    /* The source failed to load: a red border (also while its menu is open), and the glow in the same red. */
+    &.failed,
+    &.failed[aria-pressed='true'] {
+      border-color: var(--error);
+    }
+    &.attention.failed {
+      animation-name: error-attention;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .video-panel header .panel-source.attention {
+      animation: none;
+      box-shadow: 0 0 8px 2px rgba(80, 227, 194, 0.45);
+    }
+    .video-panel header .panel-source.attention.failed {
+      box-shadow: 0 0 8px 2px rgba(255, 77, 77, 0.45);
+    }
   }
 
-  /* The Select source menu, over the top of the Source TV's picture: the presets on their own row, then Url / the link
-     box and File. */
+  /* The Select source menu, over the top of the Source TV's picture: its title alone on the first row, then one
+     labelled row each for Preset, URL and File. */
   .source-menu {
     position: absolute;
     inset: 0 0 auto;
@@ -575,7 +609,7 @@ main h3 {
     background: rgba(13, 19, 25, 0.94);
 
     .source-menu-title {
-      flex: 0 0 auto;
+      flex: 1 1 100%;
     }
     .source-preset {
       flex: 1 1 260px;
@@ -604,10 +638,20 @@ main h3 {
       background: var(--cyan);
       color: #08201b;
     }
+    /* Paused: the toolbar's run glow asks for a click. */
+    &.attention {
+      animation: run-attention 1.6s ease-in-out infinite;
+    }
     svg {
       width: 10px;
       height: 10px;
       fill: currentColor;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .video-panel header .panel-view button.panel-run.attention {
+      animation: none;
+      box-shadow: 0 0 8px 2px rgba(80, 227, 194, 0.45);
     }
   }
 
@@ -769,6 +813,8 @@ main h3 {
 
 /* Left of ☰ until the first click on the page, when a screen should be heard (browser autoplay rule). */
 .sound-hint {
+  /* In the toolbar, right-aligned with the run button after it. */
+  margin-left: auto;
   height: 36px;
   display: inline-flex;
   align-items: center;
@@ -785,6 +831,11 @@ main h3 {
 
   b {
     font-weight: 400;
+  }
+
+  /* The run button follows it on the right. */
+  & + .run {
+    margin-left: 0;
   }
 }
 
@@ -925,6 +976,36 @@ main h3 {
     letter-spacing: 0.06em;
     text-align: center;
     text-transform: uppercase;
+  }
+
+  /* No firmware loaded (Available firmware): a white glow around the group, over the content beside it. */
+  &.attention {
+    position: relative;
+    z-index: 1;
+    animation: pick-attention 1.6s ease-in-out infinite;
+  }
+}
+
+/* No firmware loaded (the Firmware Loader's Load too): asks for a pick. */
+.firmware-load.attention {
+  animation: pick-attention 1.6s ease-in-out infinite;
+}
+
+@keyframes pick-attention {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.6);
+  }
+  50% {
+    box-shadow: 0 0 10px 4px rgba(255, 255, 255, 0.28);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel-menu .tab-group.attention,
+  .firmware-load.attention {
+    animation: none;
+    box-shadow: 0 0 8px 2px rgba(255, 255, 255, 0.35);
   }
 }
 
@@ -1177,7 +1258,7 @@ main h3 {
     flex: none;
     margin-left: 0;
   }
-  /* Icon only, so the top bar does not wrap. */
+  /* Icon only, so the toolbar keeps to one row. */
   .sound-hint {
     padding: 0 9px;
 
@@ -1186,17 +1267,9 @@ main h3 {
     }
   }
 
-  /* Toolbar: presets on their own row, the link box too when open; buttons share the next row. */
+  /* Toolbar: a tighter row; its buttons a little smaller. */
   .toolbar {
     gap: 8px;
-  }
-  .source-presets,
-  .source-link {
-    flex: 1 1 100%;
-  }
-  /* The Source TV button keeps its place left of the presets. */
-  .source-presets {
-    flex-basis: calc(100% - 52px);
   }
   .source-button,
   .run {
@@ -1290,7 +1363,7 @@ main h3 {
   }
   &.lost {
     color: #ff4d4d;
-    animation: warning-flash 0.5s steps(4, end) infinite
+    animation: warning-flash 1.0s steps(10, end) infinite
   }
   @media (hover: hover) {
     &:hover {

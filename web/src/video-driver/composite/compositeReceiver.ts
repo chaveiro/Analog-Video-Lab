@@ -2,7 +2,7 @@ import { OUTPUT, fixedVoltage, isFixedOutput, levelPairAt, stageVoltage } from '
 import { switchIndexAt, type OutputChain, type OutputTimeline } from '../../board-driver/outputTimeline'
 import { clamp } from '../../math'
 import type { ColorMode, DisplayMode, FrameContext, LineZone, LineZoneSpan, ReceiverLock } from '../videoDriver'
-import type { CompositeTiming } from './compositeTiming'
+import { GRID_COS as C, GRID_SIN as S, type CompositeTiming } from './compositeTiming'
 import { median, type FieldSync, type SyncPulse, type SyncSeparator } from './syncSeparator'
 
 /**
@@ -38,9 +38,6 @@ export type RowLines = { raw: readonly number[]; unlockedTv: (row: number) => nu
  *  standard encoder's source composite on the 4 fsc grid (then every stage of the chain). */
 export type ReceiverHead = { readonly generator: number } | { readonly encoded: Float32Array }
 
-/** Sample grid sin / cos (4 samples per subcarrier period). */
-const S = [0, 1, 0, -1]
-const C = [1, 0, -1, 0]
 /** Luma notch taps over n-2..n+2. */
 const LUMA_EDGE = 0.125
 const LUMA_MIDDLE = 0.25
@@ -127,7 +124,7 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
   const { alternatingV } = standard.colour
   const { rV, gU, gV, bU } = standard.colour.matrix
   const [pictureFirstLine, pictureLastLine] = standard.fields[0]
-  const samplesPerLine = Math.round(standard.colour.subcarrierPerLine * 4)
+  const { samplesPerLine } = timing
   const nominalPeriod = lineCycles / samplesPerLine
   const zone = (name: LineZone) => timing.lineZones.find((span) => span.zone === name) as LineZoneSpan
   /** Middle of the standard's burst, µs after the line sync's trailing edge. */

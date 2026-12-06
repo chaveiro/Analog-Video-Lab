@@ -25,8 +25,9 @@ const SOURCE_TV_VIEW: PanelView = { displayMode: 'tv', colorMode: 'color' }
 export type ScreenAspect = '4:3' | '16:9'
 /** The shape of the source media, one object per media loaded (each load sets every screen's shape, even the same). */
 export type MediaShape = { readonly aspect: ScreenAspect }
-/** The Source TV's Select source menu: open or not, its toggle, and what it holds (the app's source controls). */
-export type SourceMenu = { open: boolean; onToggle: () => void; content: ReactNode }
+/** The Source TV's Select source menu: open or not, its toggle, what it holds (the app's source controls), whether
+ *  its button asks for attention (no source playing), and whether the current source failed to load. */
+export type SourceMenu = { open: boolean; onToggle: () => void; content: ReactNode; attention: boolean; failed: boolean }
 const ASPECT_RATIO: Record<ScreenAspect, number> = { '4:3': 4 / 3, '16:9': 16 / 9 }
 /** The shape nearest to a picture's (the geometric mean of 4:3 and 16:9 between them). */
 const nearestAspect = ({ width, height }: { width: number; height: number }): ScreenAspect =>
@@ -115,10 +116,11 @@ function AudioToggle({ title, audio }: { title: string; audio: PanelAudio }) {
 /** A TV screen's MCU core: running or paused, and the action that switches it. */
 export type PanelRun = { running: boolean; onToggle: () => void }
 
-/** Run / pause button of a TV screen's MCU core: shows the action (play while paused, pause while running). */
+/** Run / pause button of a TV screen's MCU core: shows the action (play while paused, pause while running); paused,
+ *  it glows to ask for a click. */
 function RunButton({ title, run }: { title: string; run: PanelRun }) {
   return <div className="panel-view" role="group" aria-label={`${title} MCU`}>
-    <button className="panel-run" aria-pressed={run.running}
+    <button className={`panel-run${run.running ? '' : ' attention'}`} aria-pressed={run.running}
       aria-label={run.running ? `Pause ${title}'s MCU` : `Run ${title}'s MCU`}
       title={run.running ? `${title}'s MCU is running — click to pause it` : `${title}'s MCU is paused — click to run it`} onClick={run.onToggle}>
       <PlayPauseIcon running={run.running} />
@@ -424,8 +426,8 @@ export function VideoPanel({
   return <section className={`video-panel ${isOriginal ? 'original' : 'tv'}${closed ? ' closed' : ''}${dropSide ? ` tv-drop-${dropSide}` : ''}`} aria-hidden={closed || undefined}
     style={{ '--screen-ratio': ASPECT_RATIO[aspect] } as CSSProperties} {...dropProps}>
     <header {...headerProps}><PanelBar corner={<>
-      {sourceMenu && <button className="panel-source" aria-pressed={selecting} aria-label="Select source"
-        title={selecting ? 'Close the source selection' : 'Select source: a preset, a link or a local file'} onClick={sourceMenu.onToggle}><SourceIcon /></button>}
+      {sourceMenu && <button className={`panel-source${sourceMenu.attention ? ' attention' : ''}${sourceMenu.failed ? ' failed' : ''}`} aria-pressed={selecting} aria-label="Select source"
+        title={selecting ? 'Close the source selection' : `Select source: a preset, a link or a local file${sourceMenu.failed ? ' (the source failed to load)' : sourceMenu.attention ? ' (nothing playing)' : ''}`} onClick={sourceMenu.onToggle}><SourceIcon /></button>}
       {document.fullscreenEnabled && <button className="panel-fullscreen" aria-label={`Show ${title} full screen`} title={`Show ${title} full screen (Esc to leave)`} onClick={toggleFullscreen}>⛶</button>}
       {onClose && <button className="panel-close" aria-label={`Close ${title}`} title={closeTitle ?? `Close ${title} (reopen it from its TV button on the toolbar)`} onClick={onClose}>×</button>}
     </>} tools={<>

@@ -2,7 +2,7 @@ import { OUTPUT, isFixedOutput, isInvertingOutput, mirroredVoltage, stageVoltage
 import { switchIndexAt, type OutputChain } from '../../board-driver/outputTimeline'
 import { clamp } from '../../math'
 import type { ColorMode, DisplayMode, FrameContext, ReceiverLock } from '../videoDriver'
-import { DEFAULT_LUMINANCE, subcarrierRadiansPerLine, type CompositeSignal } from './compositeSignal'
+import { DEFAULT_LUMINANCE, type CompositeSignal } from './compositeSignal'
 import type { CompositeRaster } from './compositeRaster'
 import { CLEAN, type CompositeTiming } from './compositeTiming'
 import type { createMuxSync } from './muxSync'
@@ -26,8 +26,8 @@ type Columns = {
   zone: Uint8Array
   /** µs from 0H (`inSyncSince`). */
   sinceSync: Float64Array
-  /** Model subcarrier in the burst. */
-  burst: Float64Array
+  /** The 4 fsc grid sample holding the column (the burst's sample, `timing.burstVoltage`). */
+  sample: Int32Array
   /** Source raster column. */
   pixel: Int32Array
 }
@@ -35,7 +35,7 @@ type Columns = {
 function createColumns(width: number): Columns {
   return {
     u: new Float64Array(width), zone: new Uint8Array(width), sinceSync: new Float64Array(width),
-    burst: new Float64Array(width), pixel: new Int32Array(width),
+    sample: new Int32Array(width), pixel: new Int32Array(width),
   }
 }
 
@@ -46,7 +46,7 @@ export function createMuxRenderer(
   sync: ReturnType<typeof createMuxSync>,
   verticalRoll: (key: string, locked: boolean) => number,
 ) {
-  const { standard, lines: LINES, lineUs, hSyncUs, lineCycles, lineZones, active, lineClass, inSyncSince } = timing
+  const { standard, lines: LINES, lineUs, hSyncUs, lineCycles, lineZones, active, lineClass, inSyncSince, sampleOf, burstVoltage } = timing
   const { burstBlanked, equalizingHalfLines, fieldSyncHalfLines } = timing
   const { levels } = standard
   const { luma } = standard.colour
@@ -97,14 +97,15 @@ export function createMuxRenderer(
 
   /** Clean composite of a row (`cleanSignalAt`) per column: its part, and its voltage outside the picture. */
   type CleanRow = { parts: Uint8Array; voltages: Float64Array }
-  /** Per column table: the clean rows of each line pattern, built on first use. */
+  /** Per column table: the clean rows of each line pattern and burst cycle, built on first use. The burst's grid phase
+   *  and V sign repeat every 4 lines (`timing.phaseOf`, `vSign`), so a pattern has at most 4 rows. */
   const cleanRows = new WeakMap<Columns, CleanRow[]>()
   function cleanRow(line: number, columns: Columns): CleanRow {
     let rows = cleanRows.get(columns)
     if (!rows) cleanRows.set(columns, rows = [])
-    const pattern = linePattern[line]
-    if (rows[pattern]) return rows[pattern]
-    const { zone: zones, sinceSync, burst } = columns
+    const slot = linePattern[line] * 4 + (line & 3)
+    if (rows[slot]) return rows[slot]
+    const { zone: zones, sinceSync, sample } = columns
     const width = zones.length
     const type = lineClass(line)
     const burstOn = burstBlanked[line] !== 1
@@ -113,9 +114,9 @@ export function createMuxRenderer(
       const zone = zones[x]
       const part = cleanPart(inSyncSince(line, sinceSync[x], zone === SYNC_TIP_ZONE), type, zone === BURST_ZONE && burstOn, zone === ACTIVE_ZONE)
       row.parts[x] = part
-      row.voltages[x] = part === CLEAN.picture ? 0 : cleanVoltage(part, burst[x], 0)
+      row.voltages[x] = part === CLEAN.picture ? 0 : cleanVoltage(part, part === CLEAN.burst ? burstVoltage(line, sample[x]) : 0, 0)
     }
-    return rows[pattern] = row
+    return rows[slot] = row
   }
 
   /** Fill `columns`: column x at u = uStart + x / width · uSpan, wrapped into the line. */
@@ -127,7 +128,7 @@ export function createMuxRenderer(
       columns.u[x] = u
       columns.zone[x] = zoneIndex(u)
       columns.sinceSync[x] = u * lineUs - hSyncUs
-      columns.burst[x] = Math.sin(u * subcarrierRadiansPerLine(standard))
+      columns.sample[x] = sampleOf(u)
       columns.pixel[x] = Math.round(clamp((u - active.start) / activeSpan, 0, 1) * (rasterWidth - 1))
     }
   }
@@ -190,7 +191,7 @@ export function createMuxRenderer(
     return {
       columns: {
         u: columns.u.subarray(from, to), zone: columns.zone.subarray(from, to), sinceSync: columns.sinceSync.subarray(from, to),
-        burst: columns.burst.subarray(from, to), pixel: columns.pixel.subarray(from, to),
+        sample: columns.sample.subarray(from, to), pixel: columns.pixel.subarray(from, to),
       },
       clean: { parts: parts.subarray(from, to), voltages: voltages.subarray(from, to) },
     }

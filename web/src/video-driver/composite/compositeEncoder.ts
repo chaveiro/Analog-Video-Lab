@@ -1,6 +1,6 @@
 import type { ColorMode } from '../videoDriver'
 import type { CompositeRaster } from './compositeRaster'
-import { CLEAN, type CleanPart, type CompositeTiming } from './compositeTiming'
+import { CLEAN, GRID_COS as C, GRID_SIN as S, type CleanPart, type CompositeTiming } from './compositeTiming'
 
 /**
  * The standard's encoder, a studio encoder for the source (BT.1700 Part B, Table 1 for PAL): the source raster
@@ -25,9 +25,6 @@ export type CompositeEncoder = ReturnType<typeof createCompositeEncoder>
 const STOPBAND_DB = 40
 /** Colour difference low-pass span, in Gaussian σ either side. */
 const GAUSSIAN_SPAN = 3.5
-/** Sample grid sin / cos (4 samples per subcarrier period). */
-const S = [0, 1, 0, -1]
-const C = [1, 0, -1, 0]
 
 /** Modified Bessel function of the first kind, order 0 (Kaiser window). */
 function besselI0(x: number): number {
@@ -61,10 +58,9 @@ function resampler(positions: Float64Array, half: number, gain: number, kernel: 
 }
 
 export function createCompositeEncoder(timing: CompositeTiming, raster: CompositeRaster) {
-  const { standard, lines, lineUs, active, lineZone, lineClass, cleanPartAt } = timing
-  const { levels, colour, encoder } = standard
-  const { luma, differenceWeights } = colour
-  const samplesPerLine = Math.round(colour.subcarrierPerLine * 4)
+  const { standard, lines, lineUs, active, lineZone, lineClass, cleanPartAt, samplesPerLine, phaseOf, vSign, burstVoltage } = timing
+  const { levels, encoder } = standard
+  const { luma, differenceWeights } = standard.colour
   const frameSamples = lines * samplesPerLine
   const sampleUs = lineUs / samplesPerLine
   const pictureRange = levels.peakWhite - levels.black
@@ -119,23 +115,12 @@ export function createCompositeEncoder(timing: CompositeTiming, raster: Composit
     }
   }
 
-  const burstAngle = (colour.burstPhaseDeg * Math.PI) / 180
-  const burstU = levels.burstAmplitude * Math.cos(burstAngle)
-  const burstV = levels.burstAmplitude * Math.sin(burstAngle)
-  /** Sign of V' on a line (item 10f: + on odd lines), and the 4 fsc grid phase of a line's sample k. */
-  const vSign = (line: number) => (!colour.alternatingV || line & 1 ? 1 : -1)
-  const phaseOf = (line: number, k: number) => ((line - 1) * samplesPerLine + k) & 3
-
-  /** Composite (volts) of a sample outside the picture. */
+  /** Composite (volts) of a sample outside the picture (the burst: the timing's, as the signal model's). */
   function structureVoltage(part: CleanPart, line: number, k: number, color: boolean): number {
     switch (part) {
       case CLEAN.sync: return levels.syncTip
       case CLEAN.black: return levels.black
-      case CLEAN.burst: {
-        if (!color) return levels.blanking
-        const phase = phaseOf(line, k)
-        return levels.blanking + burstU * S[phase] + vSign(line) * burstV * C[phase]
-      }
+      case CLEAN.burst: return color ? burstVoltage(line, k) : levels.blanking
       default: return levels.blanking
     }
   }

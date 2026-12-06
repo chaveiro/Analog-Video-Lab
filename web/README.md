@@ -77,10 +77,13 @@ slide away. The source is chosen in the Source TV (its **Select source** menu, b
 |---|---|
 | **TV button** (left) | Shows or hides the Source TV. |
 | **Screen buttons** (next to it, e.g. **Encoded**, **Decoded**) | One per TV screen of the loaded firmware, named as its panel: shows or hides that screen. |
-| **Load Firmware / Start Emulation / Reset Emulation** | Follows the context, with an icon for each (folder, ▶, ↺): with no firmware loaded it glows and opens the Firmware Loader as the first panel of the page (moved there if needed, expanded); with one loaded, starts every emulator; while any runs, resets them all (flash and EEPROM reload on the next start). Each TV's ▶ / ⏸ runs or pauses its own. |
+| **Load Firmware / Start Emulation / Reset Emulation** | Follows the context, with an icon for each (folder, ▶, ↺): with no firmware loaded it glows and opens the Firmware Loader as the first panel of the page (moved there if needed, expanded); with one loaded and nothing running (no auto-start) it glows too and starts every emulator; while any runs, resets them all (flash and EEPROM reload on the next start). Each TV's ▶ / ⏸ runs or pauses its own. |
 
 **Select source** (the Source TV's header button, an arrow into a screen, left of ⛶): opens a menu over the top of
-its picture (the header then keeps only this button, ⛶ and ×; the button closes it again); choosing a source closes it:
+its picture (the header then keeps only this button, ⛶ and ×; the button or Esc closes it again). It closes by itself
+once the chosen source shows (an image read, a video's first frame sampled); a link or file that fails keeps it open
+and gives the button a red border until a source shows. While nothing plays, the button glows (as the toolbar's
+Load Firmware):
 
 | Control | What it does |
 |---|---|
@@ -123,7 +126,7 @@ its picture (the header then keeps only this button, ⛶ and ×; the button clos
   the rest, so the sound is never doubled. The choice is remembered in this browser (local storage
   `analog-video-lab:audible`), so after a reload with **Auto-start emulators** the same panel (e.g. *Decoded*) is
   heard again (browsers keep audio paused until the first click on the page; while a screen should be heard, a
-  pulsing **🔇 Click to enable sound** button left of ☰ shows it until any click or key press on the page). ☰ **Sound** stays the master switch (switching a panel's audio on
+  pulsing **🔇 Click to enable sound** button in the toolbar, left of the run button, shows it until any click or key press on the page). ☰ **Sound** stays the master switch (switching a panel's audio on
   turns it on). Boards without audio (V41,
   overlay) shows no button and the Source TV is always heard (also after an audio firmware muted it).
 - Per panel: **TV / Raw** (visible picture, or all 625 lines including sync, burst and VBI, interlaced) and
@@ -172,7 +175,9 @@ its picture (the header then keeps only this button, ⛶ and ×; the button clos
 - Header: the loaded firmware, its emulators and boards (and warnings); **▼ / ▲** shows / hides the body
   (hidden by default; the toolbar's **Load Firmware** opens it expanded), **×** closes it (reopen from ☰).
 - **Available firmware:** every `firmware/*/firmware.json`, found at build time (a new folder appears with no code
-  change). With no firmware loaded none is selected and the panel says **Select a firmware**; with one loaded it opens
+  change). With no firmware loaded none is selected, the **Available firmware** list and a firmware's **Load** glow
+  white and the panel says
+  **Select a firmware**; with one loaded it opens
   on it. Selecting one shows its description and, per program: id, input → TV screen (title), MCU, clock, the
   chosen board's board, video and audio drivers, flash / EEPROM files, and a **Board** selector (every `hardware/*/board.json`; the firmware's own
   board is marked *firmware default*). The checks follow the chosen board:

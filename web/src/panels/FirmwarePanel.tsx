@@ -104,12 +104,14 @@ function ProgramCard({ program, onBoardChange }: { program: LabProgram; onBoardC
 }
 
 /** A firmware folder: description, the checks of each program on the chosen boards, Load and Chain. */
-function FirmwareDetails({ entry, overrides, onOverridesChange, loadedHere, loading, onLoad, chain, onChain }: {
+function FirmwareDetails({ entry, overrides, onOverridesChange, loadedHere, nothingLoaded, loading, onLoad, chain, onChain }: {
   entry: FirmwareEntry
   overrides: BoardOverrides
   onOverridesChange: (overrides: BoardOverrides) => void
   /** This folder is the loaded firmware, on the same boards. */
   loadedHere: boolean
+  /** No firmware is loaded: Load glows to ask for a click. */
+  nothingLoaded: boolean
   loading: boolean
   onLoad: () => void
   /** "Add to chain": whether it can be chained after the loaded firmware, and why not / what it does. */
@@ -138,9 +140,9 @@ function FirmwareDetails({ entry, overrides, onOverridesChange, loadedHere, load
       </div>
       <div className="fw-load">
         <span className={`fw-badge ${summary.severity}`}>{SEVERITY_MARK[summary.severity]} {summary.text}</span>
-        <button className="firmware-load" disabled={lab.errors > 0 || loading} onClick={onLoad}
+        <button className={`firmware-load${nothingLoaded && !loading ? ' attention' : ''}`} disabled={lab.errors > 0 || loading} onClick={onLoad}
           title={lab.errors ? 'Fix the errors first' : 'Load this firmware on the chosen boards (flash and EEPROM from firmware.json)'}>
-          <ChipIcon mark="load" className="firmware-icon" />{loading ? 'Loading…' : loadedHere ? 'Reload' : 'Load'}
+          <ChipIcon mark="load" className="firmware-icon" />{loadedHere ? 'Reload' : 'Load'}
         </button>
         <button className="firmware-chain" disabled={!chain.allowed || loading} onClick={onChain} title={chain.title}><ChipIcon mark="load" chain className="firmware-icon" />Add to chain</button>
       </div>
@@ -218,7 +220,8 @@ export function FirmwarePanel({ runtime, expanded, onExpandedChange, sectionProp
     </PanelBar></header>
     {open && <div className="panel-body" id="firmware-body">
       <nav className="panel-menu" aria-label="Firmware" aria-orientation="vertical">
-        <div className="tab-group">
+        {/* Nothing loaded: the list glows, as the toolbar's Load Firmware does, to ask for a pick. */}
+        <div className={`tab-group${loaded ? '' : ' attention'}`}>
           <span>Available firmware</span>
           {FIRMWARE.map((each) => {
             const active = view.kind === 'firmware' && view.folder === each.folder
@@ -243,6 +246,7 @@ export function FirmwarePanel({ runtime, expanded, onExpandedChange, sectionProp
         {entry && chain && <FirmwareDetails key={entry.folder} entry={entry} overrides={entryBoards}
           onOverridesChange={(overrides) => setChoices((current) => ({ ...current, [entry.folder]: overrides }))}
           loadedHere={loaded?.links.length === 1 && loaded.links[0].folder === entry.folder && loaded.lab.programs.length === entry.manifest.firmware.length && sameBoards(loaded.links[0].boards, entryBoards)}
+          nothingLoaded={!loaded}
           loading={loading} onLoad={() => load(entry.folder)}
           chain={chain} onChain={() => chainTo(entry.folder)} />}
         {view.kind === 'firmware' && !entry && <div className="core-empty">No firmware folder {view.folder}.</div>}
