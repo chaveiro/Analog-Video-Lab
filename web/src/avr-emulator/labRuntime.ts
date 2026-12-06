@@ -1,5 +1,7 @@
 import { createBoard, type Board, type BoardConfig, type BoardSnapshot, type OutputWrites } from './avrBoard'
 import type { SourceInput, VideoStandardDriver } from '../video-driver/videoDriver'
+import { videoDriverFor } from '../video-driver/videoDrivers'
+import { sourceOn } from '../video-driver/foreignSource'
 
 /**
  * The boards of a loaded firmware on one shared source time axis (the cable). A program's video input is the
@@ -43,7 +45,8 @@ export function createLabRuntime(programs: readonly RuntimeProgram[], driver: Vi
 
   return {
     step(length, source, running = allRunning) {
-      if (source) for (const each of boards.values()) each.setSource(source)
+      // The source (on the lab's standard) as each board's standard takes it.
+      if (source) for (const program of programs) board(program.id).setSource(sourceOn(source, driver, program.videoDriver ? videoDriverFor(program.videoDriver) : driver))
       lastRunning = running
       if (!programs.some((program) => running[program.id])) return
       windowCycles += length

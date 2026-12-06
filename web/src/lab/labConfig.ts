@@ -198,6 +198,8 @@ export type LabProgram = {
 
 export type LabConfig = {
   entry: FirmwareEntry
+  /** The lab's standard: the source-side board's (the time axis every board shares, the scope, the Source TV's signal
+   *  model); boards of other standards run on their own (`LabProgram.videoDriver`). */
   videoDriver: string
   /** Programs in signal order: every program after the ones upstream of it. */
   programs: LabProgram[]
@@ -382,13 +384,16 @@ export function resolveLab(entry: FirmwareEntry, overrides: BoardOverrides = {})
     }
   }).sort((a, b) => a.chain.length - b.chain.length || a.index - b.index)
 
-  // One source feeds every board: they must share the video driver (the standard).
+  // Each board runs on its own standard; the source-side board's is the lab's (the shared time axis, the scope, the
+  // Source TV's signal model). Boards of another standard get the signal as it is, supported or not.
   const drivers = new Set(programs.filter((program) => program.board).map((program) => program.videoDriver))
-  if (drivers.size > 1) issues.push(issue('error', `Boards use different video drivers (${[...drivers].join(', ')}); one source feeds them all`))
+  if (drivers.size > 1) issues.push(issue('warning', `Boards of different standards (${[...drivers].join(', ')}): each runs on its own and gets the others' signal as it is (it may not lock)`))
   const [videoDriver = ''] = drivers
-  const planned = PLANNED_VIDEO_DRIVERS[videoDriver]
-  if (planned) issues.push(issue('error', `Video driver ${videoDriver} (${planned.description}) is not implemented yet`))
-  else if (videoDriver && !videoDriverNamed(videoDriver)) issues.push(issue('error', `Unknown video driver ${videoDriver}`))
+  for (const name of drivers) {
+    const planned = PLANNED_VIDEO_DRIVERS[name]
+    if (planned) issues.push(issue('error', `Video driver ${name} (${planned.description}) is not implemented yet`))
+    else if (name && !videoDriverNamed(name)) issues.push(issue('error', `Unknown video driver ${name}`))
+  }
 
   const all = [...issues, ...programs.flatMap((program) => [
     ...program.issues,
@@ -407,6 +412,7 @@ export function resolveLab(entry: FirmwareEntry, overrides: BoardOverrides = {})
 
 /** Emulator configuration of a resolved firmware with its flash and EEPROM images. */
 export function runtimePrograms(lab: LabConfig, hex: Record<string, string>, eeprom: Record<string, Uint8Array>): RuntimeProgram[] {
+  const standards = labStandards(lab)
   return lab.programs.flatMap((program) => program.wiring ? [{
     id: program.id,
     mcu: program.manifest.mcu,
@@ -417,10 +423,20 @@ export function runtimePrograms(lab: LabConfig, hex: Record<string, string>, eep
     inputStages: program.chain.length,
     startPhase: START_PHASES[program.index % START_PHASES.length],
     chain: program.chain,
+    videoDriver: program.videoDriver,
+    views: standards.filter((name) => name !== program.videoDriver),
   }] : [])
 }
 
-/** Mux timelines from the source to a program's output (its TV screen). */
-export function chainTimelines(snapshot: LabSnapshot | null, program: Pick<LabProgram, 'chain' | 'id'>): OutputChain {
-  return [...program.chain, program.id].map((id) => snapshot?.boards[id]?.timeline ?? EMPTY_TIMELINE)
+/** The video standards of a lab's boards, the lab's own first. */
+export const labStandards = (lab: LabConfig): string[] =>
+  [...new Set([lab.videoDriver, ...lab.programs.map((program) => program.videoDriver)].filter(Boolean))]
+
+/** Mux timelines from the source to a program's output (its TV screen), on standard `standard`'s time axis (each
+ *  board's own timeline, or its view on that axis when the board is of another standard). */
+export function chainTimelines(snapshot: LabSnapshot | null, program: Pick<LabProgram, 'chain' | 'id'>, standard: string): OutputChain {
+  return [...program.chain, program.id].map((id) => {
+    const part = snapshot?.boards[id]
+    return part?.views?.[standard] ?? part?.timeline ?? EMPTY_TIMELINE
+  })
 }

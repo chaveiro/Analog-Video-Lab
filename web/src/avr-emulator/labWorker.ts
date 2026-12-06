@@ -5,8 +5,8 @@ import type { RenderTimelinesMessage } from '../video-driver/renderWorker'
 import type { EncodedFrame } from '../video-driver/encoderWorker'
 import type { OutputTimeline } from '../board-driver/outputTimeline'
 import { NO_SOURCE, type SourceInput, type SourceSignal } from '../video-driver/videoDriver'
-import { DEFAULT_VIDEO_DRIVER, compositeDriverFor, videoDriverFor } from '../video-driver/videoDrivers'
-import { encodedFrameFor } from '../video-driver/foreignSource'
+import { DEFAULT_VIDEO_DRIVER, videoDriverFor } from '../video-driver/videoDrivers'
+import { sourceOn } from '../video-driver/foreignSource'
 
 /**
  * Firmware worker: the real-time loop and the signal path between the boards of the loaded firmware. Every
@@ -68,6 +68,10 @@ let sourcePixels: Uint8ClampedArray | null = null
 let sourceSignal: SourceSignal = 'model'
 /** What the boards' video inputs get: the raster (signal model) or the last encoded frame. */
 let sourceInput: SourceInput = NO_SOURCE
+/** The video driver of `sourceInput.encoded` (the page encoder's standard). */
+let sourceEncodedDriver = ''
+/** `sourceInput` on each board standard's raster or sample grid, by video driver name (until the source changes). */
+const boardSources = new Map<string, SourceInput>()
 /** The page's source encoder's last frame (its driver and colour mode may not be the current ones). */
 let encodedFrame: EncodedFrame | null = null
 let uiFps = 25
@@ -98,31 +102,43 @@ let pendingRewire: RuntimeProgram[] | null = null
 
 const post = (id: string, message: BoardRequest, transfer: Transferable[] = []) => workers?.get(id)?.postMessage(message, transfer)
 /** A copy of the boards' source for one board worker, and its buffers to transfer. */
-const sourceBuffers = (): [SourceBuffers, ArrayBuffer[]] => {
-  const pixels = sourceInput.pixels?.slice().buffer ?? null
-  const encoded = sourceInput.encoded?.slice().buffer ?? null
+const sourceBuffers = (program: RuntimeProgram): [SourceBuffers, ArrayBuffer[]] => {
+  const input = boardSource(program.videoDriver || driverName)
+  const pixels = input.pixels?.slice().buffer ?? null
+  const encoded = input.encoded?.slice().buffer ?? null
   return [{ pixels, encoded }, [pixels, encoded].filter((buffer): buffer is ArrayBuffer => buffer !== null)]
 }
 
-/** Give every board `input` as its source; paused boards get a snapshot so the screens show it. */
-const setBoardSource = (input: SourceInput) => {
+/** The source as a board of standard `name` takes it (`sourceOn`: the raster, on the lab's raster, rescaled; the
+ *  encoded frame resampled when the page encoder makes another standard: a board gets the signal as it is). */
+function boardSource(name: string): SourceInput {
+  let input = boardSources.get(name)
+  if (!input) {
+    input = sourceOn(sourceInput, sourceInput.encoded ? videoDriverFor(sourceEncodedDriver) : driver, videoDriverFor(name))
+    boardSources.set(name, input)
+  }
+  return input
+}
+
+/** Give every board `input` (of standard `encodedDriver` when encoded) as its source; paused boards get a snapshot so
+ *  the screens show it. */
+const setBoardSource = (input: SourceInput, encodedDriver = '') => {
   sourceInput = input
+  sourceEncodedDriver = encodedDriver
+  boardSources.clear()
   for (const program of programs) {
-    const [buffers, transfer] = sourceBuffers()
+    const [buffers, transfer] = sourceBuffers(program)
     post(program.id, { type: 'source', ...buffers }, transfer)
   }
   // The loop sends no snapshots while every board is paused: send one so the screens show the new source.
   if (!anyRunning()) requestSnapshot(true)
 }
 
-/** The boards' source from the current frame and signal: the raster, or the encoder's frame of this signal (another
- *  standard's resampled onto the boards': they get what the source sends); until it comes, the boards keep theirs. */
+/** The boards' source from the current frame and signal: the raster, or the encoder's frame of this signal (each
+ *  board takes it on its own standard, `boardSource`); until it comes, the boards keep theirs. */
 const updateSource = () => {
   if (sourceSignal === 'model') setBoardSource({ pixels: sourcePixels, encoded: null })
-  else if (encodedFrame?.colorMode === sourceSignal) {
-    const encoded = encodedFrameFor(new Float32Array(encodedFrame.frame), compositeDriverFor(encodedFrame.driver), compositeDriverFor(driverName))
-    if (encoded) setBoardSource({ pixels: null, encoded })
-  }
+  else if (encodedFrame?.colorMode === sourceSignal) setBoardSource({ pixels: null, encoded: new Float32Array(encodedFrame.frame) }, encodedFrame.driver)
 }
 
 const anyRunning = () => programs.some((program) => running[program.id])
@@ -151,7 +167,10 @@ const postSnapshot = (parts: Map<string, BoardSnapshot>) => {
 
   // Render workers get copies (structured clone); the UI then takes the buffers without a copy.
   const timelines: Record<string, OutputTimeline> = Object.fromEntries([...parts].map(([id, part]) => [id, part.timeline]))
-  for (const port of renderers.values()) port.postMessage({ type: 'timelines', timelines } satisfies RenderTimelinesMessage)
+  // Boards of several standards: each one's timelines on the others' time axes too (a screen takes its own standard's).
+  const views = [...parts].some(([, part]) => part.views)
+    ? Object.fromEntries([...parts].flatMap(([id, part]) => part.views ? [[id, part.views]] : [])) : undefined
+  for (const port of renderers.values()) port.postMessage({ type: 'timelines', timelines, ...(views ? { views } : {}) } satisfies RenderTimelinesMessage)
   const transfer = [...parts.values()].flatMap(({ timeline, audio }) => [
     timeline.at.buffer, timeline.codes.buffer, timeline.levels.buffer, ...(audio ? [audio.at.buffer, audio.values.buffer] : []),
   ])
@@ -213,7 +232,7 @@ const createBoardWorker = (program: RuntimeProgram): Worker => {
     event.preventDefault()
     if (current === generation) scope.postMessage({ type: 'error', message: `${program.id}: ${event.message || 'board worker failure'}` } satisfies LabReply)
   }
-  const [source, transfer] = sourceBuffers()
+  const [source, transfer] = sourceBuffers(program)
   worker.postMessage({ type: 'start', config: program, driver: driverName, source } satisfies BoardRequest, transfer)
   return worker
 }
@@ -330,7 +349,8 @@ scope.onmessage = ({ data: message }) => {
       driverName = message.driver
       driver = videoDriverFor(driverName)
       programs = message.programs
-      // An encoded source is taken again for this driver (resampled if it is another standard's).
+      // The source is taken again for the boards' standards.
+      boardSources.clear()
       if (sourceSignal !== 'model') {
         sourceInput = NO_SOURCE
         updateSource()
@@ -362,8 +382,11 @@ scope.onmessage = ({ data: message }) => {
     // source: the raster goes to the boards at once (signal model); an encoded source changes with the encoder's frames.
     case 'source': {
       const signalChanged = message.signal !== sourceSignal
-      sourcePixels = message.pixels ? new Uint8ClampedArray(message.pixels) : null
       sourceSignal = message.signal
+      // A raster not on the lab's (the frame last sampled for another standard's encoder, sent as the signal model is
+      // picked): the boards keep their source until the source is sampled on the lab's raster.
+      if (message.pixels && message.pixels.byteLength !== driver.rasterWidth * driver.rasterHeight * 4) break
+      sourcePixels = message.pixels ? new Uint8ClampedArray(message.pixels) : null
       if (sourceSignal === 'model' || signalChanged) updateSource()
       break
     }

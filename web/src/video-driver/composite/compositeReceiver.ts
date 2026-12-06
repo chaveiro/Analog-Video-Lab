@@ -1,4 +1,4 @@
-import { OUTPUT, fixedVoltage, isFixedOutput, levelPairAt, stageVoltage } from '../../board-driver/boardOutput'
+import { MAX_WAVE_SLOTS, OUTPUT, fixedVoltage, isFixedOutput, levelPairAt, levelWaveAt, stageVoltage } from '../../board-driver/boardOutput'
 import { switchIndexAt, type OutputChain, type OutputTimeline } from '../../board-driver/outputTimeline'
 import { clamp } from '../../math'
 import type { ColorMode, DisplayMode, FrameContext, LineZone, LineZoneSpan, ReceiverLock } from '../videoDriver'
@@ -173,8 +173,8 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
       return time < 0 ? time + frameCycles : time
     }
     // The generator stage, switch by switch over each run of increasing frame time (before the seam's wrap, after
-    // it): a DC level fills its samples, a level pair alternates on its period.
-    const { at, codes, levels: switchLevels, pair } = source
+    // it): a DC level fills its samples, a level pair alternates on its period, a level wave steps through its slots.
+    const { at, codes, levels: switchLevels, pair, wave } = source
     const switches = at.length
     /** Samples n0..n1 at frame times frameTime(n0) + (n − n0) · period. */
     const fill = (n0: number, n1: number) => {
@@ -206,6 +206,19 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
             voltage[n] = phase < duty ? high : low
             phase += step
             if (phase >= 1) phase -= Math.floor(phase)
+          }
+        } else if (code === OUTPUT.levelWave && wave) {
+          const cycle = wave.periods[current]
+          const slots = wave.slots[current]
+          const base = current * MAX_WAVE_SLOTS
+          // As the pair: the slot position (0..slots) advances by a fixed step per sample.
+          const step = (period / cycle) * slots
+          let phase = (t0 + (n - n0) * period - wave.origins[current]) / cycle
+          phase = (phase - Math.floor(phase)) * slots
+          for (; n < stop; n++) {
+            voltage[n] = wave.levels[base + Math.min(slots - 1, Math.floor(phase))]
+            phase += step
+            if (phase >= slots) phase -= slots * Math.floor(phase / slots)
           }
         } else {
           voltage.fill(isFixedOutput(code) ? fixedVoltage(code, switchLevels[current], levels) : levels.black, n, stop)
@@ -268,27 +281,40 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
         const current = index < 0 ? at.length - 1 : index
         const code = timeline.codes[current]
         const pairs = timeline.pair
+        const waves = timeline.wave
         value = code === OUTPUT.levelPair && pairs
           ? levelPairAt(time, pairs.origins[current], pairs.periods[current], pairs.duties[current], timeline.levels[current], pairs.levels[current])
-          : stageVoltage(code, timeline.levels[current], value, levels)
+          : code === OUTPUT.levelWave && waves
+            ? levelWaveAt(time, waves.origins[current], waves.periods[current], waves.slots[current], waves.levels, current * MAX_WAVE_SLOTS)
+            : stageVoltage(code, timeline.levels[current], value, levels)
       }
       voltage[sample] = value
     }
   }
 
-  /** Sync separation: every pulse below the slice level; line syncs start the lines (with their trailing edges, where
-   *  the burst gate opens after). */
+  /** Sync separation as a TV's: the composite through the chroma trap (the luma notch, which keeps a clean edge on
+   *  its sample) and sliced half the standard's sync depth above its sync tip (the separator's coupling capacitor
+   *  charges to the tip; never below the standard's slice level): every pulse below it; line syncs start the lines
+   *  (with their trailing edges, where the burst gate opens after). A board that keeps its colour carrier on through
+   *  the sync (the avr-ntsc's burst) has sync tips above the standard's. */
   function separateSyncs(decoded: Decoded) {
     const { count, period, voltage } = decoded
     const pulses: SyncPulse[] = []
     const starts: number[] = []
     const syncEnds: number[] = []
     const samplesToUs = period / cyclesPerUs
+    const trapped = (n: number) => n < 2 || n >= count - 2 ? voltage[n]
+      : LUMA_EDGE * (voltage[n - 2] + voltage[n + 2]) + LUMA_MIDDLE * (voltage[n - 1] + voltage[n] + voltage[n + 1])
+    let tip = Infinity
+    for (let n = 0; n < count; n++) tip = Math.min(tip, trapped(n))
+    const slice = Math.max(syncSlice, tip + (syncSlice - levels.syncTip))
     let lowFrom = -1
+    let previous = trapped(0)
     for (let n = 1; n < count; n++) {
-      const low = voltage[n] < syncSlice
-      if (low && voltage[n - 1] >= syncSlice) lowFrom = n
-      else if (!low && lowFrom >= 0 && voltage[n - 1] < syncSlice) {
+      const value = trapped(n)
+      const low = value < slice
+      if (low && previous >= slice) lowFrom = n
+      else if (!low && lowFrom >= 0 && previous < slice) {
         const pulse = { at: lowFrom, width: (n - lowFrom) * samplesToUs }
         pulses.push(pulse)
         if (separator.classify(pulse.width) === 'h') {
@@ -297,6 +323,7 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
         }
         lowFrom = -1
       }
+      previous = value
     }
     return { pulses, starts, syncEnds }
   }

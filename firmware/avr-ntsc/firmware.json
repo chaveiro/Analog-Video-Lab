@@ -1,0 +1,31 @@
+{
+  "$schema": "../firmware.schema.json",
+  "name": "AVR NTSC colour palette",
+  "description": "Sagar G V's ntsc-avr (2014): an ATmega16 at 14.31818 MHz generates interlaced colour NTSC on its own, with no video input: a palette of 16 colour phase combinations from left to right and 16 luma steps from top to bottom. Original flash image (bin/NTSC_mega16.hex, built with avr-gcc from src/), kept as released.",
+  "firmware": [
+    {
+      "id": "avr-ntsc-palette",
+      "name": "NTSC palette",
+      "board": "avr-ntsc",
+      "input": "none",
+      "output": "tv1",
+      "outputName": "AVR NTSC",
+      "mcu": "ATmega16",
+      "clockHz": 14318180,
+      "pins": {
+        "PA0": "lumaDac0",
+        "PA1": "lumaDac1",
+        "PA2": "lumaDac2",
+        "PA3": "lumaDac3",
+        "PA4": "chromaGateA",
+        "PA5": "chromaGateB",
+        "PA6": "chromaGateC",
+        "PA7": "chromaGateD",
+        "PD5": "syncPwm",
+        "PD7": "ringLoad"
+      },
+      "hex": "bin/NTSC_mega16.hex",
+      "eeprom": null
+    }
+  ]
+}

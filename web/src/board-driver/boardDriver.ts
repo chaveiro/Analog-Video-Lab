@@ -1,6 +1,6 @@
 import type { SignalSupport } from '../lab/signals'
 import type { BoardWiring, PortBit } from '../lab/wiring'
-import type { OutputCode, VideoLevels } from './boardOutput'
+import { MAX_WAVE_SLOTS, type OutputCode, type VideoLevels } from './boardOutput'
 
 /**
  * Board driver contract.
@@ -40,24 +40,34 @@ export type BoardMcu = {
   resolve(bit: PortBit | null | undefined): { index: number; mask: number } | null
   /** PORTx latches, by port index. */
   readonly ports: Uint8Array
+  /** DDRx (pin directions: 1 = driven), by port index. */
+  ddr(index: number): number
   /** Timer waveform driving a pin ('PB1'), or null when the pin follows its PORTx bit. */
   wave(pin: string): PinWave | null
+  /** CPU cycle the output is being taken at (a port write's, after `writeDelayCycles`; a timer pin edge's). */
+  cycle(): number
 }
 
 /**
- * The board output at one instant, filled in place: output code and level (volts, `levelDac` / `levelPair`); for
- * `levelPair` the second level, the period and the fraction of it at `level`, and a cycle where a period starts
- * (CPU cycles: the board runtime puts period and origin on the source time axis).
+ * The board output at one instant, filled in place: output code and level (volts, `levelDac` / `levelPair`; for
+ * `levelWave` its mean); for `levelPair` the second level, the period and the fraction of it at `level`, and a cycle
+ * where a period starts; for `levelWave` the period, its start, the slot count and one level per slot (`wave`).
+ * Periods and starts are CPU cycles: the board runtime puts them on the source time axis.
  */
-export type BoardOutputState = { code: OutputCode; level: number; level2: number; period: number; duty: number; origin: number }
+export type BoardOutputState = { code: OutputCode; level: number; level2: number; period: number; duty: number; origin: number; slots: number; wave: Float32Array }
 
 export interface BoardOutput {
   /** The board has an output at all (e.g. its mux select lines are wired); without one nothing is recorded. */
   readonly active: boolean
   /** Per port index: 1 when a write to it may change the output. */
   readonly watchedPorts: Uint8Array
+  /** Per port index: 1 when a write to its DDR may change the output (pins switched between driven and hi-Z). */
+  readonly watchedDdrs?: Uint8Array
   /** The output follows timer waveforms: timer configuration writes may change it. */
   readonly watchesTimers: boolean
+  /** Timer output pins (e.g. 'PD5') whose every edge changes the output: recorded at each edge (slow waveforms,
+   *  such as a PWM sync; a fast one is better laid out as `levelPair` / `levelWave`). */
+  readonly edgePins?: readonly string[]
   /** CPU cycles from the start of a port-writing OUT to the change at the output (0: the write's start, as the
    *  4051 boards record it; their downstream inputs add the mux settling). */
   readonly writeDelayCycles: number
@@ -66,4 +76,4 @@ export interface BoardOutput {
   channel(): number | null
 }
 
-export const createOutputState = (): BoardOutputState => ({ code: 0, level: 0, level2: 0, period: 0, duty: 0, origin: 0 })
+export const createOutputState = (): BoardOutputState => ({ code: 0, level: 0, level2: 0, period: 0, duty: 0, origin: 0, slots: 0, wave: new Float32Array(MAX_WAVE_SLOTS) })

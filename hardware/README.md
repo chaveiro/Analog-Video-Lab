@@ -4,9 +4,9 @@ Boards the firmware runs on. One folder per board, each with a `README.md` (the 
 files), its design files and a `board.json` for the hardware emulator ([schema](board.schema.json)): every wired
 MCU pin (physical pin, port, logical signal, direction, description), the video connections and the 4051 analog
 multiplexer (select pins and the signal and code of each input) when the board has one, and the drivers that model
-the board's circuits (`boardDriver`: `mux-4051` on the 4051 boards, `dac-phasor` on the Phasor; `videoDriver`:
-`pal`; `audioDriver`: `spectralInversion-cv11` on the CV11, `spectralInversion-v6` on the V5 / V6,
-`r2rDac-phasor` on the Phasor, `none` on the V41). Firmware manifests (`firmware/*/firmware.json`)
+the board's circuits (`boardDriver`: `mux-4051` on the 4051 boards, `dac-phasor` on the Phasor, `dac-avr-ntsc` on the AVR NTSC;
+`videoDriver`: `pal`, `ntsc` on the AVR NTSC; `audioDriver`: `spectralInversion-cv11` on the CV11, `spectralInversion-v6` on the V5 / V6,
+`r2rDac-phasor` on the Phasor, `none` on the V41 and the AVR NTSC). Firmware manifests (`firmware/*/firmware.json`)
 name the board of each program (`"board": "v41"`) and map the ports they use to its signal names; the MCU model and clock
 come from the firmware.
 
@@ -22,8 +22,9 @@ needs a new (generic) driver in `web/src/`.
 | [`v6/`](v6/README.md) | V6, revision of the V5 by Casainho (Cabovisão and TV Cabo): same MCU wiring, solder jumpers SJ2–SJ5 to bypass the L1–L4 filters | notes, EAGLE schematic, schematic picture, [`board.json`](v6/board.json) |
 | [`cv11/`](cv11/README.md) | CV11 (2005), for Cabovisão, probably by Gremlins (not confirmed): a different design: fixed crystal (no VCXO), 4051 on PD2–PD4, MCU-switched audio (VOL, SOMN, SOMI); runs its own firmware | notes, EAGLE schematic and two layouts, parts list (*Lista de material*), schematic and PCB pictures, [`board.json`](cv11/board.json) |
 | [`phasor/`](phasor/README.md) | Phasor (2010), Linus Åkesson's demo board: ATmega88 at 17.73447 MHz, no video input, no mux: two PORTD nibble DACs alternated by Timer1 make a colour PAL signal, a 6-bit PORTC DAC the sound | notes, board photo, schematic redrawn with IEC symbols (the author's ASCII schematic and layout are in [`firmware/phasor/schematics/`](../firmware/phasor/schematics/schematic.txt)), [`board.json`](phasor/board.json) |
+| [`avr-ntsc/`](avr-ntsc/README.md) | AVR NTSC (2014), Sagar G V's ntsc-avr board: ATmega16 at 14.31818 MHz, no video input, no mux, no sound: a 74LS195 ring counter's four subcarrier phases gated by PORTA directions, an R-2R luma ladder and the OC1A sync summed into a colour NTSC signal | notes, [`board.json`](avr-ntsc/board.json) (the author's schematic, figures and photos are in [`firmware/avr-ntsc/`](../firmware/avr-ntsc/README.md)) |
 
-The V5, V6, CV11 and Phasor `board.json` files were read from schematics, not measured. V5 and V6 keep the
+The V5, V6, CV11, Phasor and AVR NTSC `board.json` files were read from schematics, not measured (the AVR NTSC's colour phase wiring from the author's TV photos: the schematic draws it the other way round). V5 and V6 keep the
 V41 signal names on the same ports, except the 4051 select lines: they run in reverse order (PD5 drives A, named
 `muxA`; PD3 drives C, `muxC`) with the inputs placed so the mux codes are the same as on the V41; their second MCU footprint IC8_V6, wired differently for a V6 Cabovisão firmware (it existed but is lost), is not described. The CV11 schematic has no net
 names: its signals are traced through the circuit.

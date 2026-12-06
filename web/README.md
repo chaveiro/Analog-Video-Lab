@@ -22,7 +22,7 @@ named in code is the one loaded first when nothing was chosen before (`v41-encod
 > and the analog boards are a software model. Nothing here is a hardware measurement.
 
 **Contents:** [Quick start](#quick-start) · [Supported configurations](#supported-configurations) · [Features](#features) · [Simulator workflow](#simulator-workflow) ·
-[Architecture](#architecture) · [Firmware emulation](#firmware-emulation) · [Signal model](#signal-model-pal-driver) ·
+[Architecture](#architecture) · [Firmware emulation](#firmware-emulation) · [Signal model](#signal-model-composite-drivers-pal-ntsc) ·
 [Sources](#sources-and-configuration) · [Code map](#code-map) · [Development](#development) · [Deployment](#deployment) ·
 [Limitations](#limitations)
 
@@ -49,11 +49,11 @@ A `firmware.json` / `board.json` pair runs with no code change when it only uses
 
 | Manifest field | Supported | Registry |
 |---|---|---|
-| firmware.json `mcu` | `AT90S1200`, `ATmega88` | `avr-emulator/mcu.ts` |
+| firmware.json `mcu` | `AT90S1200`, `ATmega88`, `ATmega16` | `avr-emulator/mcu.ts` |
 | firmware.json `input` | `source` (the Source TV picture), `none` (the board makes its own video), `tv1`..`tv5` (the program driving that screen), another program's id | `lab/labConfig.ts` |
 | firmware.json `output` | `tv1`..`tv5`, one per program, 1–5 programs | `lab/labConfig.ts` |
-| board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-phasor` (PORTD nibble DACs alternated by Timer1; makes its own composite) | `board-driver/boardDrivers.ts` |
-| board.json `videoDriver` | `pal`, `ntsc` (NTSC-M; no board uses it yet); `vga` is named but not implemented yet (a board naming it cannot load) | `video-driver/videoDrivers.ts` |
+| board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-phasor` (PORTD nibble DACs alternated by Timer1; makes its own composite), `dac-avr-ntsc` (PORTA-direction luma ladder and ring-counter colour phases, OC1A sync; makes its own composite) | `board-driver/boardDrivers.ts` |
+| board.json `videoDriver` | `pal`, `ntsc` (NTSC-M: the AVR NTSC board); `vga` is named but not implemented yet (a board naming it cannot load) | `video-driver/videoDrivers.ts` |
 | board.json `audioDriver` | `none`, `spectralInversion-cv11`, `spectralInversion-v6`, `r2rDac-phasor` (makes its own sound) | `audio-driver/audioDrivers.ts` |
 | board.json mux input `signal` | `video`, `black`, `invertedBurst`, `invertedVideo`, `sync`, `levelDac` (+ `dac`) | `board-driver/mux4051.ts` (output codes: `board-driver/boardOutput.ts`) |
 | board.json pin `signal` | any name handled by the emulator (`crystalIn`, `crystalOut`, `vcxoPull`), the board driver (mux selects, comparators, digital inputs, observed outputs) or the audio driver | `lab/signals.ts` and each driver's `signals` |
@@ -61,7 +61,7 @@ A `firmware.json` / `board.json` pair runs with no code change when it only uses
 The Firmware Loader panel checks every manifest against these (pins, signals and their handlers); anything unsupported is
 shown as a warning or, for an unknown MCU / driver / input, an error that blocks loading. To support something
 new, add a generic MCU profile or driver and register it (see [Board drivers](#board-drivers),
-[AVR boards](#avr-boards), [Audio drivers](#audio-drivers), [Signal model](#signal-model-pal-driver)); the
+[AVR boards](#avr-boards), [Audio drivers](#audio-drivers), [Signal model](#signal-model-composite-drivers-pal-ntsc)); the
 boards and firmware of the repository and how to add one are described in
 [hardware/README.md](../hardware/README.md) and [firmware/README.md](../firmware/README.md).
 
@@ -101,7 +101,8 @@ Load Firmware):
   button changes it until the next media. Session only.
   Its **source standard** button picks how the source's composite is made (this session only); each click goes
   **Model** → **PAL** → **NTSC** → **Model**:
-  - **Model** (default, dimmed): the lab's signal model of the boards' standard (the loaded firmware's; PAL without
+  - **Model** (default, dimmed): the lab's signal model of the boards' standard (the loaded firmware's, its source-side
+    board's in a chain of several standards, each other board taking the picture on its own raster; PAL without
     one), with picture luminance and the standard's real subcarrier frequency (`283.75` periods per line for PAL). The scope is a sample plot of that model trace, so it can be dense: zoom to the burst and the canvas still samples the visible trace points. Its model burst is visual timing data, not studio chroma encoding.
   - **PAL** / **NTSC**: that standard's encoder, a studio encoder (`composite/compositeEncoder.ts`, below), chosen
     on its own: the source is sampled on its raster (PAL 720×576, NTSC 720×480) and the Source TV shows that composite
@@ -206,7 +207,9 @@ Load Firmware):
     the next TV screens (its `tv1` becomes the first free screen, and so on), its `source` input becomes the last TV
     screen of the chain so far (e.g. the V41 *Decoded* screen feeds a chained CV11 encoder: source → TV1 → TV2 →
     TV3 → TV4), its other inputs follow the renumbering, and a firmware with no video input (the Phasor) just adds
-    its screen. A program id already in the chain gets a number (`encoder-2`, screen *Encoded 2*), so the same
+    its screen. Boards of different standards may be chained (e.g. the AVR NTSC board feeding the overlay on a PAL
+    V41; a warning says so): each board runs on its own standard and its screen shows its own, the boards downstream
+    get the signal as it is (a PAL board fed NTSC does not lock, as on real hardware). A program id already in the chain gets a number (`encoder-2`, screen *Encoded 2*), so the same
     firmware can be chained again. With no firmware loaded it starts the chain: the firmware loads as it is, its
     `source` input fed by the Source TV. The button is off (its tooltip says why) when the
     chain would need more than the lab's emulators / TV screens (`MAX_EMULATORS`, 5) or has errors. Chaining does not reset the
@@ -384,7 +387,8 @@ Step by step:
 1. **Source → raster.** The raster is the source standard's (the Source TV encoder's, else the boards': PAL 720×576,
    NTSC 720×480). A still image is drawn once into it (again when the standard changes); a video is sampled from the
    Source TV panel's `<video>` with `requestAnimationFrame`, at most at that standard's frame rate (PAL 25, NTSC
-   29.97 fps) and the UI refresh rate (another standard's raster from the next sample on, the player plays on).
+   29.97 fps) and the UI refresh rate (another standard's raster from the next sample on, the player plays on; until
+   then the encoder and the firmware worker ignore a frame still on the previous raster).
    The RGBA pixels go to the firmware worker, the render workers and the scope. When the source changes, this frame
    is dropped first (`source` message with `pixels: null`, as when the page opens: the default grey picture), so
    nothing keeps showing the previous source's last frame while the new one loads.
@@ -410,7 +414,9 @@ Step by step:
 A board that makes its own signal (`input: "none"`, board driver `generator`, e.g. the Phasor) has no steps 1–5:
 its board driver records the DAC levels it outputs (`levelPair`: two levels alternated by Timer1 at the colour
 subcarrier), and its TV screen is decoded from that composite by the composite receiver (`compositeReceiver.ts`: sync
-separation, burst-locked colour, PAL delay line) instead of from the source raster.
+separation, burst-locked colour, PAL delay line) instead of from the source raster. The AVR NTSC board (ATmega16,
+`dac-avr-ntsc`) does the same in NTSC: its output is a `levelWave` (the four voltages of its ring counter's states,
+one CPU cycle each).
 
 ```mermaid
 flowchart TD
@@ -616,23 +622,31 @@ black, peak white). `boardDrivers.ts` registers them by the board.json `boardDri
 - `dacPhasor.ts` (`dac-phasor`; Phasor): two 4-bit R-2R DACs on PORTD into diode-gated emitter followers, Timer1
   OC1A / OC1B picking one every two cycles: a `levelPair` (the two levels, the timer period and duty, where a
   period starts), or a DC level when both DACs agree. A *generator*: its output never depends on a video input.
+- `dacAvrNtsc.ts` (`dac-avr-ntsc`; AVR NTSC): a 4-bit R-2R luma ladder (330R) on PA0–PA3, four 74LS195 ring-counter
+  outputs (3.58 MHz, 90° apart, shifting at the CPU clock from the cycle `ringLoad` went high) through 560R and a
+  diode each, gated by PA4–PA7 (driven low: blocked; an input: through), and OC1A through 1K, summed into the TV's
+  75R. The firmware switches pin directions (DDRA), so the driver watches the DDR writes (`watchedDdrs`) and reads
+  each pin as driven high / low, pull-up or open; every OC1A edge is recorded (`edgePins`). The network (diodes as
+  a diode equation) is solved once per state and cached. Its output is a `levelWave`: the four slot voltages, the
+  4-cycle period and where it starts (a DC level when the ring is not shifting or no phase is on). A *generator*.
 
 ### AVR boards
 
 `avr-emulator/avrBoard.ts` runs each program on an [avr8js](https://github.com/wokwi/avr8js) `CPU` with the timing
-of its MCU profile (`avr-emulator/mcu.ts`, keyed by firmware.json `mcu`: AT90S1200, ATmega88):
+of its MCU profile (`avr-emulator/mcu.ts`, keyed by firmware.json `mcu`: AT90S1200, ATmega88, ATmega16):
 
 | Feature | Model |
 |---|---|
-| Flash | Profile size (AT90S1200: 512 words, ATmega88: 4096); a HEX is programmed over erased flash (`0xFFFF`). |
-| SRAM | Profile size (AT90S1200: none, ATmega88: 1K with the stack in it). |
-| EEPROM | Profile size (64 / 512 bytes) via `EEAR` (`EEARH` on the ATmega88) / `EECR` / `EEDR`; a read stalls the CPU 4 cycles. |
-| Timer0 | Counts at CK when its clock select = 1; overflow raises the overflow interrupt; in CTC mode (ATmega88 `TCCR0A` WGM = 2) it counts 0..`OCR0A` and raises the compare-match interrupt as it clears. A `TCNT0` write wins over the count of the writing instruction. |
-| Timer1 | ATmega88: fast PWM modes 14 / 15 at CK give the OC1A / OC1B waveforms (period, high time, inversion, phase) from the registers (16-bit writes through TEMP); a `TCNT1` write sets the phase from the end of the store. No per-cycle work: board drivers read the waveform. |
+| Flash | Profile size (AT90S1200: 512 words, ATmega88: 4096, ATmega16: 8192); a HEX is programmed over erased flash (`0xFFFF`). |
+| SRAM | Profile size (AT90S1200: none, ATmega88 / ATmega16: 1K with the stack in it). |
+| EEPROM | Profile size (64 / 512 bytes) via `EEAR` (`EEARH` on the ATmega88 / ATmega16) / `EECR` / `EEDR`; a read stalls the CPU 4 cycles. |
+| Timer0 | Counts at CK when its clock select = 1; overflow raises the overflow interrupt; in CTC mode (ATmega88 `TCCR0A` WGM = 2, ATmega16 `TCCR0` WGM01) it counts 0..`OCR0A` and raises the compare-match interrupt as it clears. A `TCNT0` write wins over the count of the writing instruction. |
+| Timer1 | ATmega88 / ATmega16: fast PWM modes 14 / 15 at CK give the OC1A / OC1B waveforms (period, high time, inversion, phase) from the registers (16-bit writes through TEMP); a `TCNT1` write sets the phase from the end of the store; an `ICR1` write keeps the count; OCR1A / OCR1B written while the PWM runs take effect at BOTTOM (double buffered). Where the profile lists them (ATmega16), the compare-A / B and overflow interrupts are raised at their cycle: the next Timer1 event (an enabled interrupt, a buffered value, an edge of a pin the board driver follows) is scheduled and handled once the CPU reaches it. No per-cycle work: board drivers read the waveform. |
 | Interrupts | 4-cycle response (avr8js charges 2, 2 added); one more instruction runs after `SEI` / `RETI`. |
+| Sleep | Where the profile has it (ATmega16 `MCUCR.SE`): `SLEEP` halts the CPU (idle) while the timers run on, in steps up to the next timer event; an interrupt wakes it 4 cycles later (then the 4-cycle response). |
 | Hardware stack | AT90S1200: profile depth (3 return addresses); a 4th `RCALL` / interrupt drops the oldest (counted as overflow). |
 | Watchdog | `WDTCR` / `WDTCSR` enable + prescaler, 15 / 16 ms base timeout; a timeout resets the core (counted). |
-| Ports | Every port of the profile (AT90S1200: PORTB, PORTD; ATmega88: PORTB, PORTC, PORTD); every write is counted. A write to a port the board driver watches records the board output (the board signal on the selected mux channel and its volts for `levelDac`, or the Phasor's level pair) and the time. |
+| Ports | Every port of the profile (AT90S1200: PORTB, PORTD; ATmega88: PORTB, PORTC, PORTD; ATmega16: PORTA–PORTD); every write is counted. A write to a port (or, if the board driver says so, a DDR) the board driver watches records the board output (the board signal on the selected mux channel and its volts for `levelDac`, the Phasor's level pair, the AVR NTSC's level wave) and the time. |
 | Comparator | `ACSR.ACO` = the video driver's comparator for the board signals on AIN0 / AIN1 (`syncComparatorPlus` / `Minus`: the sync slicer) on the composite at the board's video input, at the board's time. |
 | Digital inputs | `PINx` bits of input pins whose board signal the video driver models (V5 / V6 `syncLine`, `whiteLevel`). |
 | Clock | Each board keeps its own time: crystal error plus a ±40 ppm VCXO pull if the board wires `vcxoPull`, and a start phase per program (the first two from `firmware/v41-encoder+decoder/sim/harness.py`), so a downstream board really has to lock to its input. |
@@ -645,7 +659,7 @@ one thread (headless runs). Output history (`avr-emulator/eventLog.ts`: typed co
 Phasor frame has tens of thousands of switches) is kept for four frames; a snapshot takes every board at the end of
 the same step. A generator board's snapshot timeline also carries its CPU clock (period and phase on the source
 axis), `generator: true` and the frame position where the snapshot ends (the frame is a circular buffer); a board
-downstream of a `levelPair` output sees its mean level (the carrier is not passed on).
+downstream of a `levelPair` / `levelWave` output sees its mean level (the carrier is not passed on).
 
 The default firmware is [firmware/v41-encoder+decoder](../firmware/v41-encoder+decoder/README.md) (V41 encoder +
 decoder); the last one loaded is remembered. See the [firmware index](../firmware/README.md) and the
@@ -736,8 +750,8 @@ Its colour stays on the U / V axes with one bandwidth (1.3 MHz): NTSC's I / Q (t
 same hues; Q's narrower band is not modelled. Two things in the shared code are what made it work, both neutral
 for PAL: the composite receiver clamps on the back porch (blanking) and adds the standard's set-up for picture
 black, and counts picture lines from the line its field sync starts on (PAL 1, NTSC 4); its burst search window
-ends where the picture starts (NTSC's back porch is shorter than the 5 µs window). No board uses NTSC yet: the
-Source TV shows it once an NTSC firmware is loaded. `vga/vgaDriver.ts` is a placeholder (named, not implemented):
+ends where the picture starts (NTSC's back porch is shorter than the 5 µs window). The AVR NTSC board runs on it, and
+the Source TV's **NTSC** encoder makes it from any source. `vga/vgaDriver.ts` is a placeholder (named, not implemented):
 VGA (RGB + H / V sync) needs a board output with several channels, its own renderer and scope channels.
 
 | Item | Value (ITU-R BT.1700 Part B, 625 PAL: [docs/BT.1700 PAL Specification.pdf](../docs/BT.1700%20PAL%20Specification.pdf)) |
@@ -747,7 +761,7 @@ VGA (RGB + H / V sync) needs a board output with several channels, its own rende
 | Horizontal timing (µs, ITU-R BT.1700 625 PAL) | front porch 1.5 (c: 1.2 +0.32), sync 4.7 ± 0.2, breezeway 0.9 (burst at 0H + 5.6 ± 0.1), burst 2.25 (10 ± 1 cycles), back porch 2.65, active video 52 (line blanking 12, 0H to picture 10.5); edges instant (norm: 200–300 ns) |
 | Vertical | equalizing pulses 2.35 µs, broad pulses 27.3 µs (2.5 H each sequence); burst blanking per BT.1700 Fig. 8; VBI lines 6–22 |
 | Raster | 720×576 over the 52 µs active line, fields 23–310 and 336–622 interlaced |
-| Sync slice | midway between sync tip and blanking (0.15 V): the boards' sync slicers and the TV's sync separator |
+| Sync slice | midway between sync tip and blanking (0.15 V): the boards' sync slicers; the TV's sync separator (composite receiver) slices after a chroma trap (the luma notch), half the sync depth above the frame's sync tip and never below this level (a carrier on the sync, the AVR NTSC's burst, lifts the tip) |
 | Receiver (real TV) | line syncs 3.5–6.5 µs, equalizing 1.5–3.5 µs, broad ≥ 20 µs, field syncs 310–315 lines apart, line syncs followed within 8 µs |
 | Tolerances (warning sign only; each with its duration in `palStandard.ts`) | line sync 4.7 ± 0.2 µs, equalizing 2.35 ± 0.1 µs, broad 27.3 ± 0.1 µs; front porch 1.2–1.52 µs, burst 2.02–2.48 µs, active line 52–52.3 µs (medians of every 24th picture line: the mux model from the chain's switch codes, the composite receiver the burst only, from the subcarrier amplitude; a measured duration within its tolerance give or take the measurement's resolution (the receiver's sample period) is not reported); 5 + 5 + 5 equalizing / broad / equalizing pulses per field sync (from the sequences), interlaced 312.5-line fields |
 
@@ -766,6 +780,7 @@ The board wiring maps every channel to one, so the select port and codes are the
 | `levelDac` | – (V5 / V6 X3) | the board DC level its `dac` selects (0 / 0.33 / 0.71 / 1.04 V) |
 | open channel | X3, X6, X7 | input passed through; not valid video |
 | `levelPair` | – (board driver `dac-phasor`, not a board.json input) | two levels alternated by a timer (the timeline's `pair`: second level, period, duty, phase) |
+| `levelWave` | – (board driver `dac-avr-ntsc`, not a board.json input) | a periodic step wave, one level per slot (the timeline's `wave`: up to 8 levels, slot count, period, phase) |
 
 A screen's signal is the clean composite through the output stages of its chain, source side first (*Decoded*:
 encoder, then decoder). Colour in the pictures is a visual model of how a TV decodes the inverting path: an odd
@@ -910,7 +925,7 @@ web/
    ├─ video-driver/
    │  ├─ videoDriver.ts      video driver contract (+ view and sample types)
    │  ├─ videoDrivers.ts     drivers by board.json name (+ planned ones), the composite standards
-   │  ├─ foreignSource.ts    another standard's encoded source on the boards' time base (resample, scope index)
+   │  ├─ foreignSource.ts    a source of another standard on a board's or screen's (resample, raster, scope index)
    │  ├─ composite/          composite TV machinery on a CompositeStandard (signal, sync separator, receivers, renderer)
    │  ├─ pal/                palStandard.ts (every PAL number), palDriver.ts
    │  ├─ ntsc/               ntscStandard.ts (every NTSC-M number), ntscDriver.ts
@@ -923,6 +938,7 @@ web/
    │  ├─ outputTimeline.ts   output timelines / chains and their lookups
    │  ├─ mux4051.ts          4051 boards: mux input names, select lines → output code / DC level, board inputs
    │  ├─ dacPhasor.ts        Phasor: PORTD nibble DACs alternated by Timer1 OC1A / OC1B
+   │  ├─ dacAvrNtsc.ts       AVR NTSC: luma ladder, ring-counter colour phases gated by DDRA, OC1A sync (level waves)
    │  └─ boardDrivers.ts     drivers by board.json name
    ├─ audio-driver/
    │  ├─ audioDriver.ts      audio driver interface
@@ -934,7 +950,7 @@ web/
    │  ├─ audioStage.ts       messages / options shared by the worklet and the UI
    │  └─ audioWorklet.ts     AudioWorklet: a TV screen's audio through its path's drivers
    ├─ avr-emulator/
-   │  ├─ mcu.ts              MCU profiles (AT90S1200, ATmega88: sizes, I/O map, ports, timers, timing)
+   │  ├─ mcu.ts              MCU profiles (AT90S1200, ATmega88, ATmega16: sizes, I/O map, ports, timers, sleep, timing)
    │  ├─ avrBoard.ts         one board: AVR core + board driver + wiring + driver inputs, output history, snapshots
    │  ├─ eventLog.ts         output history in typed columns, frame timelines (with the output in force at the seam)
    │  ├─ labRuntime.ts       every board in one thread (headless), snapshot types
@@ -971,7 +987,7 @@ web/
 - **Checks:** `npx tsc -b`, `npm run lint` and `npm test` must pass. Component files export only components (React fast refresh);
   shared helpers live in plain `.ts` modules.
 - **Regression test** ([tests/regression.ts](tests/regression.ts), Node ≥ 22.18, no browser): the repository's
-  firmware chains (V41 and CV11 encoder + decoder, overlay, Phasor, Phasor + overlay) run headless on their
+  firmware chains (V41 and CV11 encoder + decoder, overlay, Phasor, Phasor + overlay, AVR NTSC on the NTSC driver) run headless on their
   board.json boards for a few frames; the boards' snapshots and everything the PAL driver makes of them (TV frames in
   every view, lock notes, scope samples, positions, board input voltages) are hashed and compared with
   `tests/regression.json`; so are the video drivers on their own, PAL and NTSC (`ntsc/` keys): line zones and
@@ -1022,14 +1038,20 @@ site root (Docker) and under a subpath (Pages).
 - Emulator only: the analog board (4051, 4066, clamps, VCXO loop) is a simplified model; calibrate the slicer
   threshold, inversion and burst phase against real hardware before trusting it. The Phasor DACs use assumed
   Vbe / diode drops and no base current; its colours were only compared with a video capture.
-- A board fed by a generator board (none today) sees its mean level: the colour carrier is not passed downstream.
+- A board fed by a generator board sees its mean level: the colour carrier is not passed downstream (the Phasor or
+  AVR NTSC into the overlay: the overlay's comparator sees the DC level of each switch).
+- Boards of several standards in one chain: each runs on its own standard's time base; the lab's standard (the
+  source-side board's) is the shared time axis, the scope's and the Source TV's signal model. A board's switches
+  reach the boards downstream converted by time, and each screen draws its chain from the other boards' timelines
+  on its own standard's axis (`BoardSnapshot.views`: the board's last frame of history cut to that standard's frame
+  length). The receivers stay single-standard: a PAL TV shows an NTSC signal rolling, without colour.
 - Chroma of the source chains is visual only: the signal model (**Model**) has the real burst (the encoder's, at the
   standard's subcarrier) but no chroma on the picture; with an encoder on, the studio encoder's real subcarrier is decoded.
 - A source of another standard than the boards' restarts its frame with each of theirs (their frame of samples is
   resampled from one encoded frame): continuous in a real cable. The receivers are single-standard (a PAL TV does
   not lock to NTSC; no multi-standard sets).
   Boards that generate their own composite (the Phasor) are decoded from their real subcarrier.
-- NTSC colour uses U / V with one bandwidth instead of I / Q (Q's 0.5 MHz is not modelled); no board uses NTSC yet.
+- NTSC colour uses U / V with one bandwidth instead of I / Q (Q's 0.5 MHz is not modelled).
 - One 625-line frame models fields 1 and 2; the 4-field burst blanking cycle is not repeated.
 - On slow machines the firmware runs below real time (see dropped CPU cycles); playback of heavy HD streams competes
   for the same CPU.

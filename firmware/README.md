@@ -1,7 +1,7 @@
 # Firmware
 
-Firmware for the boards in [`hardware/`](../hardware/README.md) (AVR + 4051 analog multiplexer, or the Phasor's
-DACs). One folder per
+Firmware for the boards in [`hardware/`](../hardware/README.md) (AVR + 4051 analog multiplexer, the Phasor's
+DACs or the AVR NTSC's resistor network). One folder per
 firmware, each with its `README.md` (the only document for that firmware), a `firmware.json` manifest, its
 sources and tools when it has them, and its built HEX files. The lab loads every `firmware.json` at build time and
 runs any of them when its MCU model and its boards' drivers are
@@ -13,6 +13,7 @@ runs any of them when its MCU model and its boards' drivers are
 | [`overlay/`](overlay/README.md) | V41 | Text overlay (written for the lab, no cable operator): locks to a PAL signal and writes a text from the EEPROM at the bottom left of the picture. |
 | [`cv11-encoder+decoder/`](cv11-encoder+decoder/README.md) | CV11 | The CV11 board's original decoder for Cabovisão's scrambled channels (its HEX image, with a source reconstructed from it that assembles to the same image) and a new compatible encoder: the coded signal (inverted picture lines, a second group of broad pulses, equalizing pulses removed, the lines the decoder blanks whited out, audio spectral inversion), what the decoder uses, build, tests. |
 | [`phasor/`](phasor/README.md) | Phasor | Linus Åkesson's demo (Breakpoint 2010): an ATmega88 at 17.73447 MHz makes a colour PAL picture and music with no video input. The author's original images, sources and schematic, kept as released; how it works; the EEPROM converter. |
+| [`avr-ntsc/`](avr-ntsc/README.md) | AVR NTSC | Sagar G V's ntsc-avr (2014): an ATmega16 at 14.31818 MHz and a 74LS195 ring counter draw a colour NTSC palette with no video input. The author's image (avr-gcc), source, schematic, figures and photos, kept as released; how it works. |
 
 Each folder has a `firmware.json` manifest ([schema](firmware.schema.json)): the firmware name and description
 and, per program (`firmware`, one AVR emulator each), the name shown in the UI, the board it runs on (`board`, the
@@ -43,5 +44,6 @@ python3 firmware/phasor/tools/build.py
 
 `avra` must be on the PATH (`apt install avra`), or set `AVRA=/path/to/avra`. The encoder + decoder build
 regenerates `encoder-v2.asm` from `encoder.tpl` first. The Phasor is not assembled here (avr-gcc sources): its tool
-only checks the original flash image and converts the original raw EEPROM image to Intel HEX. The browser lab loads the `hex` / `eeprom` files named in each
+only checks the original flash image and converts the original raw EEPROM image to Intel HEX. The AVR NTSC has no
+tool: its image is the author's avr-gcc build (its own `Makefile`), run as released. The browser lab loads the `hex` / `eeprom` files named in each
 `firmware.json` (bundled at build time), so a rebuilt image needs no copy; rebuild the lab to pick it up.

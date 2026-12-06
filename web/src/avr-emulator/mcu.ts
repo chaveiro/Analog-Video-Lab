@@ -35,6 +35,8 @@ export type Timer0Profile = {
  * 16-bit Timer1 output compare waveforms (OC1A / OC1B), for boards that use the timer outputs. Registers are the
  * low bytes (high byte = low + 1, written through the shared TEMP register: high byte first). The emulator models
  * the fast PWM modes (WGM 14: TOP = ICR1, 15: TOP = OCR1A) at the CPU clock; other modes leave the pins to PORTx.
+ * In those modes OCR1A / OCR1B are double buffered (a write while the timer runs takes effect at BOTTOM), ICR1 is not;
+ * `interrupts` (where the firmware uses them) are raised as the counter reaches the compare values and BOTTOM.
  */
 export type Timer1Profile = {
   tccrA: number
@@ -46,6 +48,8 @@ export type Timer1Profile = {
   /** Port pins of OC1A and OC1B. */
   outputA: string
   outputB: string
+  /** Flag (TIFR) and mask (TIMSK) registers and the timer's interrupts in them. */
+  interrupts?: { tifr: number; timsk: number; compareA: TimerInterrupt; compareB: TimerInterrupt; overflow: TimerInterrupt }
 }
 
 export type McuProfile = {
@@ -74,6 +78,9 @@ export type McuProfile = {
   eearMask: number
   timer0: Timer0Profile
   timer1?: Timer1Profile
+  /** SLEEP stops the CPU (idle: the timers run on) when `mask` is set in `register`, until an interrupt; waking takes
+   *  `wakeCycles` more. Without it SLEEP does nothing. */
+  sleep?: { register: number; mask: number; wakeCycles: number }
   /** Watchdog timeout at prescaler 0, in ms (doubles per WDP step). */
   watchdogBaseMs: number
   /** Interrupt response cycles avr8js does not charge. */
@@ -136,7 +143,54 @@ const ATMEGA88: McuProfile = {
   eepromReadStallCycles: 4,
 }
 
-export const MCU_PROFILES: Readonly<Record<string, McuProfile>> = { AT90S1200, ATMEGA88 }
+/**
+ * ATmega16: 8K words flash, 1K SRAM (software stack), 512 bytes EEPROM (EEARH), ports A..D (8 bits each), two-word
+ * vectors (TIMER1_COMPA 0x0C, TIMER1_COMPB 0x0E, TIMER1_OVF 0x10, TIMER0_OVF 0x12, TIMER0_COMP 0x26), TIMSK / TIFR
+ * shared by the timers, Timer0 CTC (TCCR0 WGM01), Timer1 PWM on PD5 (OC1A) / PD4 (OC1B), comparator on PB2 (AIN0) /
+ * PB3 (AIN1), sleep enable MCUCR.SE (idle: the CPU halts 4 cycles on waking). Timer2 is not modelled.
+ */
+const ATMEGA16: McuProfile = {
+  name: 'ATmega16',
+  flashWords: 8192,
+  dataBytes: 1024,
+  ioEnd: 0x60,
+  eepromBytes: 512,
+  hardwareStack: 0,
+  ports: [
+    { name: 'A', pin: 0x39, ddr: 0x3a, port: 0x3b, bits: 8 },
+    { name: 'B', pin: 0x36, ddr: 0x37, port: 0x38, bits: 8 },
+    { name: 'C', pin: 0x33, ddr: 0x34, port: 0x35, bits: 8 },
+    { name: 'D', pin: 0x30, ddr: 0x31, port: 0x32, bits: 8 },
+  ],
+  comparator: { plus: 'PB2', minus: 'PB3' },
+  io: { acsr: 0x28, eecr: 0x3c, eedr: 0x3d, eear: 0x3e, eearh: 0x3f, wdtcr: 0x41, sreg: 0x5f },
+  eearMask: 0x1ff,
+  timer0: {
+    tcnt: 0x52,
+    clock: { register: 0x53, mask: 0x07 },
+    tifr: 0x58,
+    timsk: 0x59,
+    overflow: { vector: 0x12, mask: 0x01 },
+    ctc: { register: 0x53, mask: 0x48, value: 0x08, ocr: 0x5c, compare: { vector: 0x26, mask: 0x02 } },
+  },
+  timer1: {
+    tccrA: 0x4f,
+    tccrB: 0x4e,
+    tcnt: 0x4c,
+    icr: 0x46,
+    ocrA: 0x4a,
+    ocrB: 0x48,
+    outputA: 'PD5',
+    outputB: 'PD4',
+    interrupts: { tifr: 0x58, timsk: 0x59, compareA: { vector: 0x0c, mask: 0x10 }, compareB: { vector: 0x0e, mask: 0x08 }, overflow: { vector: 0x10, mask: 0x04 } },
+  },
+  sleep: { register: 0x55, mask: 0x40, wakeCycles: 4 },
+  watchdogBaseMs: 16,
+  interruptExtraCycles: 2,
+  eepromReadStallCycles: 4,
+}
+
+export const MCU_PROFILES: Readonly<Record<string, McuProfile>> = { AT90S1200, ATMEGA88, ATMEGA16 }
 
 export const mcuProfile = (name: string): McuProfile | undefined => MCU_PROFILES[name.toUpperCase()]
 

@@ -1,4 +1,4 @@
-import { OUTPUT, type OutputCode } from '../board-driver/boardOutput'
+import { MAX_WAVE_SLOTS, OUTPUT, type OutputCode } from '../board-driver/boardOutput'
 import type { OutputTimeline } from '../board-driver/outputTimeline'
 
 /**
@@ -15,6 +15,10 @@ export class EventLog {
   periods = new Float64Array(1024)
   duties = new Float32Array(1024)
   origins = new Float64Array(1024)
+  /** `levelWave` data (zeros for other codes; its period and start are in `periods` / `origins`): slot count and
+   *  `MAX_WAVE_SLOTS` levels per event. */
+  slots = new Uint8Array(1024)
+  waves = new Float32Array(1024 * MAX_WAVE_SLOTS)
   start = 0
   end = 0
 
@@ -30,6 +34,15 @@ export class EventLog {
     this.periods[index] = period
     this.duties[index] = duty
     this.origins[index] = origin
+    this.slots[index] = 0
+  }
+
+  /** A `levelWave` event: mean `level`, `slots` levels from `wave`, `period` and a period start (source cycles). */
+  pushWave(cycle: number, level: number, period: number, origin: number, slots: number, wave: ArrayLike<number>) {
+    this.push(cycle, OUTPUT.levelWave, level, 0, period, 0, origin)
+    const index = this.end - 1
+    this.slots[index] = slots
+    for (let slot = 0; slot < MAX_WAVE_SLOTS; slot++) this.waves[index * MAX_WAVE_SLOTS + slot] = slot < slots ? wave[slot] : 0
   }
 
   /** Drop the events before `cycle`, keeping `keep` of them (the newest ones, e.g. the event still in force). */
@@ -66,9 +79,17 @@ export class EventLog {
     const boundary = (Math.floor(this.cycles[from] / frameCycles) + 1) * frameCycles
     const split = this.lowerBound(boundary, to, from)
     let hasPair = false
-    for (let index = from - seam; index < to && !hasPair; index++) hasPair = this.codes[index] === OUTPUT.levelPair
+    let hasWave = false
+    for (let index = from - seam; index < to; index++) {
+      const code = this.codes[index]
+      if (code === OUTPUT.levelPair) hasPair = true
+      else if (code === OUTPUT.levelWave) hasWave = true
+    }
     const pair = hasPair
       ? { levels: new Float32Array(count), periods: new Float64Array(count), duties: new Float32Array(count), origins: new Float64Array(count) }
+      : undefined
+    const wave = hasWave
+      ? { levels: new Float32Array(count * MAX_WAVE_SLOTS), slots: new Uint8Array(count), periods: new Float64Array(count), origins: new Float64Array(count) }
       : undefined
     let out = 0
     /** Event `index` at frame time `cycle` (its own time, or the seam's for the output in force there). */
@@ -84,16 +105,27 @@ export class EventLog {
         // The period start moves with the event into the frame.
         pair.origins[out] = this.origins[index] - (cycle - position)
       }
+      if (wave) {
+        wave.slots[out] = this.slots[index]
+        wave.periods[out] = this.periods[index]
+        wave.origins[out] = this.origins[index] - (cycle - position)
+        wave.levels.set(this.waves.subarray(index * MAX_WAVE_SLOTS, (index + 1) * MAX_WAVE_SLOTS), out * MAX_WAVE_SLOTS)
+      }
       out++
     }
     for (let index = split; index < to; index++) put(index, this.cycles[index])
     if (seam) put(inForce, at - frameCycles)
     for (let index = from; index < split; index++) put(index, this.cycles[index])
-    return pair ? { at: positions, codes, levels, pair } : { at: positions, codes, levels }
+    const timeline: OutputTimeline = { at: positions, codes, levels }
+    if (pair) timeline.pair = pair
+    if (wave) timeline.wave = wave
+    return timeline
   }
 
   /** Events `a` and `b` set the same output. */
   private sameOutput(a: number, b: number): boolean {
+    if (this.slots[a] !== this.slots[b]) return false
+    for (let slot = 0; slot < this.slots[a]; slot++) if (this.waves[a * MAX_WAVE_SLOTS + slot] !== this.waves[b * MAX_WAVE_SLOTS + slot]) return false
     return this.codes[a] === this.codes[b] && this.levels[a] === this.levels[b] && this.levels2[a] === this.levels2[b]
       && this.periods[a] === this.periods[b] && this.duties[a] === this.duties[b] && this.origins[a] === this.origins[b]
   }
@@ -142,6 +174,16 @@ export class EventLog {
     this.periods = move(this.periods, (n) => new Float64Array(n))
     this.duties = move(this.duties, (n) => new Float32Array(n))
     this.origins = move(this.origins, (n) => new Float64Array(n))
+    this.slots = move(this.slots, (n) => new Uint8Array(n))
+    // The wave levels: `MAX_WAVE_SLOTS` per event.
+    const from = this.start * MAX_WAVE_SLOTS
+    const until = (this.start + count) * MAX_WAVE_SLOTS
+    if (this.waves.length === size * MAX_WAVE_SLOTS) this.waves.copyWithin(0, from, until)
+    else {
+      const waves = new Float32Array(size * MAX_WAVE_SLOTS)
+      waves.set(this.waves.subarray(from, until), 0)
+      this.waves = waves
+    }
     this.start = 0
     this.end = count
   }

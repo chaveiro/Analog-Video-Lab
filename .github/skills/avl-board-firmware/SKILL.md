@@ -1,6 +1,6 @@
 ---
 name: avl-board-firmware
-description: "Use when adding, importing, documenting or validating a hardware board or a firmware project for the Analog Video Lab: hardware/<id>/board.json + README, firmware/<folder>/firmware.json + README, the schemas, folder rules, build tools (avra build.py, EEPROM images), reading schematics and HEX-only firmware, reconstructing sources, deciding whether the web needs a new MCU profile / board driver / video driver / audio driver, emulator timing facts firmware relies on, and headless validation (parity, timelines, TV lock, decoded PNG frames). Boards today: V41, V5, V6, CV11 (AT90S1200 + 4051), Phasor (ATmega88 DACs); firmware: V41 encoder+decoder, overlay, CV11 encoder+decoder, Phasor."
+description: "Use when adding, importing, documenting or validating a hardware board or a firmware project for the Analog Video Lab: hardware/<id>/board.json + README, firmware/<folder>/firmware.json + README, the schemas, folder rules, build tools (avra build.py, EEPROM images), reading schematics and HEX-only firmware, reconstructing sources, deciding whether the web needs a new MCU profile / board driver / video driver / audio driver, emulator timing facts firmware relies on, and headless validation (parity, timelines, TV lock, decoded PNG frames). Boards today: V41, V5, V6, CV11 (AT90S1200 + 4051), Phasor (ATmega88 DACs), AVR NTSC (ATmega16 + 74LS195 ring counter, NTSC); firmware: V41 encoder+decoder, overlay, CV11 encoder+decoder, Phasor, AVR NTSC palette."
 ---
 
 # Boards and firmware projects (Analog Video Lab)
@@ -29,11 +29,11 @@ generic profile or driver, never as a special case.
 
 | Field | Supported values (registries in `web/src`) |
 |---|---|
-| firmware.json `mcu` | `AT90S1200`, `ATmega88` (`avr-emulator/mcu.ts` profiles) |
+| firmware.json `mcu` | `AT90S1200`, `ATmega88`, `ATmega16` (`avr-emulator/mcu.ts` profiles) |
 | firmware.json `input` | `source`, `none` (board makes its own video), `tv1`..`tv5`, another program id |
 | firmware.json `output` | `tv1`..`tv5`, unique; 1–5 programs |
-| board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-phasor` (PORTD nibble DACs alternated by Timer1 OC1A / OC1B; generator) (`board-driver/boardDrivers.ts`) |
-| board.json `videoDriver` | `pal`, `ntsc` (NTSC-M, no board uses it yet) (`video-driver/videoDrivers.ts`; generator boards are decoded by the composite receiver); `vga` named but not implemented (loading fails with a clear error) |
+| board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-avr-ntsc` (PORTA-direction luma ladder + 74LS195 ring-counter colour phases gated by DDRA, OC1A sync; generator; `levelWave`), `dac-phasor` (PORTD nibble DACs alternated by Timer1 OC1A / OC1B; generator) (`board-driver/boardDrivers.ts`) |
+| board.json `videoDriver` | `pal`, `ntsc` (NTSC-M: avr-ntsc) (`video-driver/videoDrivers.ts`; generator boards are decoded by the composite receiver); `vga` named but not implemented (loading fails with a clear error) |
 | board.json `audioDriver` | `none`, `spectralInversion-cv11`, `spectralInversion-v6`, `r2rDac-phasor` (generator) (`audio-driver/audioDrivers.ts`) |
 | board.json mux `signal` | `video`, `black`, `invertedBurst`, `invertedVideo`, `sync`, `levelDac` (+ `dac` bits / volts) (`board-driver/mux4051.ts`) |
 | board.json pin `signal` | any camelCase name, but each must be handled: emulator (`crystalIn`, `crystalOut`, `vcxoPull`), the board driver's `signals` (mux-4051: selects, `syncComparatorPlus/Minus`, `syncLine`, `whiteLevel`, observed `clamp`, `dataWindow`, `scartSwitch`, `vcxoLocked`) or the audio driver's controls |
@@ -53,7 +53,7 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
   `BoardDriver` (`create(wiring, mcu)` → `active`, `watchedPorts`, `watchesTimers`, `writeDelayCycles`,
   `output(state)`, `channel()`; `signals`; `generator` if it makes the whole composite; optional `comparator` /
   `digitalInput` for board inputs, against the video driver's `levels`). It may only output board output codes
-  (`OUTPUT` in `board-driver/boardOutput.ts`, incl. `levelDac` / `levelPair`).
+  (`OUTPUT` in `board-driver/boardOutput.ts`, incl. `levelDac` / `levelPair` / `levelWave`); a driver that depends on pin directions sets `watchedDdrs`, one that follows a slow timer pin `edgePins`.
 - **New sound circuit** → an audio driver (`controls` = board signals as bits, `createProcessor()` integrating its
   RC network exactly between control changes; `generator` if it ignores the input).
 - **New standard** → a composite one (as NTSC: `video-driver/ntsc/ntscStandard.ts` + `ntscDriver.ts`) is a
@@ -69,8 +69,8 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
   with codes and signals or the output stage, clamps, audio path, files; everything in board.json must also be in it;
   say what was read from pictures / schematics or inferred, not measured) and `board.json`:
   `id`, `name`, `description`, `boardDriver`, `videoDriver`, `audioDriver` (the drivers model the board's
-  circuits, so they belong to the board: a firmware run on another board gets that board's drivers; all boards of a
-  firmware share the video driver), `video` {input, output}, `audio` {input, output} (boards that switch or make
+  circuits, so they belong to the board: a firmware run on another board gets that board's drivers; boards of different standards may be chained: each runs
+  on its own, a warning says so), `video` {input, output}, `audio` {input, output} (boards that switch or make
   audio), `pins` [{pin, port (`P[A-G][0-7]` or `XTAL1/2`), signal (camelCase), dir in|out|clock, description}] for
   every wired MCU pin, `mux` (mux boards) {part, select [signals, A first], inputs [{channel `X0`..`X7`, code (port
   value that selects it through the select wiring), signal, description, dac? {bits [pin signals, LSB first],
@@ -78,7 +78,9 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
 - Boards today (details in each README): `v41` (AT90S1200 + 4051, VCXO; TV Cabo), `v5` / `v6` (V41-compatible,
   select lines wired in reverse with the same codes, audio switching, LM393 inputs, X3 resistor DAC; Cabovisão and
   TV Cabo), `cv11` (AT90S1200 + 4051 on PD2-PD4, fixed crystal, MCU-switched audio; Cabovisão), `phasor` (ATmega88
-  at 4 × fsc, two PORTD nibble DACs + diode-gated followers, PORTC sound DAC; no video input).
+  at 4 × fsc, two PORTD nibble DACs + diode-gated followers, PORTC sound DAC; no video input), `avr-ntsc` (ATmega16 at
+  4 × NTSC fsc, PORTA-direction luma ladder, 74LS195 ring-counter phases gated by PA4-PA7 (wired as built, from the
+  author's photos: the schematic draws them reversed), OC1A sync; no video input, no sound; NTSC).
 - Equivalent wiring: a firmware's mux select pins are accepted on another board when every mux signal of its own
   board has the same port value there (V41 firmware on V5 / V6).
 - Signal names are per circuit, not per meaning: similar names on different boards may be different controls
@@ -136,8 +138,13 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
   interrupt response 4 cycles (2 added to avr8js); one more instruction runs after `SEI` / `RETI`.
 - Timer0 counts at CK only (prescaler 1); a `TCNT0` write wins over the count of the writing instruction (the
   TIMER write cycle does not count: an early-interrupt variant of the V41 encoder needed `TFIX = shift − 3`). CTC
-  raises compare-A as the counter clears. Timer1 (ATmega88) fast PWM 14 / 15 waveforms come from its registers;
-  a `TCNT1` write takes effect at the end of the 2-cycle store.
+  raises compare-A as the counter clears. Timer1 (ATmega88, ATmega16) fast PWM 14 / 15 waveforms come from its
+  registers; a `TCNT1` write takes effect at the end of the 2-cycle store; OCR1A / OCR1B are double buffered (taken at
+  BOTTOM), ICR1 is not. ATmega16: Timer1 compare / overflow interrupts at their cycle; SLEEP idle wakes 4 cycles
+  after the interrupt (the avr-ntsc ISR is always entered from sleep: no latency jitter).
+- Colour hue checks: decode the board's picture and compare it with the author's photos column by column; a
+  mirrored set of hues (complementary colours on the V axis, U-axis hues right) means the subcarrier phases are
+  wired the other way round (avr-ntsc: the schematic's QA..QD order was reversed as built).
 - A board output recorded on a port write is timed at the OUT's start (mux boards; the downstream board sees it one
   cycle later: mux settling) or `writeDelayCycles` after it (DAC boards: 1).
 - AT90S1200: 3-level hardware stack, no SRAM, no `LPM` (no flash tables: select regions with chains of 16-bit

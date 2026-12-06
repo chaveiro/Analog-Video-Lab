@@ -2,9 +2,11 @@ import { CPU, avrInstruction } from 'avr8js'
 import { parseIntelHex } from './ihex'
 import { mcuProfile, parsePortPin, type McuProfile, type TimerInterrupt } from './mcu'
 import { EventLog } from './eventLog'
-import { OUTPUT, isConnectedOutput } from '../board-driver/boardOutput'
+import { OUTPUT, isConnectedOutput, isPeriodicOutput } from '../board-driver/boardOutput'
 import type { OutputTimeline } from '../board-driver/outputTimeline'
 import { NO_SOURCE, type SourceInput, type VideoStandardDriver } from '../video-driver/videoDriver'
+import { videoDriverFor } from '../video-driver/videoDrivers'
+import { scaleTimeline } from '../board-driver/outputTimeline'
 import { boardDriverNamed } from '../board-driver/boardDrivers'
 import { createOutputState, type BoardMcu, type InputSlicer, type PinWave } from '../board-driver/boardDriver'
 import type { BoardWiring, PortBit } from '../lab/wiring'
@@ -35,8 +37,14 @@ export type BoardConfig = {
   wiring: BoardWiring
   /** Mux stages between the source and this board's video input (the boards upstream of it). */
   inputStages: number
-  /** Board phase relative to the source at power-up, in source cycles. */
+  /** Board phase relative to the source at power-up, in source cycles (the lab's time axis). */
   startPhase: number
+  /** The board's video standard (board.json `videoDriver`): its time base, video input and output timeline. Default:
+   *  the lab's (the time axis every board shares). */
+  videoDriver?: string
+  /** The lab's other standards: the snapshot also carries the output timeline on each one's time axis (`views`), for
+   *  their screens and scope (boards of several standards in one chain). */
+  views?: readonly string[]
 }
 
 export type PortState = { name: string; value: number; ddr: number }
@@ -66,22 +74,26 @@ export type CoreStatus = {
   muxChannel: number | null
 }
 
-/** Output switches and their source times: what a board downstream receives at its video input (a `levelPair`
- *  output is passed on as its mean DC level: the boards downstream do not see the carrier). */
+/** Output switches and their source times (the lab's time axis): what a board downstream receives at its video input
+ *  (a `levelPair` / `levelWave` output is passed on as its mean DC level: the boards downstream do not see the
+ *  carrier). */
 export type OutputWrites = { cycles: Float64Array; codes: Uint8Array; levels: Float32Array }
 
-/** One board's part of a snapshot, taken at source time `time`. */
+/** One board's part of a snapshot, taken at source time `time` (the lab's time axis). */
 export type BoardSnapshot = {
   time: number
-  /** Mux timeline of the frame ending at `time`. */
+  /** Mux timeline of the frame ending at `time`, on the board's own standard. */
   timeline: OutputTimeline
+  /** The same on the lab's other standards' time axes (`BoardConfig.views`), by video driver name. */
+  views?: Record<string, OutputTimeline>
   /** Port writes since reset. */
   writes: number
   cycles: number
   valid: boolean
   /** CPU state; null unless asked for (the CPU stats view is open). */
   status: CoreStatus | null
-  /** Audio driver controls over the same frame (absolute source cycles; the first entry holds at the frame start). */
+  /** Audio driver controls over the same frame (absolute source cycles of the lab's time axis; the first entry holds at
+   *  the frame start). */
   audio: AudioControlTimeline | null
 }
 
@@ -136,6 +148,9 @@ const MUX_SETTLE_CYCLES = 1
 /** SEI and RETI: the AVR executes one more instruction before servicing an interrupt. */
 const OPCODE_SEI = 0x9478
 const OPCODE_RETI = 0x9518
+const OPCODE_SLEEP = 0x9588
+/** A sleeping CPU's timers advance at most this many cycles per step (Timer0 events are found by stepping). */
+const SLEEP_STEP_CYCLES = 64
 /** History kept per board, in frames; snapshots carry one frame, which may end a few steps before the board's
  *  time (boards upstream run ahead of the ones they feed: up to the chain depth + 2 steps, each up to a frame long
  *  when the emulators fall behind real time, see labWorker.ts). */
@@ -170,14 +185,14 @@ class VideoInput {
     this.stageLevels = new Float32Array(stages)
   }
 
-  /** Append the switches (in time order) of stage `stage`. */
-  feed(stage: number, writes: OutputWrites) {
+  /** Append the switches (in time order) of stage `stage`, their cycles times `scale` (onto the board's time base). */
+  feed(stage: number, writes: OutputWrites, scale = 1) {
     if (stage >= this.count) return
     const cycles = this.cycles[stage]
     const codes = this.codes[stage]
     const levels = this.levels[stage]
     for (let index = 0; index < writes.cycles.length; index++) {
-      cycles.push(writes.cycles[index])
+      cycles.push(writes.cycles[index] * scale)
       codes.push(writes.codes[index])
       levels.push(writes.levels[index])
     }
@@ -233,6 +248,8 @@ const timerInterrupt = ({ vector, mask }: TimerInterrupt, tifr: number, timsk: n
 type Core = {
   cpu: CPU
   time: number
+  /** CPU cycle `time` stands for (the start of the step being run). */
+  timeCycle: number
   watchdogStart: number
   watchdogLimit: number
   clockScale: number
@@ -251,6 +268,16 @@ type Core = {
   interruptExtraCycles: number
   timer0Overflow: InterruptConfig
   timer0Compare: InterruptConfig | null
+  /** SLEEP: the enable bit (`sleepMask` in data address `sleepRegister`; 0: SLEEP does nothing), cycles to wake up,
+   *  and whether the CPU sleeps (no instructions run until an interrupt). */
+  sleepRegister: number
+  sleepMask: number
+  wakeCycles: number
+  sleeping: boolean
+  /** CPU cycle of the next timer event (Timer1 compare / overflow, a buffered compare value, a timer pin edge the
+   *  board output follows), handled by `onEvent` once reached; Infinity: none. */
+  nextEvent: number
+  onEvent: () => void
   /** Watchdog / power-on reset. */
   reset: () => void
 }
@@ -282,6 +309,12 @@ function advanceTimer(core: Core, elapsed: number) {
   if (next > 0xff) cpu.setInterruptFlag(core.timer0Overflow)
 }
 
+/** CPU cycles until Timer0's next overflow or compare event (sleeping steps stop there). */
+function timer0Remaining(core: Core): number {
+  const count = core.cpu.data[core.t0Tcnt]
+  return core.t0Mode === TIMER0_CTC && count <= core.t0Top ? core.t0Top - count + 1 : 0x100 - count
+}
+
 function pushReturnAddress(core: Core) {
   if (core.hardwareStack === 0) return
   core.stackDepth++
@@ -292,20 +325,35 @@ function pushReturnAddress(core: Core) {
   if (core.stackDepth > core.maxStackDepth) core.maxStackDepth = core.stackDepth
 }
 
-/** Execute one instruction, then a pending interrupt, with the profile's timing. */
+/** Execute one instruction (or, asleep, let the timers run), then a pending interrupt, with the profile's timing. */
 function stepInstruction(core: Core) {
   const { cpu } = core
-  const opcode = cpu.progMem[cpu.pc]
-  core.timerWritten = false
   const before = cpu.cycles
-  avrInstruction(cpu)
-  if (!core.timerWritten) advanceTimer(core, cpu.cycles - before)
+  let opcode = -1
+  if (core.sleeping) {
+    let elapsed = Math.min(SLEEP_STEP_CYCLES, Math.max(1, core.nextEvent - before))
+    if (core.t0Mode !== TIMER0_STOPPED) elapsed = Math.min(elapsed, timer0Remaining(core))
+    cpu.cycles += elapsed
+    advanceTimer(core, elapsed)
+  } else {
+    opcode = cpu.progMem[cpu.pc]
+    core.timerWritten = false
+    avrInstruction(cpu)
+    if (!core.timerWritten) advanceTimer(core, cpu.cycles - before)
 
-  if ((opcode & 0xf000) === 0xd000) pushReturnAddress(core)
-  else if ((opcode === OPCODE_RET || opcode === OPCODE_RETI) && core.stackDepth > 0) core.stackDepth--
+    if ((opcode & 0xf000) === 0xd000) pushReturnAddress(core)
+    else if ((opcode === OPCODE_RET || opcode === OPCODE_RETI) && core.stackDepth > 0) core.stackDepth--
+    else if (opcode === OPCODE_SLEEP && (cpu.data[core.sleepRegister] & core.sleepMask) !== 0) core.sleeping = true
+  }
+  if (cpu.cycles >= core.nextEvent) core.onEvent()
 
   // No avr8js clock events are used, so `tick()` only matters when an interrupt is due.
   if (opcode !== OPCODE_SEI && opcode !== OPCODE_RETI && cpu.nextInterrupt >= 0 && cpu.interruptsEnabled) {
+    if (core.sleeping) {
+      core.sleeping = false
+      cpu.cycles += core.wakeCycles
+      advanceTimer(core, core.wakeCycles)
+    }
     const beforeInterrupt = cpu.cycles
     cpu.tick()
     cpu.cycles += core.interruptExtraCycles
@@ -315,6 +363,7 @@ function stepInstruction(core: Core) {
 
   // A slower clock (positive error) stretches every cycle in source time.
   core.time += (cpu.cycles - before) * core.clockScale
+  core.timeCycle = cpu.cycles
 
   if (core.time - core.watchdogStart > core.watchdogLimit) {
     core.watchdogResets++
@@ -332,7 +381,14 @@ function lastFrameEvents<T extends { cycle: number }>(events: T[], cycles: numbe
   return { events: events.slice(start, end), before: events[start - 1] }
 }
 
-export function createBoard(config: BoardConfig, driver: VideoStandardDriver): Board {
+export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Board {
+  /** The board's own standard: every time inside the board is on its time base; the lab's time axis (`axis`, the cable
+   *  every board shares) is converted at the board's edges (run, input, output writes, snapshots, audio): `toOwn`
+   *  source cycles of its own per cycle of the lab's (1 on the lab's standard: no conversion). */
+  const driver = config.videoDriver ? videoDriverFor(config.videoDriver) : axis
+  const toOwn = driver.cyclesPerSecond / axis.cyclesPerSecond
+  /** The lab's other standards, by name, for `views`. */
+  const viewDrivers = [...new Set(config.views ?? [])].map((name) => [name, videoDriverFor(name)] as const).filter(([, view]) => view !== driver)
   const profile: McuProfile | undefined = mcuProfile(config.mcu)
   if (!profile) throw new Error(`No emulator profile for MCU ${config.mcu}`)
   const { io, ports: portDefs } = profile
@@ -370,8 +426,9 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
   const clockError = () => CRYSTAL_ERROR + (vcxo ? (bitHigh(vcxo) ? -VCXO_PULL : VCXO_PULL) : 0)
   const st: Core = {
     cpu,
-    time: config.startPhase,
-    watchdogStart: config.startPhase,
+    time: config.startPhase * toOwn,
+    timeCycle: cpu.cycles,
+    watchdogStart: config.startPhase * toOwn,
     watchdogLimit: Infinity,
     clockScale: baseScale * (1 + clockError()),
     timerWritten: false,
@@ -387,6 +444,12 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
     interruptExtraCycles: profile.interruptExtraCycles,
     timer0Overflow,
     timer0Compare,
+    sleepRegister: profile.sleep?.register ?? 0,
+    sleepMask: profile.sleep?.mask ?? 0,
+    wakeCycles: profile.sleep?.wakeCycles ?? 0,
+    sleeping: false,
+    nextEvent: Infinity,
+    onEvent: () => undefined,
     reset: () => undefined,
   }
 
@@ -406,15 +469,25 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
   let t1Origin = 0
   let t1Stopped = 0
   let t1Temp = 0
+  /** OCR1A / OCR1B in force, and a value written while the timer runs in a PWM mode (it takes effect at BOTTOM),
+   *  or -1. */
+  let ocrA = 0
+  let ocrB = 0
+  let bufferA = -1
+  let bufferB = -1
   let waveA: PinWave | null = null
   let waveB: PinWave | null = null
   const word = (low: number) => data[low] | (data[low + 1] << 8)
   const t1Running = () => timer1 !== undefined && (data[timer1.tccrB] & 0x07) === TIMER_CK
   const t1Mode = () => (timer1 ? (((data[timer1.tccrB] >> 3) & 0x03) << 2) | (data[timer1.tccrA] & 0x03) : 0)
+  const t1FastPwm = () => {
+    const mode = t1Mode()
+    return mode === WGM_FAST_PWM_ICR || mode === WGM_FAST_PWM_OCRA
+  }
   const t1Period = () => {
     if (!timer1) return 0x10000
     const mode = t1Mode()
-    return mode === WGM_FAST_PWM_ICR ? word(timer1.icr) + 1 : mode === WGM_FAST_PWM_OCRA ? word(timer1.ocrA) + 1 : 0x10000
+    return mode === WGM_FAST_PWM_ICR ? word(timer1.icr) + 1 : mode === WGM_FAST_PWM_OCRA ? ocrA + 1 : 0x10000
   }
   const t1Count = (cycle: number) => {
     if (!t1Running()) return t1Stopped
@@ -424,39 +497,60 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
   const updateWaves = () => {
     waveA = null
     waveB = null
-    if (!timer1 || !t1Running()) return
+    if (!timer1 || !t1Running() || !t1FastPwm()) return
     const mode = t1Mode()
-    if (mode !== WGM_FAST_PWM_ICR && mode !== WGM_FAST_PWM_OCRA) return
     const period = t1Period()
     const control = data[timer1.tccrA]
     // Fast PWM, COM1x = 10: high from BOTTOM up to the compare match (OCR1x + 1 cycles); 11: the inverse.
     const wave = (com: number, ocr: number): PinWave | null =>
-      com >= 2 ? { origin: t1Origin, period, high: Math.min(word(ocr) + 1, period), inverted: com === 3 } : null
-    waveA = mode === WGM_FAST_PWM_ICR ? wave((control >> 6) & 0x03, timer1.ocrA) : null
-    waveB = wave((control >> 4) & 0x03, timer1.ocrB)
+      com >= 2 ? { origin: t1Origin, period, high: Math.min(ocr + 1, period), inverted: com === 3 } : null
+    waveA = mode === WGM_FAST_PWM_ICR ? wave((control >> 6) & 0x03, ocrA) : null
+    waveB = wave((control >> 4) & 0x03, ocrB)
   }
+  // Timer1 interrupts (profiles that model them).
+  const t1Interrupts = timer1?.interrupts
+  const t1Interrupt = (pick: (interrupts: NonNullable<typeof t1Interrupts>) => TimerInterrupt) =>
+    t1Interrupts ? timerInterrupt(pick(t1Interrupts), t1Interrupts.tifr, t1Interrupts.timsk) : null
+  const t1CompareA = t1Interrupt((interrupts) => interrupts.compareA)
+  const t1CompareB = t1Interrupt((interrupts) => interrupts.compareB)
+  const t1Overflow = t1Interrupt((interrupts) => interrupts.overflow)
+  const enabled = (interrupt: InterruptConfig | null): interrupt is InterruptConfig =>
+    interrupt !== null && (data[interrupt.enableRegister] & interrupt.enableMask) !== 0
 
   // --- Board output (board driver) -----------------------------------------------------------------------------
   const boardDriver = boardDriverNamed(wiring.boardDriver)
   if (!boardDriver) throw new Error(`No board driver ${wiring.boardDriver}`)
+  /** CPU cycle the output is being taken at (`BoardMcu.cycle`). */
+  let outputCycle = 0
+  const pinWave = (pin: string) => (timer1 && pin === timer1.outputA ? waveA : timer1 && pin === timer1.outputB ? waveB : null)
   const mcu: BoardMcu = {
     resolve: (bit) => resolve(bit ?? null),
     ports,
-    wave: (pin) => (timer1 && pin === timer1.outputA ? waveA : timer1 && pin === timer1.outputB ? waveB : null),
+    ddr: (index) => data[portDefs[index].ddr],
+    wave: pinWave,
+    cycle: () => outputCycle,
   }
   const output = boardDriver.create(wiring, mcu)
   const outputState = createOutputState()
   const watchedPorts = output.watchedPorts
+  const edgePins = output.edgePins ?? []
 
   /** Output switches on the source time axis (history), and those not yet handed to the boards downstream. */
   const events = new EventLog()
   let outCycles: number[] = []
   let outCodes: number[] = []
   let outLevels: number[] = []
-  const record = () => {
+  /** Source time of the last output recorded (a timer edge found after an instruction never goes before it). */
+  let lastRecord = -Infinity
+  /** Record the output: at a port write (after `writeDelayCycles`), or at CPU cycle `edge` (a timer pin edge). */
+  const record = (edge?: number) => {
+    outputCycle = edge ?? st.timeCycle + output.writeDelayCycles
     output.output(outputState)
     const { code, level } = outputState
-    const time = output.writeDelayCycles === 0 ? st.time : st.time + output.writeDelayCycles * st.clockScale
+    let time = edge !== undefined ? st.time + (edge - st.timeCycle) * st.clockScale
+      : output.writeDelayCycles === 0 ? st.time : st.time + output.writeDelayCycles * st.clockScale
+    if (time < lastRecord) time = lastRecord
+    lastRecord = time
     outCycles.push(time)
     if (code === OUTPUT.levelPair) {
       const { level2, duty } = outputState
@@ -464,15 +558,84 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
       events.push(time, code, level, level2, outputState.period * st.clockScale, duty, st.time + (outputState.origin - cpu.cycles) * st.clockScale)
       outCodes.push(OUTPUT.levelDac)
       outLevels.push(level * duty + level2 * (1 - duty))
+    } else if (code === OUTPUT.levelWave) {
+      const origin = st.time + (outputState.origin - st.timeCycle) * st.clockScale
+      events.pushWave(time, level, outputState.period * st.clockScale, origin, outputState.slots, outputState.wave)
+      outCodes.push(OUTPUT.levelDac)
+      outLevels.push(level)
     } else {
       events.push(time, code, level)
       outCodes.push(code)
       outLevels.push(level)
     }
   }
+
+  /** Timer1 events are handled up to this CPU cycle. */
+  let t1Done = 0
+  /** First cycle after `cycle` at which the counter is at `count`. */
+  const nextAt = (cycle: number, count: number, period: number) =>
+    t1Origin + count + (Math.floor((cycle - t1Origin - count) / period) + 1) * period
+  /** The next Timer1 event after `t1Done` (fast PWM, the modes modelled): BOTTOM with a buffered compare value or the
+   *  overflow interrupt enabled, the enabled compare interrupts, the edges of the pins the board output follows. */
+  const scheduleTimer1 = () => {
+    st.nextEvent = Infinity
+    if (!timer1 || !t1Running() || !t1FastPwm()) return
+    const period = t1Period()
+    let next = Infinity
+    if (bufferA >= 0 || bufferB >= 0 || enabled(t1Overflow)) next = nextAt(t1Done, 0, period)
+    if (enabled(t1CompareA)) next = Math.min(next, nextAt(t1Done, (ocrA + 1) % period, period))
+    if (enabled(t1CompareB)) next = Math.min(next, nextAt(t1Done, (ocrB + 1) % period, period))
+    if (output.active) {
+      for (const pin of edgePins) {
+        const wave = pinWave(pin)
+        if (wave) next = Math.min(next, nextAt(t1Done, 0, period), nextAt(t1Done, wave.high % period, period))
+      }
+    }
+    st.nextEvent = next
+  }
+  /** Timer1 events up to the current cycle, in order: interrupt flags, buffered compare values, pin edges. */
+  st.onEvent = () => {
+    while (st.nextEvent <= cpu.cycles) {
+      const at = st.nextEvent
+      t1Done = at
+      let edge = false
+      if (t1Count(at) === 0) {
+        // BOTTOM: buffered compare values take effect (OCR1A as TOP changes the period from here).
+        if (bufferA >= 0 || bufferB >= 0) {
+          if (bufferA >= 0) ocrA = bufferA
+          if (bufferB >= 0) ocrB = bufferB
+          bufferA = -1
+          bufferB = -1
+          t1Origin = at
+          updateWaves()
+          edge = output.watchesTimers
+        }
+        if (enabled(t1Overflow)) cpu.setInterruptFlag(t1Overflow)
+      }
+      const period = t1Period()
+      const count = t1Count(at)
+      if (enabled(t1CompareA) && count === (ocrA + 1) % period) cpu.setInterruptFlag(t1CompareA)
+      if (enabled(t1CompareB) && count === (ocrB + 1) % period) cpu.setInterruptFlag(t1CompareB)
+      for (const pin of edgePins) {
+        const wave = pinWave(pin)
+        if (wave && (count === 0 || count === wave.high % period)) edge = true
+      }
+      if (edge && output.active) record(at)
+      scheduleTimer1()
+    }
+  }
   const timerChanged = () => {
+    // Out of the PWM modes (or stopped), a buffered compare value is taken at once.
+    if ((bufferA >= 0 || bufferB >= 0) && !(t1Running() && t1FastPwm())) {
+      if (bufferA >= 0) ocrA = bufferA
+      if (bufferB >= 0) ocrB = bufferB
+      bufferA = -1
+      bufferB = -1
+    }
     updateWaves()
     if (output.active && output.watchesTimers) record()
+    t1Done = cpu.cycles
+    scheduleTimer1()
   }
 
   // Audio driver controls (one bit each), recorded when they change.
@@ -523,7 +686,15 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
     t1Origin = 0
     t1Stopped = 0
     t1Temp = 0
+    ocrA = 0
+    ocrB = 0
+    bufferA = -1
+    bufferB = -1
     updateWaves()
+    st.sleeping = false
+    st.timeCycle = cpu.cycles
+    t1Done = cpu.cycles
+    scheduleTimer1()
     st.clockScale = baseScale * (1 + clockError())
     st.watchdogLimit = Infinity
     // Every port is written low.
@@ -535,9 +706,19 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
   }
 
   // --- I/O hooks ---------------------------------------------------------------------------------------------
+  const watchedDdrs = output.watchedDdrs
   portDefs.forEach((port, index) => {
     cpu.writeHooks[port.port] = (value) => { ports[index] = value & 0xff; onPortWrite(index); return true }
     cpu.readHooks[port.port] = () => ports[index]
+    // Pin directions, where the board output depends on them (pins switched between driven and hi-Z).
+    if (watchedDdrs?.[index]) {
+      cpu.writeHooks[port.ddr] = (value) => {
+        data[port.ddr] = value & 0xff
+        st.portWrites++
+        if (output.active) record()
+        return true
+      }
+    }
     const inputs = digitalInputs[index]
     if (inputs.length > 0) {
       const inputMask = inputs.reduce((mask, input) => mask | input.mask, 0)
@@ -567,23 +748,52 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
   }
   // A TCNT0 write wins over the count of the writing instruction.
   cpu.writeHooks[TCNT0] = (value) => { data[TCNT0] = value; st.timerWritten = true; return true }
-  cpu.writeHooks[timer0.timsk] = (value) => {
-    data[timer0.timsk] = value
-    cpu.updateInterruptEnable(timer0Overflow, value)
-    if (timer0Compare) cpu.updateInterruptEnable(timer0Compare, value)
-    return true
+  // Timer interrupt mask and flag registers (one may hold several timers' bits).
+  const timerInterrupts = [timer0Overflow, timer0Compare, t1CompareA, t1CompareB, t1Overflow].filter((interrupt) => interrupt !== null)
+  for (const register of new Set(timerInterrupts.map((interrupt) => interrupt.enableRegister))) {
+    cpu.writeHooks[register] = (value) => {
+      data[register] = value
+      for (const interrupt of timerInterrupts) if (interrupt.enableRegister === register) cpu.updateInterruptEnable(interrupt, value)
+      scheduleTimer1()
+      return true
+    }
   }
   // Writing 1 to a TIFR bit clears it.
-  cpu.writeHooks[timer0.tifr] = (value) => {
-    cpu.clearInterruptByFlag(timer0Overflow, value)
-    if (timer0Compare) cpu.clearInterruptByFlag(timer0Compare, value)
-    return true
+  for (const register of new Set(timerInterrupts.map((interrupt) => interrupt.flagRegister))) {
+    cpu.writeHooks[register] = (value) => {
+      for (const interrupt of timerInterrupts) if (interrupt.flagRegister === register) cpu.clearInterruptByFlag(interrupt, value)
+      return true
+    }
   }
   if (timer1) {
     // 16-bit registers: the high byte goes to TEMP, the low byte write stores both.
     for (const low of [timer1.tcnt, timer1.icr, timer1.ocrA, timer1.ocrB]) cpu.writeHooks[low + 1] = (value) => { t1Temp = value; return true }
-    for (const low of [timer1.icr, timer1.ocrA, timer1.ocrB]) {
-      cpu.writeHooks[low] = (value) => { data[low] = value; data[low + 1] = t1Temp; timerChanged(); return true }
+    // ICR1 (TOP in mode 14) takes effect at once; the count goes on from where it is.
+    cpu.writeHooks[timer1.icr] = (value) => {
+      const count = t1Count(cpu.cycles)
+      data[timer1.icr] = value
+      data[timer1.icr + 1] = t1Temp
+      if (t1Running()) t1Origin = cpu.cycles - count
+      timerChanged()
+      return true
+    }
+    // OCR1A / OCR1B: double buffered while the timer runs in a PWM mode (taken at BOTTOM), else at once.
+    for (const [low, first] of [[timer1.ocrA, true], [timer1.ocrB, false]] as const) {
+      cpu.writeHooks[low] = (value) => {
+        data[low] = value
+        data[low + 1] = t1Temp
+        const compare = word(low)
+        const buffered = t1Running() && t1FastPwm()
+        if (first) {
+          bufferA = buffered ? compare : -1
+          if (!buffered) ocrA = compare
+        } else {
+          bufferB = buffered ? compare : -1
+          if (!buffered) ocrB = compare
+        }
+        timerChanged()
+        return true
+      }
     }
     cpu.writeHooks[timer1.tcnt] = (value) => {
       const count = (t1Temp << 8) | value
@@ -637,9 +847,11 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
 
   return {
     id: config.id,
-    time: () => st.time,
+    time: () => st.time / toOwn,
     setSource(next) { source = next },
-    run(until, length) {
+    run(labUntil, labLength) {
+      const until = labUntil * toOwn
+      const length = labLength * toOwn
       // Time spent paused is skipped (the chip was frozen, the watchdog too).
       const pausedFor = until - length - st.time
       if (pausedFor > 0) {
@@ -648,43 +860,54 @@ export function createBoard(config: BoardConfig, driver: VideoStandardDriver): B
       }
       while (st.time < until) stepInstruction(st)
     },
-    feedInput(stage, writes) { input.feed(stage, writes) },
+    feedInput(stage, writes) { input.feed(stage, writes, toOwn) },
     setInputStages(stages) { input.rewire(stages) },
     takeWrites() {
-      const writes = { cycles: Float64Array.from(outCycles), codes: Uint8Array.from(outCodes), levels: Float32Array.from(outLevels) }
+      const writes = { cycles: Float64Array.from(outCycles, (cycle) => cycle / toOwn), codes: Uint8Array.from(outCodes), levels: Float32Array.from(outLevels) }
       outCycles = []
       outCodes = []
       outLevels = []
       return writes
     },
-    snapshot(at = st.time, frozen = false, withStatus = true) {
-      let timeline: OutputTimeline
+    snapshot(labAt = st.time / toOwn, frozen = false, withStatus = true) {
+      const at = labAt * toOwn
+      let latched: OutputTimeline | null = null
       if (frozen) {
-        // A paused board holds its output: a level pair is shown as its mean level (the chip, timer included, is frozen).
+        // A paused board holds its output: a level pair or wave is shown as its mean level (the chip, timer included,
+        // is frozen).
+        outputCycle = cpu.cycles
         output.output(outputState)
-        const latched = output.active ? outputState.code : OUTPUT.open
-        const pair = latched === OUTPUT.levelPair
+        const code = output.active ? outputState.code : OUTPUT.open
+        const pair = code === OUTPUT.levelPair
         const level = pair ? outputState.level * outputState.duty + outputState.level2 * (1 - outputState.duty)
-          : latched === OUTPUT.levelDac ? outputState.level : 0
-        timeline = { at: Float64Array.of(0), codes: Uint8Array.of(pair ? OUTPUT.levelDac : latched), levels: Float32Array.of(level) }
-      } else {
-        timeline = events.timeline(at, driver.frameCycles)
+          : code === OUTPUT.levelDac || code === OUTPUT.levelWave ? outputState.level : 0
+        latched = { at: Float64Array.of(0), codes: Uint8Array.of(isPeriodicOutput(code) ? OUTPUT.levelDac : code), levels: Float32Array.of(level) }
       }
-      if (boardDriver.generator) {
-        const frame = driver.frameCycles
-        timeline.generator = true
-        timeline.clock = { period: st.clockScale, origin: ((st.time % frame) + frame) % frame }
-        timeline.seam = ((at % frame) + frame) % frame
+      /** The frame ending at `at` on `target`'s time axis (the board's own standard, or another one of the lab's). */
+      const frameTimeline = (target: VideoStandardDriver): OutputTimeline => {
+        const scale = target.cyclesPerSecond / driver.cyclesPerSecond
+        const frame = target.frameCycles
+        const timeline = latched ? { ...latched, at: latched.at.slice() }
+          : scale === 1 ? events.timeline(at, frame) : scaleTimeline(events.timeline(at, frame / scale), scale)
+        if (boardDriver.generator) {
+          timeline.generator = true
+          timeline.clock = { period: st.clockScale * scale, origin: ((st.time * scale % frame) + frame) % frame }
+          timeline.seam = ((at * scale % frame) + frame) % frame
+        }
+        return timeline
       }
+      const timeline = frameTimeline(driver)
+      const views = viewDrivers.length ? Object.fromEntries(viewDrivers.map(([name, view]) => [name, frameTimeline(view)])) : undefined
       let audio: AudioControlTimeline | null = null
       if (hasAudio) {
         const { events: changes, before } = lastFrameEvents(audioEvents, at, AUDIO_HISTORY_FRAMES * driver.frameCycles)
         const held = before ? [before, ...changes] : changes
-        audio = { at: Float64Array.from(held, (change) => change.cycle), values: Uint8Array.from(held, (change) => change.value) }
+        audio = { at: Float64Array.from(held, (change) => change.cycle / toOwn), values: Uint8Array.from(held, (change) => change.value) }
       }
       return {
-        time: at,
+        time: labAt,
         timeline,
+        ...(views ? { views } : {}),
         writes: st.portWrites,
         cycles: cpu.cycles,
         valid: timeline.codes.some(isConnectedOutput),

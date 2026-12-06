@@ -1,0 +1,27 @@
+{
+  "$schema": "../board.schema.json",
+  "id": "avr-ntsc",
+  "name": "AVR NTSC",
+  "description": "Sagar G V's ntsc-avr board (2014): an ATmega16 clocked at 14.31818 MHz, four times the NTSC colour subcarrier, that generates its own colour NTSC composite video with no video input and no mux. PA0-PA3 drive a 4-bit R-2R luma ladder; a 74LS195 shift register wired as a ring counter (J / /K from QD, loaded with 1100 by PD7) makes four 3.58 MHz phases, each gated by a PA4-PA7 pin (QA on PA4 ... QD on PA7 as built: the schematic draws them the other way round, which mirrors six of the photographed hues) and summed into the output through 560R and a 1N4148; PD5 (Timer1 OC1A) makes the sync through 1K. No audio. Read from firmware/avr-ntsc/schematics/ntsc_mega16.png.",
+  "boardDriver": "dac-avr-ntsc",
+  "videoDriver": "ntsc",
+  "audioDriver": "none",
+  "video": {
+    "input": "none: the board generates the whole composite",
+    "output": "RCA composite video: the luma ladder, the four colour phases (560R + 1N4148 each) and the sync (1K) tied together, into the TV's 75R"
+  },
+  "pins": [
+    { "pin": 40, "port": "PA0", "signal": "lumaDac0", "dir": "out", "description": "Luma bit 0 (LSB): 2 × 330R into the R-2R ladder's first node (2 × 330R to GND); the firmware switches its DDR (high or pull-up input)" },
+    { "pin": 39, "port": "PA1", "signal": "lumaDac1", "dir": "out", "description": "Luma bit 1: 2 × 330R into the ladder (330R between nodes)" },
+    { "pin": 38, "port": "PA2", "signal": "lumaDac2", "dir": "out", "description": "Luma bit 2: 2 × 330R into the ladder" },
+    { "pin": 37, "port": "PA3", "signal": "lumaDac3", "dir": "out", "description": "Luma bit 3 (MSB): 2 × 330R into the ladder's last node, the video output" },
+    { "pin": 36, "port": "PA4", "signal": "chromaGateA", "dir": "out", "description": "Colour gate of 74LS195 QA (560R / 1N4148 node): driven low blocks the phase, input lets it into the output (the burst phase). The schematic draws QD here; the author's TV photos match QA (as built, inferred)" },
+    { "pin": 35, "port": "PA5", "signal": "chromaGateB", "dir": "out", "description": "Colour gate of QB (560R / 1N4148 node; the schematic draws QC)" },
+    { "pin": 34, "port": "PA6", "signal": "chromaGateC", "dir": "out", "description": "Colour gate of QC (560R / 1N4148 node; the schematic draws QB)" },
+    { "pin": 33, "port": "PA7", "signal": "chromaGateD", "dir": "out", "description": "Colour gate of QD (560R / 1N4148 node; the schematic draws QA)" },
+    { "pin": 19, "port": "PD5", "signal": "syncPwm", "dir": "out", "description": "OC1A (Timer1 fast PWM, TOP = ICR1): 1K into the video output; low = sync" },
+    { "pin": 21, "port": "PD7", "signal": "ringLoad", "dir": "out", "description": "74LS195 SHIFT/LD: low loads A B C D = 1 1 0 0, high shifts (QA takes QD through J / /K)" },
+    { "pin": 13, "port": "XTAL1", "signal": "crystalIn", "dir": "clock", "description": "14.318 MHz crystal (4 × the NTSC subcarrier), 22 pF to GND" },
+    { "pin": 12, "port": "XTAL2", "signal": "crystalOut", "dir": "clock", "description": "14.318 MHz crystal, 22 pF to GND; full-swing oscillator (CKOPT), taken to clock the 74LS195 (its clock pin is not drawn)" }
+  ]
+}

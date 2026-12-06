@@ -667,11 +667,11 @@ function App() {
       id: program.id,
       label: program.title,
       color: TRACE_COLORS[index % TRACE_COLORS.length],
-      chain: chainTimelines(snapshot, program),
+      chain: chainTimelines(snapshot, program, driverName),
       valid: snapshot?.boards[program.id]?.valid ?? false,
       audio: (sourceVideo !== null || makesSoundPath(loaded?.lab, program)) && withAudio.has(program.id),
     })),
-  ] : [], [scopeOpen, sourceActive, screens, snapshot, sourceVideo, withAudio, loaded?.lab])
+  ] : [], [scopeOpen, sourceActive, screens, snapshot, sourceVideo, withAudio, loaded?.lab, driverName])
 
   /** Header props that make a section draggable. */
   const dragHandle = (id: SectionId): HTMLAttributes<HTMLElement> => ({
@@ -781,7 +781,10 @@ function App() {
         sourceMenu={{ open: sourceMenuOpen, onToggle: () => setSourceMenuOpen((open) => !open), content: sourceControls, attention: !sourceLive, failed: sourceFailed }} audio={sourceVideo ? panelAudio(SOURCE) ?? { on: soundOn, onToggle: () => setSoundOn(!soundOn) } : undefined} onClose={toggleSourceTv} closed={!sourceOpen} rasterCursor={scopeOpen && scopeCursor && sourceDriver === driver ? driver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} grip={dragHandle('videos')} />}
       {openScreens.map((program) => {
         const upstream = program.chain.map((id) => loaded?.lab.programs.find((each) => each.id === id)?.name ?? id)
-        return <VideoPanel key={program.id} title={program.title} driver={driver} driverName={driverName}
+        // Each screen on its board's standard (boards of several standards in one chain).
+        const screenDriverName = program.videoDriver || driverName
+        const screenDriver = videoDriverFor(screenDriverName)
+        return <VideoPanel key={program.id} title={program.title} driver={screenDriver} driverName={screenDriverName}
           screen={{ id: program.id, chain: [...program.chain, program.id], output: program.output }} valid={snapshot?.boards[program.id]?.valid ?? false}
           firmware={`${firmwareEntry(program.folder)?.manifest.name ?? program.folder} · ${program.name} on ${program.board?.name ?? program.boardId}`}
           idleHint={`Run ${program.name}${upstream.length ? ` (fed by ${upstream.join(' → ')})` : ''} to show its ${program.output.toUpperCase()} output`}
@@ -797,7 +800,7 @@ function App() {
           closeTitle={screens.length > 1
             ? `Remove ${program.name} (${program.board?.name ?? program.boardId}) from the chain: the TV on its right is then fed by the one on its left (load the firmware again to restore it)`
             : `Unload ${program.name} (${program.board?.name ?? program.boardId}): no firmware is loaded then, also when the page opens again (load one from the Firmware Loader)`}
-          rasterCursor={scopeOpen && scopeCursor ? driver.screenPosition(scopeCursor.line, scopeCursor.u, (panelViews[program.id] ?? DEFAULT_VIEW).displayMode) : null}
+          rasterCursor={scopeOpen && scopeCursor && screenDriver === driver ? driver.screenPosition(scopeCursor.line, scopeCursor.u, (panelViews[program.id] ?? DEFAULT_VIEW).displayMode) : null}
           grip={dragHandle('videos')} headerProps={tvHandle(program.id)} dropProps={tvDropZone(program.id)}
           dropSide={tvDrop?.id === program.id && tvDrag !== program.id ? (tvDrop.after ? 'after' : 'before') : null} />
       })}

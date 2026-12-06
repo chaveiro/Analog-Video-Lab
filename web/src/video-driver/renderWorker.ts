@@ -1,7 +1,7 @@
 import { EMPTY_TIMELINE, type OutputTimeline } from '../board-driver/outputTimeline'
 import type { EncodedFrame } from './encoderWorker'
 import { compositeDriverFor, videoDriverFor } from './videoDrivers'
-import { encodedFrameFor } from './foreignSource'
+import { encodedFrameFor, rasterFor } from './foreignSource'
 import type { ColorMode, DisplayMode, SourceInput, SourceSignal } from './videoDriver'
 
 /**
@@ -40,8 +40,14 @@ export type RenderMessage =
   | { type: 'visible'; on: boolean }
   | ({ type: 'view' } & RenderView)
 
-/** Firmware worker → render worker (over the channel port): every board's timeline, by program id. */
-export type RenderTimelinesMessage = { type: 'timelines'; timelines: Record<string, OutputTimeline> }
+/** Firmware worker → render worker (over the channel port): every board's timeline, by program id, on its own
+ *  standard; with boards of several standards, `views` has each one's timelines on the others' time axes (by program
+ *  id, then video driver name): a screen draws its chain on its own standard's. */
+export type RenderTimelinesMessage = {
+  type: 'timelines'
+  timelines: Record<string, OutputTimeline>
+  views?: Record<string, Record<string, OutputTimeline>>
+}
 
 /** Render worker → UI, when it changes: TV vertical lock (null in raw view, where no receiver is modelled) and where
  *  the signal departs from the standard's tolerances (TV view; empty: standard). */
@@ -59,6 +65,8 @@ const NOTES_INTERVAL_MS = 1000
 const scope = globalThis as unknown as WorkerScope
 let context: OffscreenCanvasRenderingContext2D | null = null
 let pixels: Uint8ClampedArray | null = null
+/** `pixels` on the screen's raster (the same array when it already is). */
+let scaled: { of: Uint8ClampedArray; driver: string; pixels: Uint8ClampedArray } | null = null
 /** A frame of the page's source encoder. */
 type Encoded = { driver: string; colorMode: ColorMode; frame: Float32Array }
 /** The source encoder's last frame. */
@@ -67,6 +75,7 @@ let encoded: Encoded | null = null
 let converted: { of: Encoded; driver: string; frame: Float32Array | null } | null = null
 let view: RenderView | null = null
 let timelines: Record<string, OutputTimeline> | null = null
+let views: Record<string, Record<string, OutputTimeline>> | undefined
 let scheduled = false
 let visible = true
 /** The lock last sent to the UI (its notes joined), when, and a later one waiting for `NOTES_INTERVAL_MS`. */
@@ -87,7 +96,16 @@ setInterval(() => {
 /** The screen's source: the raster for the signal model, else the encoder's frame of the view's signal (null until it
  *  comes), another standard's resampled onto the screen's (kept for the next draws of the same frame). */
 const sourceOf = ({ signal, driver }: RenderView): SourceInput | null => {
-  if (signal === 'model') return { pixels, encoded: null }
+  // The raster on the screen's standard (the source's is the lab's; the composite standards' rasters share their 720
+  // pixels a line).
+  if (signal === 'model') {
+    if (!pixels) return { pixels: null, encoded: null }
+    if (scaled?.of !== pixels || scaled.driver !== driver) {
+      const target = videoDriverFor(driver)
+      scaled = { of: pixels, driver, pixels: rasterFor(pixels, target.rasterWidth, pixels.length / 4 / target.rasterWidth, target) }
+    }
+    return { pixels: scaled.pixels, encoded: null }
+  }
   if (encoded?.colorMode !== signal) return null
   if (encoded.driver === driver) return { pixels: null, encoded: encoded.frame }
   if (converted?.of !== encoded || converted.driver !== driver) {
@@ -131,7 +149,8 @@ const scheduleDraw = () => {
     if (!context || !view || (!timelines && view.chain.length > 0)) return
     const source = sourceOf(view)
     if (!source) return
-    const chain = view.chain.map((id) => timelines?.[id] ?? EMPTY_TIMELINE)
+    const standard = view.driver
+    const chain = view.chain.map((id) => views?.[id]?.[standard] ?? timelines?.[id] ?? EMPTY_TIMELINE)
     const lock = videoDriverFor(view.driver).drawFrame(context, chain, source, view.displayMode, view.colorMode, view.screen)
     frames++
     reportLock({ type: 'lock', vertical: lock?.vertical ?? null, notes: lock?.notes ?? [] })
@@ -144,6 +163,7 @@ scope.onmessage = (event) => {
   else if (message.type === 'channel') {
     message.port.onmessage = (portEvent: MessageEvent<RenderTimelinesMessage>) => {
       timelines = portEvent.data.timelines
+      views = portEvent.data.views
       scheduleDraw()
     }
   } else if (message.type === 'encoder') {

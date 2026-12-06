@@ -43,7 +43,8 @@ appears in the lab with no code change:
   voltages. With a firmware that handles audio, **Show audio** adds each trace's audio under the video.
 - **Firmware Loader:** pick any firmware folder, see its programs, change the board each runs on, check every firmware
   pin against the board (and every board signal against the emulator and drivers), load it, or chain it after the
-  loaded one (its source input fed by the last TV screen: source → TV1 → TV2 → …); replace flash images
+  loaded one (its source input fed by the last TV screen: source → TV1 → TV2 → …; boards of different standards
+  may be chained, each on its own, e.g. the AVR NTSC board into a PAL board); replace flash images
   and edit EEPROMs (bytes or Intel HEX) applied to the running AVRs.
 - **MCU Emulator:** run (▶) / pause (⏸) each program, reset all, runtime metrics (firmware frame rate, dropped frames and
   cycles, mux switches), UI refresh rate, CPU state per program (MCU, clock, board, PC, registers, SREG, ports
@@ -61,9 +62,9 @@ appears in the lab with no code change:
   readable in the app in a chapter tree; About shows the credits (also opened by clicking the top-left logo).
 - The board output stage, the video standard and the audio path are replaceable drivers
   (`web/src/board-driver/`, `web/src/video-driver/` with `pal/palStandard.ts`, `web/src/audio-driver/`), named by each board
-  (`board.json`: board `mux-4051` or `dac-phasor`; video `pal` (or `ntsc`, no board uses it yet); audio `spectralInversion-cv11` on the CV11,
+  (`board.json`: board `mux-4051`, `dac-phasor` or `dac-avr-ntsc`; video `pal`, or `ntsc` on the AVR NTSC board; audio `spectralInversion-cv11` on the CV11,
   `spectralInversion-v6` on the V5 / V6, `r2rDac-phasor` on the Phasor), and the MCU models are profiles
-  (AT90S1200, ATmega88), so another standard (NTSC was added this way), another board or another AVR can be added without
+  (AT90S1200, ATmega88, ATmega16), so another standard (NTSC was added this way), another board or another AVR can be added without
   touching the panels or the firmware runtime.
 
 Open the online version at <https://chaveiro.github.io/Analog-Video-Lab/>, or run it locally:
@@ -100,8 +101,8 @@ This repository is a **technical and historical preservation** of the design. It
 
 | | |
 |---|---|
-| `firmware/` | Firmware, one folder per firmware (V41 encoder + decoder, overlay, CV11, Phasor), each with a README and a `firmware.json`: see [firmware/README.md](firmware/README.md). |
-| `hardware/` | Boards, one folder per board (V41, V5, V6, CV11, Phasor), each with a README, its design files and a `board.json` for the hardware emulator: see [hardware/README.md](hardware/README.md). |
+| `firmware/` | Firmware, one folder per firmware (V41 encoder + decoder, overlay, CV11, Phasor, AVR NTSC), each with a README and a `firmware.json`: see [firmware/README.md](firmware/README.md). |
+| `hardware/` | Boards, one folder per board (V41, V5, V6, CV11, Phasor, AVR NTSC), each with a README, its design files and a `board.json` for the hardware emulator: see [hardware/README.md](hardware/README.md). |
 | `web/` | **Analog Video Lab** – browser app (React, TypeScript, avr8js) running both firmwares on PAL video. |
 | `web/public/config/sources.json` | Lab source presets: test cards, links and M3U playlists. |
 | `deployment/` | Docker image, compose file, run and publish scripts for the lab. |
@@ -121,6 +122,8 @@ The boards ([hardware/README.md](hardware/README.md)) can run several firmwares,
   the decoder uses, build and tests.
 * **[Phasor](firmware/phasor/README.md)** – Linus Åkesson's demo (Breakpoint 2010): an ATmega88 that makes a
   colour PAL picture and music by itself, with no video input, on its own [board](hardware/phasor/README.md).
+* **[AVR NTSC](firmware/avr-ntsc/README.md)** – Sagar G V's ntsc-avr (2014): an ATmega16 at 4 × the NTSC
+  subcarrier and a 74LS195 ring counter draw a colour NTSC palette, on its own [board](hardware/avr-ntsc/README.md).
 
 ## Status – read this
 
@@ -135,7 +138,7 @@ See `LICENSE`.
 
 ## Computer requirements
 
-The lab does not emulate only one AVR: it runs firmware cores, a PAL timing / voltage model, board output stages and 720×576 receivers or generators, plus canvases and workers, in real time. A Phasor chain is the most demanding current setup because the ATmega88 and the colour PAL receiver run together with the DAC / sound work. Closing hidden panels and lower-demand screens reduces the CPU load; `MCU Emulator → Running status → Runtime` reports the achieved firmware frame rate and dropped cycles.
+The lab does not emulate only one AVR: it runs firmware cores, a PAL / NTSC timing / voltage model, board output stages and 720×576 / 720×480 receivers or generators, plus canvases and workers, in real time. A Phasor chain is the most demanding current setup because the ATmega88 and the colour PAL receiver run together with the DAC / sound work. Closing hidden panels and lower-demand screens reduces the CPU load; `MCU Emulator → Running status → Runtime` reports the achieved firmware frame rate and dropped cycles.
 
 As a practical starting point, use a modern desktop or laptop with:
 

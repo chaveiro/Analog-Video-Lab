@@ -29,8 +29,9 @@ if (!composite) throw new Error('The PAL driver has no composite signal model')
 const json = (path: string) => JSON.parse(readFileSync(join(ROOT, path), 'utf8'))
 const START_PHASES = [123.45, 7.77, 61.3, 211.9, 33.1]
 
-/** Program `id` of firmware `folder` on its board, fed by the programs in `chain` (source side first). */
-function program(folder: string, id: string, chain: string[] = []): RuntimeProgram {
+/** Program `id` of firmware `folder` on its board (on the board's standard), fed by the programs in `chain` (source
+ *  side first); `views`: the lab's other standards (boards of several standards in one chain). */
+function program(folder: string, id: string, chain: string[] = [], views: string[] = []): RuntimeProgram {
   const entry = json(`firmware/${folder}/firmware.json`).firmware.find((each: { id: string }) => each.id === id)
   if (!entry) throw new Error(`No program ${id} in firmware/${folder}/firmware.json`)
   const board = json(`hardware/${entry.board}/board.json`)
@@ -40,17 +41,18 @@ function program(folder: string, id: string, chain: string[] = []): RuntimeProgr
   return {
     id, mcu: entry.mcu, clockHz: entry.clockHz, hex: readFileSync(join(ROOT, 'firmware', folder, entry.hex), 'utf8'), eeprom,
     wiring: boardWiring(board, audioDriverNamed(board.audioDriver)?.controls), inputStages: chain.length,
-    startPhase: START_PHASES[chain.length], chain,
+    startPhase: START_PHASES[chain.length], chain, videoDriver: board.videoDriver, views,
   }
 }
 
 /** Chains and the frames they run before the snapshot (the Phasor demo is black for its first ~2 s). */
-const SETS: { name: string; frames: number; programs: RuntimeProgram[] }[] = [
+const SETS: { name: string; frames: number; programs: RuntimeProgram[]; standard?: string }[] = [
   { name: 'v41', frames: 40, programs: [program('v41-encoder+decoder', 'encoder'), program('v41-encoder+decoder', 'decoder', ['encoder'])] },
   { name: 'cv11', frames: 40, programs: [program('cv11-encoder+decoder', 'encoder'), program('cv11-encoder+decoder', 'decoder', ['encoder'])] },
   { name: 'overlay', frames: 20, programs: [program('overlay', 'overlay')] },
   { name: 'phasor', frames: 64, programs: [program('phasor', 'phasor-demo')] },
   { name: 'phasor-overlay', frames: 64, programs: [program('phasor', 'phasor-demo'), program('overlay', 'overlay', ['phasor-demo'])] },
+  { name: 'avr-ntsc', frames: 12, programs: [program('avr-ntsc', 'avr-ntsc-palette')], standard: 'ntsc' },
 ]
 
 /** Deterministic source picture: colour bars over gradients. */
@@ -73,7 +75,9 @@ performance.now = () => (clock += 40)
 const digest = (data: ArrayBufferView | string) =>
   createHash('sha1').update(typeof data === 'string' ? data : new Uint8Array(data.buffer, data.byteOffset, data.byteLength)).digest('hex').slice(0, 16)
 const timelineDigest = (timeline: OutputTimeline) => digest(JSON.stringify([[...timeline.at], [...timeline.codes], [...timeline.levels],
-  timeline.pair && Object.values(timeline.pair).map((values) => [...values]), timeline.clock, timeline.generator, timeline.seam]))
+  timeline.pair && Object.values(timeline.pair).map((values) => [...values]), timeline.clock, timeline.generator, timeline.seam,
+  // Level waves (avr-ntsc) only where there are some: the other boards' digests stay as they were.
+  ...(timeline.wave ? [Object.values(timeline.wave).map((values) => [...values])] : [])]))
 
 function canvas(widthPx: number, heightPx: number) {
   let drawn: Uint8ClampedArray | null = null
@@ -88,7 +92,13 @@ function canvas(widthPx: number, heightPx: number) {
 }
 
 const result: Record<string, string> = {}
+const palPixels = pixels
 for (const set of SETS) {
+  // The set's video standard (the boards' board.json `videoDriver`): PAL unless it says otherwise.
+  const driver = videoDriverFor(set.standard ?? 'pal')
+  const composite = driver.composite
+  if (!composite) throw new Error(`The ${driver.name} driver has no composite signal model`)
+  const pixels = set.standard ? testPicture(driver.rasterWidth, driver.rasterHeight) : palPixels
   const runtime = createLabRuntime(set.programs, driver)
   for (let quarter = 0; quarter < set.frames * 4; quarter++) runtime.step(driver.frameCycles / 4, { pixels, encoded: null })
   const snapshot = runtime.snapshot()
@@ -98,7 +108,7 @@ for (const set of SETS) {
     result[`${prefix}/board`] = digest(JSON.stringify([timelineDigest(part.timeline), part.audio && [[...part.audio.at], [...part.audio.values]],
       part.writes, part.cycles, part.valid, part.status]))
     const chain = [...each.chain, each.id].map((id) => snapshot.boards[id].timeline)
-    for (const displayMode of ['tv', 'raw'] as const) for (const colorMode of ['color', 'bw'] as const) for (const [w, h] of [[720, 576], [400, 300]]) {
+    for (const displayMode of ['tv', 'raw'] as const) for (const colorMode of ['color', 'bw'] as const) for (const [w, h] of [[driver.rasterWidth, driver.rasterHeight], [400, 300]]) {
       seed = 1
       clock = 0
       const target = canvas(w, h)
@@ -109,7 +119,7 @@ for (const set of SETS) {
     // The same chain on the standard encoder's source: the encoded frame through its stages, decoded.
     seed = 1
     clock = 0
-    const palTarget = canvas(720, 576)
+    const palTarget = canvas(driver.rasterWidth, driver.rasterHeight)
     const palLock = JSON.stringify(driver.drawFrame(palTarget.context, chain, { pixels: null, encoded: composite.encode(pixels, 'color') }, 'tv', 'color', `${prefix}-pal`))
     result[`${prefix}/frame tv color 720 encoded source`] = `${digest(palTarget.pixels())} ${palLock}`
     let samples = ''
@@ -128,7 +138,7 @@ for (const set of SETS) {
     const chain = [...each.chain, each.id].map((id) => midFrame.boards[id].timeline)
     seed = 1
     clock = 0
-    const target = canvas(720, 576)
+    const target = canvas(driver.rasterWidth, driver.rasterHeight)
     const lock = JSON.stringify(driver.drawFrame(target.context, chain, { pixels, encoded: null }, 'tv', 'color', `${prefix}-mid`))
     result[`${prefix}/frame tv color 720 mid-frame snapshot`] = `${digest(target.pixels())} ${timelineDigest(midFrame.boards[each.id].timeline)} ${lock}`
   }
@@ -203,6 +213,29 @@ function driverChecks(driver: VideoStandardDriver, prefix: string) {
 
 driverChecks(driver, '')
 driverChecks(videoDriverFor('ntsc'), 'ntsc/')
+
+// Boards of two standards in one chain: the AVR NTSC board (the lab's standard, NTSC) feeding the overlay on the V41
+// (PAL): each runs on its own standard, the PAL board gets the NTSC signal on its time axis, each screen draws its
+// chain on its own standard (the other board's timeline through its view).
+{
+  const ntsc = videoDriverFor('ntsc')
+  const programs = [program('avr-ntsc', 'avr-ntsc-palette', [], ['pal']), program('overlay', 'overlay', ['avr-ntsc-palette'], ['ntsc'])]
+  const runtime = createLabRuntime(programs, ntsc)
+  for (let quarter = 0; quarter < 12 * 4; quarter++) runtime.step(ntsc.frameCycles / 4, { pixels: null, encoded: null })
+  const snapshot = runtime.snapshot()
+  for (const each of programs) {
+    const part = snapshot.boards[each.id]
+    const views = Object.entries(part.views ?? {}).map(([name, timeline]) => `${name}:${timelineDigest(timeline)}`)
+    result[`mixed/${each.id}/board`] = digest(JSON.stringify([timelineDigest(part.timeline), views, part.writes, part.cycles, part.valid, part.status]))
+    const screen = videoDriverFor(each.videoDriver)
+    const chain = [...each.chain, each.id].map((id) => snapshot.boards[id].views?.[each.videoDriver ?? ''] ?? snapshot.boards[id].timeline)
+    seed = 1
+    clock = 0
+    const target = canvas(screen.rasterWidth, screen.rasterHeight)
+    const lock = JSON.stringify(screen.drawFrame(target.context, chain, { pixels: null, encoded: null }, 'tv', 'color', `mixed-${each.id}`))
+    result[`mixed/${each.id}/frame tv color`] = `${digest(target.pixels())} ${lock}`
+  }
+}
 
 /** A source of another standard (the Source TV's encoder) at `to`'s boards: the resampled frame they and the TV
  *  screens take, the scope's samples (equal to it), and `to`'s TV showing it. */

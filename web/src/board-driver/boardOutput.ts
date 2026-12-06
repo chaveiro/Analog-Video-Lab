@@ -27,8 +27,20 @@ export const OUTPUT = {
    * it the first level lasts and where a period starts.
    */
   levelPair: 7,
+  /**
+   * A periodic step wave of board levels: `slots` equal steps per period from a period start, one level each (board
+   * driver `dac-avr-ntsc`: the four subcarrier phases of a ring counter clocked at 4 × fsc, gated into a resistor
+   * network): the timeline's `wave` holds the levels, the slot count, the period and where a period starts.
+   */
+  levelWave: 8,
 } as const
 export type OutputCode = number
+
+/** Most steps a `levelWave` period has. */
+export const MAX_WAVE_SLOTS = 8
+/** A board output that alternates levels on its own period (`levelPair`, `levelWave`): boards downstream and paused
+ *  screens see its mean (a DC level). */
+export const isPeriodicOutput = (code: OutputCode) => code === OUTPUT.levelPair || code === OUTPUT.levelWave
 
 /** A switch to a connected input: what makes a board output valid video. */
 export const isConnectedOutput = (code: OutputCode) => code !== OUTPUT.open
@@ -68,4 +80,11 @@ export function stageVoltage(code: OutputCode, level: number, voltage: number, l
 export function levelPairAt(time: number, origin: number, period: number, duty: number, high: number, low: number): number {
   const phase = (time - origin) / period
   return phase - Math.floor(phase) < duty ? high : low
+}
+
+/** Level of a `levelWave` output at `time`: step `floor(phase · slots)` of each `period` from `origin`, its levels at
+ *  `levels[offset ..]`. */
+export function levelWaveAt(time: number, origin: number, period: number, slots: number, levels: ArrayLike<number>, offset = 0): number {
+  const phase = (time - origin) / period
+  return levels[offset + Math.min(slots - 1, Math.floor((phase - Math.floor(phase)) * slots))]
 }
