@@ -986,6 +986,13 @@ main h3 {
   }
 }
 
+/* A page panel clips to its rounded border: while its menu glows, the clip reaches out far enough for the glow (10 px
+   blur + 4 px spread) to show over the panel's border and the page around it. */
+.page-panel:has(.panel-menu .tab-group.attention) {
+  overflow: clip;
+  overflow-clip-margin: 16px;
+}
+
 /* No firmware loaded (the Firmware Loader's Load too): asks for a pick. */
 .firmware-load.attention {
   animation: pick-attention 1.6s ease-in-out infinite;

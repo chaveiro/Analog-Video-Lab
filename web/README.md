@@ -236,7 +236,7 @@ Load Firmware):
   height (its canvas resolution follows). **❐ Restore** or **Esc** brings it back.
 - CPU: the scope draws only while its trace is on screen (scrolled out of view it stops, an IntersectionObserver
   resumes it); closed (×), it computes no traces at all.
-- One continuous trace of the whole frame (625 lines × 64 µs ≈ 40 ms) for **Source TV** and **every TV screen**
+- One continuous trace of the whole frame (625 lines × 64 µs ≈ 40 ms) for **Source TV** (while it is loaded) and **every TV screen**
   (one checkbox each in the left menu, labelled with the screen title; a screen's trace is drawn while its program
   outputs valid video), with line zones shaded (front porch, sync tip, breezeway, burst,
   back porch, active video, right blanking) and line boundaries marked. With the Source TV on **PAL** the traces
@@ -304,7 +304,8 @@ Load Firmware):
     shows only the TV screens, any other link every panel.
   - `closed=<program id>,...` TV screens hidden with their toolbar TV button; `view=<program id>:<tv|raw>-<color|bw>,...` TV
     views; `audio=<source|program id|none>` the panel heard; `source=<url>` the source link (left out while the Source TV is unloaded: closed, with no firmware taking the
-    source; neither is it then the heard panel); `layout=<sections>` the
+    source; neither is it then the heard panel; a link without it loads no source: the Source TV says NO SOURCE until
+    one is picked); `layout=<sections>` the
     page panels' order (`firmware,emulator,videos,scope`); `fps=<n>` the UI refresh rate (only read: **Copy link**
     leaves it out).
   - E.g. `#firmware=phasor&open=all` starts the Phasor with the four page panels shown.

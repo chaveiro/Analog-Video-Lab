@@ -377,11 +377,12 @@ function App() {
     () => sourcePresets.some((preset) => preset.url === sourceUrl) ? sourceUrl : '',
     [sourcePresets, sourceUrl],
   )
-  /** Default source: the page link's, else the link loaded last in this browser, else the first config entry, loaded
-   *  as if picked in the dropdown, unless a source was already chosen or ☰ Auto-load source is off. */
+  /** Default source, loaded as if picked in the dropdown unless a source was already chosen: a page link's `source`
+   *  (a link without one loads none: its Source TV says NO SOURCE until one is picked), else, with ☰ Auto-load source
+   *  on, the link loaded last in this browser or the first config entry. */
   const loadDefaultSource = (presets: SourcePreset[]) => {
-    const url = LINK_SOURCE ?? storedSource() ?? presets[0]?.url
-    if (url && (autoLoad || LINK_SOURCE) && !sourceUrl && !convertingRef.current) pickPreset(url, presets)
+    const url = LINK_MODE ? LINK_SOURCE : autoLoad ? storedSource() ?? presets[0]?.url : null
+    if (url && !sourceUrl && !convertingRef.current) pickPreset(url, presets)
   }
   const loadDefaultSourceRef = useRef(loadDefaultSource)
   useEffect(() => { loadDefaultSourceRef.current = loadDefaultSource })
@@ -631,10 +632,10 @@ function App() {
     }
   }
 
-  /** Scope traces: the source, then the signal of every TV screen (the mux chain from the source to it); none while
-   *  the scope is closed. */
+  /** Scope traces: the source (only while the Source TV is loaded: unloaded, there is no source signal), then the
+   *  signal of every TV screen (the mux chain from the source to it); none while the scope is closed. */
   const traces = useMemo((): ScopeTrace[] => scopeOpen ? [
-    { id: SOURCE, label: 'Source TV', color: '#dce7e4', chain: [], valid: true, audio: sourceVideo !== null },
+    ...(sourceActive ? [{ id: SOURCE, label: 'Source TV', color: '#dce7e4', chain: [], valid: true, audio: sourceVideo !== null }] : []),
     ...screens.map((program, index) => ({
       id: program.id,
       label: program.title,
@@ -643,7 +644,7 @@ function App() {
       valid: snapshot?.boards[program.id]?.valid ?? false,
       audio: (sourceVideo !== null || makesSoundPath(loaded?.lab, program)) && withAudio.has(program.id),
     })),
-  ] : [], [scopeOpen, screens, snapshot, sourceVideo, withAudio, loaded?.lab])
+  ] : [], [scopeOpen, sourceActive, screens, snapshot, sourceVideo, withAudio, loaded?.lab])
 
   /** Header props that make a section draggable. */
   const dragHandle = (id: SectionId): HTMLAttributes<HTMLElement> => ({

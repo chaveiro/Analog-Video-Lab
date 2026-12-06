@@ -454,7 +454,7 @@ export function VideoPanel({
         : isOriginal && sourceUrl && onSourceVideo
           ? <SourceVideo onVideo={onSourceVideo} onSize={onMediaSize} hidden={encodedSource} />
           : isOriginal
-            ? <div className="no-signal"><b>NO SOURCE</b><span>Pick a preset, enter a link or load a video</span></div>
+            ? <div className="no-signal"><b>NO SOURCE</b><span>Open the source menu to pick a preset, enter a link or open a video</span></div>
             : valid && screen && view && onConnectRenderer
             ? <ScreenCanvas screen={screen} title={title} driver={driver} driverName={driverName} pixels={pixels} displayMode={view.displayMode} colorMode={view.colorMode}
               signal={signal} onConnect={onConnectRenderer} onEncoder={onConnectEncoder} onFps={setScreenFps} onNotes={setNotes} onSync={setSync} />
