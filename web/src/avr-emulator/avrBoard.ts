@@ -976,7 +976,8 @@ export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Boa
     },
     trim() {
       const from = st.time - EVENT_HISTORY_FRAMES * driver.frameCycles
-      events.dropBefore(from)
+      // Keep the output in force at the start of the kept history (an output that has not changed for that long).
+      events.dropBefore(from, 1)
       // Keep the audio control in force at the start of the kept history.
       let old = 0
       while (old < audioEvents.length && audioEvents[old].cycle < from) old++

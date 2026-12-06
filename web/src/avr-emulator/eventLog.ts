@@ -64,11 +64,11 @@ export class EventLog {
    *  frame starts (the seam: `at` mod frame), the output in force then (one frame earlier) is added as a switch when it
    *  differs from the newest one: otherwise the newest frame's output would run on into the older part until its first
    *  switch (on a line that changes from one frame to the next, e.g. a scrambling pattern, a stretch of the wrong
-   *  output). */
+   *  output). A frame with no switch at all is the output in force over the whole frame. */
   timeline(at: number, frameCycles: number): OutputTimeline {
     const { from, to } = this.frameRange(at, frameCycles)
     const inForce = from - 1
-    const seam = inForce >= this.start && to > from && !this.sameOutput(inForce, to - 1) ? 1 : 0
+    const seam = inForce >= this.start && (to === from || !this.sameOutput(inForce, to - 1)) ? 1 : 0
     const count = to - from + seam
     const positions = new Float64Array(count)
     const codes = new Uint8Array(count)
@@ -76,8 +76,8 @@ export class EventLog {
     if (count === 0) return { at: positions, codes, levels }
     // Frame positions rise until the events cross a frame boundary, then start again from 0: the run after the
     // boundary comes first.
-    const boundary = (Math.floor(this.cycles[from] / frameCycles) + 1) * frameCycles
-    const split = this.lowerBound(boundary, to, from)
+    const boundary = to > from ? (Math.floor(this.cycles[from] / frameCycles) + 1) * frameCycles : at
+    const split = to > from ? this.lowerBound(boundary, to, from) : to
     let hasPair = false
     let hasWave = false
     for (let index = from - seam; index < to; index++) {

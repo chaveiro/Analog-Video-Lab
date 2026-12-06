@@ -155,7 +155,10 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
     const source = chain[generator]
     const clock = source.clock
     const period = clock && Math.abs(clock.period / nominalPeriod - 1) < 1e-3 ? clock.period : nominalPeriod
-    const grid = (clock ? clock.origin : 0) + period / 2
+    // On the board clock: samples mid-cycle. Off it (e.g. a 20 MHz board on the 4 × fsc grid): a grid fixed in the
+    // frame, not one anchored where the snapshot was taken (each snapshot would sample the picture up to a sample to
+    // one side or the other: the picture jumped sideways).
+    const grid = (clock && period === clock.period ? clock.origin : 0) + period / 2
     const seam = source.seam
     // Time of sample 0 (frame cycles; negative: the previous frame, before the seam) and the end of the samples.
     const first = seam === undefined
@@ -306,7 +309,10 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
     const trapped = (n: number) => n < 2 || n >= count - 2 ? voltage[n]
       : LUMA_EDGE * (voltage[n - 2] + voltage[n + 2]) + LUMA_MIDDLE * (voltage[n - 1] + voltage[n] + voltage[n + 1])
     let tip = Infinity
-    for (let n = 0; n < count; n++) tip = Math.min(tip, trapped(n))
+    // The tip over the filtered samples only: the unfiltered ones at the buffer's ends (where the snapshot's seam
+    // falls) may be a carrier trough on the sync (avr-ntsc), which set a lower slice and moved every line start.
+    for (let n = 2; n < count - 2; n++) tip = Math.min(tip, trapped(n))
+    if (tip === Infinity) for (let n = 0; n < count; n++) tip = Math.min(tip, trapped(n))
     const slice = Math.max(syncSlice, tip + (syncSlice - levels.syncTip))
     let lowFrom = -1
     let previous = trapped(0)

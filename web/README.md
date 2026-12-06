@@ -858,7 +858,12 @@ finds the line syncs and the field syncs (groups of broad pulses): a field sync 
 line syncs is a second (interlaced) field, fields that all start on a line (the Phasor's 312-line fields) are shown
 line-doubled. The snapshot is a circular buffer: the samples are taken in time order from the seam (the oldest
 data) to the seam again (the newest), one per board clock cycle, so the 4-sample subcarrier grid runs unbroken
-through the frame, and a field cut by the seam (at either end) is avoided. In the TV view the luma and chroma are
+through the frame, and a field cut by the seam (at either end) is avoided. A board whose clock is not near 4 × fsc
+(the AVR TV Game's 20 MHz) is sampled on the nominal grid fixed in the frame, the same for every snapshot (anchored
+where each snapshot ended, the picture moved up to a sample sideways from one snapshot to the next). The sync
+separator's tip is the minimum of the filtered samples only (the unfiltered ones at the buffer's ends could be a
+carrier trough on the avr-ntsc's sync, which lowered the slice and moved every line start by two samples in some
+snapshots). In the TV view the luma and chroma are
 worked out only on the picture lines of the field(s) shown (half the frame for the Phasor's progressive fields); the
 raw view decodes every line. Per line: clamp and burst vector over a burst gate of 7 cycles (28 samples) that
 opens after the line sync's trailing edge, centred on the standard's burst, as a TV's burst gate does: the
