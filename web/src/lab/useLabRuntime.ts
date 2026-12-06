@@ -4,6 +4,8 @@ import { parseEepromHex } from '../avr-emulator/ihex'
 import type { LabSnapshot, RunState } from '../avr-emulator/labRuntime'
 import type { LabReply, LabRequest } from '../avr-emulator/labWorker'
 import type { SourceSignal } from '../video-driver/videoDriver'
+import { videoDriverFor } from '../video-driver/videoDrivers'
+import { uiRateFps, type UiRate } from '../uiRate'
 import { firmwareEntry, readFirmwareFile } from './manifests'
 import { arrangeChain, chainEntry, orderWithLastLink, resolveLab, runtimePrograms, tvNumber, type BoardOverrides, type ChainLink, type LabConfig, type LabProgram } from './labConfig'
 import type { ConnectEncoder } from './useSourceEncoder'
@@ -72,9 +74,10 @@ export function eepromFromHex(text: string, size: number): Uint8Array<ArrayBuffe
 /** The firmware worker's subscription to the page's source encoder. */
 const ENCODER_SUBSCRIBER = 'firmware'
 
-export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef, sourceSignal, connectEncoder }: {
+export function useLabRuntime({ setStatus, uiRate, cpuStats, sourcePixelsRef, sourceSignal, connectEncoder }: {
   setStatus: (message: string) => void
-  uiFps: number
+  /** UI refresh rate (snapshots), on the loaded firmware's standard. */
+  uiRate: UiRate
   /** The CPU stats view is open: snapshots carry the boards' CPU state (otherwise it is not taken). */
   cpuStats: boolean
   /** Latest source frame, handed to a new firmware worker. */
@@ -85,6 +88,7 @@ export function useLabRuntime({ setStatus, uiFps, cpuStats, sourcePixelsRef, sou
   connectEncoder: ConnectEncoder
 }) {
   const [loaded, setLoadedState] = useState<LoadedFirmware | null>(null)
+  const uiFps = uiRateFps(uiRate, videoDriverFor(loaded?.lab.videoDriver))
   /** Mirror of `loaded` for actions that run right after a load (before React re-renders). */
   const loadedRef = useRef<LoadedFirmware | null>(null)
   const [loading, setLoading] = useState(false)

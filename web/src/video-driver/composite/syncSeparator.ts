@@ -1,3 +1,4 @@
+import { round } from '../../math'
 import type { LineZone } from '../videoDriver'
 import type { CompositeTiming } from './compositeTiming'
 import type { Duration, Range } from './compositeStandard'
@@ -125,7 +126,7 @@ export function createSyncSeparator(timing: CompositeTiming) {
     const checkWidths = (kind: PulseClass, name: string, { tolerance }: Duration) => {
       if (!tolerance) return
       const off = widths(kind).filter((width) => !fits(tolerance, width))
-      if (off.length) notes.push(`${name} ${median(off).toFixed(1)} µs (tolerance ${tolerance[0]}–${tolerance[1]} µs)`)
+      if (off.length) notes.push(`${name} ${median(off).toFixed(1)} µs (tolerance ${round(tolerance[0], 2)}–${round(tolerance[1], 2)} µs)`)
     }
     /** Pulses per field sync (counts cut by the pulse list are undefined, not checked). */
     const checkCounts = (name: string, counts: readonly (number | undefined)[], standardCount: number) => {
@@ -145,7 +146,7 @@ export function createSyncSeparator(timing: CompositeTiming) {
     for (const { zone, tolerance } of standard.lineTiming) {
       const measured = zones[zone]
       if (!tolerance || zone === 'sync-tip' || measured === undefined || fits(tolerance, measured)) continue
-      notes.push(`${zone.replaceAll('-', ' ')} ${measured.toFixed(2)} µs (tolerance ${tolerance[0]}–${tolerance[1]} µs)`)
+      notes.push(`${zone.replaceAll('-', ' ')} ${measured.toFixed(2)} µs (tolerance ${round(tolerance[0], 2)}–${round(tolerance[1], 2)} µs)`)
     }
     return notes
   }

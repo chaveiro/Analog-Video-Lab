@@ -16,7 +16,9 @@ import { parseIntelHex } from '../src/avr-emulator/ihex.ts'
 import { createLabRuntime, type RuntimeProgram } from '../src/avr-emulator/labRuntime.ts'
 import type { OutputTimeline } from '../src/board-driver/outputTimeline.ts'
 import { boardWiring } from '../src/lab/wiring.ts'
-import { videoDriverFor } from '../src/video-driver/videoDrivers.ts'
+import type { CompositeVideoDriver, VideoStandardDriver } from '../src/video-driver/videoDriver.ts'
+import { compositeDriverFor, videoDriverFor } from '../src/video-driver/videoDrivers.ts'
+import { foreignSource, resampleForeign } from '../src/video-driver/foreignSource.ts'
 
 const ROOT = join(import.meta.dirname, '..', '..')
 const BASELINE = join(import.meta.dirname, 'regression.json')
@@ -52,14 +54,15 @@ const SETS: { name: string; frames: number; programs: RuntimeProgram[] }[] = [
 ]
 
 /** Deterministic source picture: colour bars over gradients. */
-const width = driver.rasterWidth
-const height = driver.rasterHeight
-const pixels = new Uint8ClampedArray(width * height * 4)
-for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-  const offset = (y * width + x) * 4
-  const bar = Math.floor((x * 8) / width)
-  pixels.set([bar & 1 ? 230 : (x + y) & 255, bar & 2 ? 220 : (x * 3) & 255, bar & 4 ? 210 : (y * 2) & 255, 255], offset)
+function testPicture(width: number, height: number) {
+  const picture = new Uint8ClampedArray(width * height * 4)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const bar = Math.floor((x * 8) / width)
+    picture.set([bar & 1 ? 230 : (x + y) & 255, bar & 2 ? 220 : (x * 3) & 255, bar & 4 ? 210 : (y * 2) & 255, 255], (y * width + x) * 4)
+  }
+  return picture
 }
+const pixels = testPicture(driver.rasterWidth, driver.rasterHeight)
 
 // The receivers' roll and line drift are random and timed: seeded, on a fake clock.
 let seed = 1
@@ -131,49 +134,102 @@ for (const set of SETS) {
   }
 }
 
-let positions = ''
-for (let line = 1; line <= driver.lines; line++) for (let k = 0; k < 32; k++) {
-  const u = (k + 0.5) / 32
-  positions += `${composite.lineZoneName(line, u)}|${composite.lineZone(u)}|${JSON.stringify(driver.rasterPosition(line, u))}|`
-    + `${JSON.stringify(driver.screenPosition(line, u, 'tv'))}|${JSON.stringify(driver.screenPosition(line, u, 'raw'))};`
-}
-result['driver/names and positions'] = digest(positions)
-let inputs = ''
-let encodedInputs = ''
-const encoded = composite.encode(pixels, 'color')
-for (const codes of [[], [0], [1], [2], [3], [4], [5], [6], [3, 3], [4, 3], [3, 4], [5, 2], [0, 3, 1], [2, 2, 2]]) {
-  const levels = codes.map((_, index) => 0.1 + 0.2 * index)
-  for (let cycle = 0; cycle < driver.frameCycles; cycle += 997) {
-    inputs += `${composite.inputVoltageAtCycle({ pixels, encoded: null }, cycle, codes, levels, codes.length).toFixed(6)};`
-    encodedInputs += `${composite.inputVoltageAtCycle({ pixels: null, encoded }, cycle, codes, levels, codes.length).toFixed(6)};`
+/** The video driver's own checks (no firmware): line zones and positions, board input voltages, the standard's
+ *  encoder (frames, scope samples, the Source TV decoding them), its description. `prefix`: '' for PAL (the keys of
+ *  the first baseline), e.g. 'ntsc/' for another standard. */
+function driverChecks(driver: VideoStandardDriver, prefix: string) {
+  const composite = driver.composite
+  if (!composite) throw new Error(`The ${driver.name} driver has no composite signal model`)
+  const pixels = testPicture(driver.rasterWidth, driver.rasterHeight)
+  let positions = ''
+  for (let line = 1; line <= driver.lines; line++) for (let k = 0; k < 32; k++) {
+    const u = (k + 0.5) / 32
+    positions += `${composite.lineZoneName(line, u)}|${composite.lineZone(u)}|${JSON.stringify(driver.rasterPosition(line, u))}|`
+      + `${JSON.stringify(driver.screenPosition(line, u, 'tv'))}|${JSON.stringify(driver.screenPosition(line, u, 'raw'))};`
   }
-}
-result['driver/inputVoltageAtCycle'] = digest(inputs)
+  result[`${prefix}driver/names and positions`] = digest(positions)
+  let inputs = ''
+  let encodedInputs = ''
+  const encoded = composite.encode(pixels, 'color')
+  for (const codes of [[], [0], [1], [2], [3], [4], [5], [6], [3, 3], [4, 3], [3, 4], [5, 2], [0, 3, 1], [2, 2, 2]]) {
+    const levels = codes.map((_, index) => 0.1 + 0.2 * index)
+    for (let cycle = 0; cycle < driver.frameCycles; cycle += 997) {
+      inputs += `${composite.inputVoltageAtCycle({ pixels, encoded: null }, cycle, codes, levels, codes.length).toFixed(6)};`
+      encodedInputs += `${composite.inputVoltageAtCycle({ pixels: null, encoded }, cycle, codes, levels, codes.length).toFixed(6)};`
+    }
+  }
+  result[`${prefix}driver/inputVoltageAtCycle`] = digest(inputs)
 
-// The standard's encoder: its frames, the scope's samples (equal to the frame's), the boards' inputs, the Source TV.
-for (const colorMode of ['color', 'bw'] as const) {
-  const frame = composite.encode(pixels, colorMode)
-  const samplesPerLine = frame.length / driver.lines
-  result[`encoder/${colorMode}/frame`] = digest(frame)
+  // The standard's encoder: its frames, the scope's samples (equal to the frame's), the boards' inputs, the Source TV.
+  for (const colorMode of ['color', 'bw'] as const) {
+    const frame = composite.encode(pixels, colorMode)
+    const samplesPerLine = frame.length / driver.lines
+    result[`${prefix}encoder/${colorMode}/frame`] = digest(frame)
+    let samples = ''
+    for (let line = 1; line <= driver.lines; line += 3) for (let k = 0; k < 64; k++) {
+      const u = (k + 0.37) / 64
+      const s = composite.signalAt([], line, u, pixels, colorMode)
+      if (s.voltage !== frame[(line - 1) * samplesPerLine + Math.floor(u * samplesPerLine)]) throw new Error(`encoder: signalAt differs from the frame at line ${line}, u ${u}`)
+      samples += `${s.zone}|${s.level}|${s.voltage.toFixed(6)}|${s.levelName ?? ''};`
+    }
+    result[`${prefix}encoder/${colorMode}/signalAt`] = digest(samples)
+    for (const displayMode of ['tv', 'raw'] as const) {
+      seed = 1
+      clock = 0
+      const target = canvas(driver.rasterWidth, driver.rasterHeight)
+      const lock = driver.drawFrame(target.context, [], { pixels: null, encoded: frame }, displayMode, 'color', `source-${colorMode}`)
+      // The standard's own encoder on its own receiver: a TV view that does not hold is a broken standard.
+      if (displayMode === 'tv' && !lock?.vertical) throw new Error(`${driver.name} Source TV (${colorMode}): no vertical hold on the encoder's frame`)
+      result[`${prefix}encoder/${colorMode}/source tv ${displayMode}`] = `${digest(target.pixels())} ${JSON.stringify(lock)}`
+    }
+    // The same frame starting elsewhere (a repeating frame shows its second field first): the TV shows the same picture.
+    const shift = 20 * samplesPerLine
+    const rotated = new Float32Array(frame.length)
+    rotated.set(frame.subarray(shift))
+    rotated.set(frame.subarray(0, shift), frame.length - shift)
+    const pictures = [frame, rotated].map((encoded, index) => {
+      seed = 1
+      clock = 0
+      const target = canvas(driver.rasterWidth, driver.rasterHeight)
+      driver.drawFrame(target.context, [], { pixels: null, encoded }, 'tv', 'color', `rotation-${colorMode}-${index}`)
+      return digest(target.pixels())
+    })
+    if (pictures[0] !== pictures[1]) throw new Error(`${driver.name} Source TV (${colorMode}): a rotated frame decodes differently`)
+  }
+  result[`${prefix}encoder/inputVoltageAtCycle`] = digest(encodedInputs)
+  result[`${prefix}driver/description`] = digest(JSON.stringify([driver.name, driver.formatLabel, driver.lines, driver.frameRate, driver.lineDurationUs,
+    driver.cyclesPerSecond, driver.lineCycles, driver.frameCycles, driver.rasterWidth, driver.rasterHeight, driver.pixelAspect, composite.lineZones, composite.levels]))
+}
+
+driverChecks(driver, '')
+driverChecks(videoDriverFor('ntsc'), 'ntsc/')
+
+/** A source of another standard (the Source TV's encoder) at `to`'s boards: the resampled frame they and the TV
+ *  screens take, the scope's samples (equal to it), and `to`'s TV showing it. */
+function foreignChecks(from: CompositeVideoDriver, to: CompositeVideoDriver, prefix: string) {
+  const pixels = testPicture(from.rasterWidth, from.rasterHeight)
+  const source = foreignSource(from, to)
+  const frame = resampleForeign(from.composite.encode(pixels, 'color'), source, to.composite.samplesPerFrame)
+  result[`${prefix}frame`] = digest(frame)
+  const samplesPerLine = frame.length / to.lines
   let samples = ''
-  for (let line = 1; line <= driver.lines; line += 3) for (let k = 0; k < 64; k++) {
-    const u = (k + 0.37) / 64
-    const s = composite.signalAt([], line, u, pixels, colorMode)
-    if (s.voltage !== frame[(line - 1) * samplesPerLine + Math.floor(u * samplesPerLine)]) throw new Error(`encoder: signalAt differs from the frame at line ${line}, u ${u}`)
+  for (let line = 1; line <= to.lines; line += 7) for (let k = 0; k < 32; k++) {
+    const u = (k + 0.37) / 32
+    const s = to.composite.signalAt([], line, u, pixels, 'color', source)
+    if (s.voltage !== frame[(line - 1) * samplesPerLine + Math.floor(u * samplesPerLine)]) throw new Error(`${prefix}: signalAt differs from the frame at line ${line}, u ${u}`)
     samples += `${s.zone}|${s.level}|${s.voltage.toFixed(6)}|${s.levelName ?? ''};`
   }
-  result[`encoder/${colorMode}/signalAt`] = digest(samples)
-  for (const displayMode of ['tv', 'raw'] as const) {
-    seed = 1
-    clock = 0
-    const target = canvas(720, 576)
-    const lock = JSON.stringify(driver.drawFrame(target.context, [], { pixels: null, encoded: frame }, displayMode, 'color', `source-${colorMode}`))
-    result[`encoder/${colorMode}/source tv ${displayMode}`] = `${digest(target.pixels())} ${lock}`
-  }
+  result[`${prefix}signalAt`] = digest(samples)
+  seed = 1
+  clock = 0
+  const target = canvas(to.rasterWidth, to.rasterHeight)
+  const lock = to.drawFrame(target.context, [], { pixels: null, encoded: frame }, 'tv', 'color', `${prefix}tv`)
+  result[`${prefix}tv`] = `${digest(target.pixels())} ${JSON.stringify(lock)}`
 }
-result['encoder/inputVoltageAtCycle'] = digest(encodedInputs)
-result['driver/description'] = digest(JSON.stringify([driver.name, driver.formatLabel, driver.lines, driver.frameRate, driver.lineDurationUs,
-  driver.cyclesPerSecond, driver.lineCycles, driver.frameCycles, driver.rasterWidth, driver.rasterHeight, driver.pixelAspect, composite.lineZones, composite.levels]))
+const [pal, ntsc] = [compositeDriverFor('pal'), compositeDriverFor('ntsc')]
+if (!pal || !ntsc) throw new Error('PAL and NTSC are composite drivers')
+foreignChecks(ntsc, pal, 'foreign/ntsc on pal/')
+foreignChecks(pal, ntsc, 'foreign/pal on ntsc/')
 
 if (process.argv.includes('--update')) {
   writeFileSync(BASELINE, `${JSON.stringify(result, null, 1)}\n`)

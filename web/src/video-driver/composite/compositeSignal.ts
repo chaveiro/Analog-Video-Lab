@@ -1,7 +1,8 @@
 import { OUTPUT, fixedVoltage, isFixedOutput, isInvertingOutput, mirroredVoltage, type OutputCode } from '../../board-driver/boardOutput'
 import { chainOutputAt, type OutputChain } from '../../board-driver/outputTimeline'
 import { clamp } from '../../math'
-import type { ColorMode, LineZone, SignalLevel, SignalSample, SourceInput, SourceSignal } from '../videoDriver'
+import type { ColorMode, ForeignSource, LineZone, SignalLevel, SignalSample, SourceInput, SourceSignal } from '../videoDriver'
+import { foreignIndex } from '../foreignSource'
 import { createCompositeEncoder } from './compositeEncoder'
 import type { CompositeRaster } from './compositeRaster'
 import { CLEAN, type CleanPart, type CompositeTiming } from './compositeTiming'
@@ -153,13 +154,25 @@ export function createCompositeSignal(timing: CompositeTiming, raster: Composite
     return sample(zone, dcLevel(voltage), voltage)
   }
 
+  /** Sample `index` of the encoded frame of `pixels`, without encoding it. */
+  const encodedSample = (pixels: Uint8ClampedArray | null, colorMode: ColorMode, index: number) =>
+    encoder.sampleAt(sourcePixels(pixels), colorMode, Math.floor(index / samplesPerLine) + 1, index % samplesPerLine)
+
+  /** Another standard's encoder sample at (line, u) of this standard's frame (`pixels` on its raster): its levels are
+   *  named by this standard's, its zones are this standard's line zones. */
+  function foreignSignalAt(line: number, u: number, pixels: Uint8ClampedArray | null, colorMode: ColorMode, foreign: ForeignSource): SignalSample {
+    const voltage = foreign.from.encodedSample(pixels, colorMode, foreignIndex(foreign, (line - 1) * samplesPerLine + sampleOf(u)))
+    return sample(lineZone(u), dcLevel(voltage), voltage)
+  }
+
   /** Signal at (line, u) at the end of `chain` (`[]` = the source): what the scope plots and every readout shows. */
-  function signalAt(chain: OutputChain, line: number, u: number, pixels: Uint8ClampedArray | null, source: SourceSignal): SignalSample {
+  function signalAt(chain: OutputChain, line: number, u: number, pixels: Uint8ClampedArray | null, source: SourceSignal, foreign?: ForeignSource): SignalSample {
     const { codes, levels: stageLevels } = chainOutputAt(chain, (line - 1 + u) * lineCycles)
-    let signal = source === 'model' ? cleanSignalAt(line, u, luminanceAt(pixels, line, u)) : encodedSignalAt(line, u, pixels, source)
+    let signal = source === 'model' ? cleanSignalAt(line, u, luminanceAt(pixels, line, u))
+      : foreign ? foreignSignalAt(line, u, pixels, source, foreign) : encodedSignalAt(line, u, pixels, source)
     for (let stage = 0; stage < codes.length; stage++) signal = stageSample(signal, codes[stage], stageLevels[stage], u)
     return { ...signal, levelName: levelName(signal.level, signal.voltage) }
   }
 
-  return { normalizeVoltage, cleanVoltage, inputVoltageAtCycle, signalAt, encode }
+  return { normalizeVoltage, cleanVoltage, inputVoltageAtCycle, signalAt, encode, encodedSample, samplesPerFrame: encoder.frameSamples }
 }

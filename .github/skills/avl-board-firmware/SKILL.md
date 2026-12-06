@@ -33,7 +33,7 @@ generic profile or driver, never as a special case.
 | firmware.json `input` | `source`, `none` (board makes its own video), `tv1`..`tv5`, another program id |
 | firmware.json `output` | `tv1`..`tv5`, unique; 1–5 programs |
 | board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-phasor` (PORTD nibble DACs alternated by Timer1 OC1A / OC1B; generator) (`board-driver/boardDrivers.ts`) |
-| board.json `videoDriver` | `pal` (`video-driver/videoDrivers.ts`; generator boards are decoded by its composite receiver); `ntsc`, `vga` named but not implemented (loading fails with a clear error) |
+| board.json `videoDriver` | `pal`, `ntsc` (NTSC-M, no board uses it yet) (`video-driver/videoDrivers.ts`; generator boards are decoded by the composite receiver); `vga` named but not implemented (loading fails with a clear error) |
 | board.json `audioDriver` | `none`, `spectralInversion-cv11`, `spectralInversion-v6`, `r2rDac-phasor` (generator) (`audio-driver/audioDrivers.ts`) |
 | board.json mux `signal` | `video`, `black`, `invertedBurst`, `invertedVideo`, `sync`, `levelDac` (+ `dac` bits / volts) (`board-driver/mux4051.ts`) |
 | board.json pin `signal` | any camelCase name, but each must be handled: emulator (`crystalIn`, `crystalOut`, `vcxoPull`), the board driver's `signals` (mux-4051: selects, `syncComparatorPlus/Minus`, `syncLine`, `whiteLevel`, observed `clamp`, `dataWindow`, `scartSwitch`, `vcxoLocked`) or the audio driver's controls |
@@ -56,7 +56,7 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
   (`OUTPUT` in `board-driver/boardOutput.ts`, incl. `levelDac` / `levelPair`).
 - **New sound circuit** → an audio driver (`controls` = board signals as bits, `createProcessor()` integrating its
   RC network exactly between control changes; `generator` if it ignores the input).
-- **New standard** → a composite one (e.g. NTSC, placeholder `video-driver/ntsc/ntscDriver.ts`) is a
+- **New standard** → a composite one (as NTSC: `video-driver/ntsc/ntscStandard.ts` + `ntscDriver.ts`) is a
   `CompositeStandard` data file + `createCompositeDriver`; another kind (e.g. VGA, placeholder `vga/vgaDriver.ts`)
   implements `VideoStandardDriver` (VGA also needs a multi-channel board output).
 - Register it, add it to the schema descriptions, the tables above and in `web/README.md`, and keep the 4051

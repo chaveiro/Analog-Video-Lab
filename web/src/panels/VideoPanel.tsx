@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes, t
 import type { ConnectEncoder } from '../lab/useSourceEncoder'
 import type { RenderMessage, RenderReply } from '../video-driver/renderWorker'
 import type { SourceSignal, VideoStandardDriver } from '../video-driver/videoDriver'
+import { COMPOSITE_STANDARDS, videoDriverFor } from '../video-driver/videoDrivers'
 import { isImageUrl } from '../videoSource'
 import { PlayPauseIcon, SourceIcon, TvIcon, WarningIcon } from './icons'
 import { PanelBar } from './PanelHeading'
@@ -20,8 +21,8 @@ const SOURCE_SCREEN: TvScreen = { id: 'source', chain: [], output: 'source' }
 /** The Source TV fed by the standard's encoder: its TV picture, in colour (a black and white signal shows as such). */
 const SOURCE_TV_VIEW: PanelView = { displayMode: 'tv', colorMode: 'color' }
 
-/** Display shape of a screen, as a widescreen TV switches it: the 720×576 raster is shown stretched to it (4:3, or
- *  16:9 for an anamorphic picture). */
+/** Display shape of a screen, as a widescreen TV switches it: the raster (PAL 720×576, NTSC 720×480) is shown stretched
+ *  to it (4:3, or 16:9 for an anamorphic picture). */
 export type ScreenAspect = '4:3' | '16:9'
 /** The shape of the source media, one object per media loaded (each load sets every screen's shape, even the same). */
 export type MediaShape = { readonly aspect: ScreenAspect }
@@ -83,8 +84,9 @@ function PanelViewToggles({ title, view, driver, onChange, aspect, onAspect }: {
 /** A panel's sound: heard or muted (shown only when the firmware handles audio on this panel's path). */
 export type PanelAudio = { on: boolean; onToggle: () => void }
 
-/** Source TV toggles: the screen shape, then the standard's encoder button (e.g. PAL; inactive: the signal model)
- *  and, while it is on, colour ↔ black and white on its left. */
+/** Source TV toggles: the screen shape, then the source standard button (cycles the signal model of the boards'
+ *  standard, then each composite standard's encoder) and, while an encoder makes it, colour ↔ black and white on its
+ *  left. `driver`: the Source TV's (the encoder's standard, else the boards'). */
 function SourceViewToggles({ view, driver, onChange, aspect, onAspect }: {
   view: SourceView
   driver: VideoStandardDriver
@@ -93,14 +95,17 @@ function SourceViewToggles({ view, driver, onChange, aspect, onAspect }: {
   onAspect: (aspect: ScreenAspect) => void
 }) {
   const color = view.colorMode === 'color'
+  const choices = [null, ...COMPOSITE_STANDARDS]
+  const next = choices[(choices.indexOf(view.encoder) + 1) % choices.length]
+  const nextLabel = next ? `the ${videoDriverFor(next).name} encoder` : 'the signal model'
   return <div className="panel-view" role="group" aria-label="Source signal">
     <AspectButton aspect={aspect} onChange={onAspect} />
-    {view.encoded && <button title={color ? 'Colour signal — click for a black and white signal (no chroma, no burst)' : 'Black and white signal (no chroma, no burst) — click for colour'}
+    {view.encoder && <button title={color ? 'Colour signal — click for a black and white signal (no chroma, no burst)' : 'Black and white signal (no chroma, no burst) — click for colour'}
       onClick={() => onChange({ ...view, colorMode: color ? 'bw' : 'color' })}>{color ? 'Color' : 'B&W'}</button>}
-    <button aria-pressed={view.encoded} title={view.encoded
-      ? `${driver.name} encoder on: the source as a studio encoder makes it (Y and C, the real subcarrier), as a TV decodes it — click for the signal model`
-      : `Signal model (picture luminance, real-standard burst) — click for the ${driver.name} encoder`}
-      onClick={() => onChange({ ...view, encoded: !view.encoded })}>{driver.name}</button>
+    <button aria-pressed={view.encoder !== null} title={view.encoder
+      ? `${driver.name} encoder: the source as a studio encoder makes it (Y and C, the real subcarrier), as a TV decodes it; the boards get this signal whatever their standard — click for ${nextLabel}`
+      : `Signal model of the boards' standard (${driver.name}): picture luminance and the standard's burst, no encoder — click for ${nextLabel}`}
+      onClick={() => onChange({ ...view, encoder: next })}>{view.encoder ? driver.name : 'Model'}</button>
   </div>
 }
 
@@ -407,7 +412,7 @@ export function VideoPanel({
   const level = warningLevel(sync, notes)
   const signal = sourceSignalOf(sourceView)
   /** The Source TV shows the standard encoder's signal as a TV decodes it (its player plays on, hidden). */
-  const encodedSource = isOriginal && sourceView.encoded && sourceUrl !== ''
+  const encodedSource = isOriginal && sourceView.encoder !== null && sourceUrl !== ''
 
   useEffect(() => {
     const update = () => setFullscreen(document.fullscreenElement !== null && document.fullscreenElement === screenRef.current)
@@ -465,7 +470,7 @@ export function VideoPanel({
 
     <div className="format-overlay">
       {isOriginal
-        ? (sourceUrl ? (encodedSource ? sourceLabel.replace(/\s*(\n|$)/, ` → ${driver.name}${screenFps !== null ? ` · ${screenFps.toFixed(1)} fps` : ''}$1`) : sourceLabel) : `No source · ${driver.formatLabel}`)
+        ? (sourceUrl ? (encodedSource ? sourceLabel.replace(/\s*(\n|$)/, ` → ${driver.formatLabel}${screenFps !== null ? ` · ${screenFps.toFixed(1)} fps` : ''}$1`) : sourceLabel) : `No source · ${driver.formatLabel}`)
         : [[`${screen?.output.toUpperCase() ?? ''} · ${driver.formatLabel}`, valid && screenFps !== null ? `${screenFps.toFixed(1)} fps` : null].filter(Boolean).join(' · '),
           firmware].filter(Boolean).join('\n')}
     </div>

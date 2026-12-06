@@ -2,7 +2,8 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import type { LabSnapshot, RunState } from '../avr-emulator/labRuntime'
 import type { LabConfig } from '../lab/labConfig'
 import type { VideoStandardDriver } from '../video-driver/videoDriver'
-import { FirmwareCoreStatus, RunControls, RuntimeMetrics, type UiFps } from './FirmwareStatus'
+import { FirmwareCoreStatus, RunControls, RuntimeMetrics } from './FirmwareStatus'
+import type { UiRate } from '../uiRate'
 import { ChipIcon } from './icons'
 import { PanelBar, PanelHeading } from './PanelHeading'
 import type { PanelChrome } from './panelChrome'
@@ -20,7 +21,7 @@ const TABS: { id: EmulatorTab; label: string }[] = [
  * firmware, flash images and EEPROMs are in the Firmware panel.
  */
 export function FirmwareEmulatorPanel({
-  lab, driver, snapshot, running, onToggle, onReset, uiFps, onUiFpsChange, droppedFrames, onCpuStats,
+  lab, driver, snapshot, running, onToggle, onReset, uiRate, onUiRateChange, droppedFrames, onCpuStats,
   sectionProps, headerProps, onClose,
 }: PanelChrome & {
   lab: LabConfig | null
@@ -30,8 +31,8 @@ export function FirmwareEmulatorPanel({
   /** Start or pause one program. */
   onToggle: (id: string) => void
   onReset: () => void
-  uiFps: UiFps
-  onUiFpsChange: (fps: UiFps) => void
+  uiRate: UiRate
+  onUiRateChange: (rate: UiRate) => void
   droppedFrames: number
   /** The CPU stats view opens or closes: the boards' CPU state is taken only while it is shown. */
   onCpuStats?: (shown: boolean) => void
@@ -62,7 +63,7 @@ export function FirmwareEmulatorPanel({
         </div>
       </nav>
       <div className="panel-content">
-        {tab === 'runtime' && <RuntimeMetrics programs={programs} snapshot={snapshot} uiFps={uiFps} onUiFpsChange={onUiFpsChange} droppedFrames={droppedFrames} />}
+        {tab === 'runtime' && <RuntimeMetrics programs={programs} driver={driver} snapshot={snapshot} uiRate={uiRate} onUiRateChange={onUiRateChange} droppedFrames={droppedFrames} />}
         {tab === 'cpu' && <div className="firmware-status-grid" style={{ '--columns': Math.min(2, Math.max(1, programs.length)) } as CSSProperties}>
           {programs.map((program) => <FirmwareCoreStatus key={program.id} program={program} part={snapshot?.boards[program.id]} />)}
           {programs.length === 0 && <div className="core-empty">Load a firmware in the Firmware panel.</div>}

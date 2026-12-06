@@ -6,7 +6,7 @@
  * loads media: the app samples the source (`videoSource.ts` player, files converted by `media.ts`, still images such
  * as test cards via `sourceRaster.ts`) at the driver's raster geometry, and hands it over as RGBA pixels. The scope,
  * the TV screens and the boards' inputs talk only to a driver; a board.json picks it by name (`videoDriver`, the
- * registry in `videoDrivers.ts`). Composite standards (PAL, later NTSC) are data for `composite/compositeDriver.ts`.
+ * registry in `videoDrivers.ts`). Composite standards (PAL, NTSC) are data for `composite/compositeDriver.ts`.
  *
  * The driver never sees MCU ports: board drivers turn port writes into output codes (`board-driver/boardOutput.ts`),
  * recorded as output timelines (`board-driver/outputTimeline.ts`), and make the board inputs (comparators) from the
@@ -116,8 +116,9 @@ export interface CompositeSignalModel {
   // voltage readout use it, so a readout always equals the plotted trace.
   // `pixels`: RGBA source raster (rasterWidth × rasterHeight), null = mid grey.
   /** Signal at (line, u) at the end of `chain` (`[]` = the source), the source made as `source` says (the encoder's
-   *  plain samples: the sample period holding that time). */
-  signalAt(chain: OutputChain, line: number, u: number, pixels: Uint8ClampedArray | null, source: SourceSignal): SignalSample
+   *  plain samples: the sample period holding that time); with `foreign`, by another standard's encoder
+   *  (`foreignSource.ts`). */
+  signalAt(chain: OutputChain, line: number, u: number, pixels: Uint8ClampedArray | null, source: SourceSignal, foreign?: ForeignSource): SignalSample
 
   /**
    * Composite voltage at a board's video input (e.g. X1 pin 20: pin 20 of the input SCART connector X1) at a
@@ -128,7 +129,15 @@ export interface CompositeSignalModel {
 
   /** One frame of the standard encoder's composite of `pixels` (`SourceInput.encoded`): a new array. */
   encode(pixels: Uint8ClampedArray | null, colorMode: ColorMode): Float32Array
+  /** Samples in an encoded frame (its 4 fsc grid: PAL 709 375, NTSC 477 750). */
+  readonly samplesPerFrame: number
+  /** Sample `index` of the encoded frame of `pixels`, without encoding the frame (equal to `encode`'s). */
+  encodedSample(pixels: Uint8ClampedArray | null, colorMode: ColorMode, index: number): number
 }
+
+/** A source made by another standard's encoder (`from`), as this standard's boards, screens and scope take it:
+ *  `ratio` = `from` samples per sample of this standard's frame (`foreignSource.ts`). */
+export type ForeignSource = { readonly from: CompositeSignalModel; readonly ratio: number }
 
 /** A driver with a composite signal model. */
 export type CompositeVideoDriver = VideoStandardDriver & { readonly composite: CompositeSignalModel }

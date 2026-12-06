@@ -20,7 +20,8 @@ import type { PanelView } from './panels/VideoPanel'
  * - `view=<program id>:<tv|raw>-<color|bw>,...`: TV views other than TV / Color.
  * - `audio=<source|program id|none>`: the panel heard.
  * - `layout=<section>,...`: the order of the page panels (firmware, emulator, videos, scope).
- * - `fps=<n>`: the UI refresh rate (read only: Copy link leaves it out, the page opens at the default rate).
+ * - `fps=<n>`: the UI refresh rate (50 / 59.94 / 60: the standard's field rate, 25 / 29.97 / 30: its frame rate, or
+ *   15, 10, 5, 1; read only: Copy link leaves it out, the page opens at the default rate).
  */
 
 export type SectionId = 'videos' | 'firmware' | 'emulator' | 'scope'

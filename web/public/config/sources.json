@@ -35,6 +35,14 @@
     {
       "label": "Crosshatch / convergence",
       "url": "media/test-cards/crosshatch.png"
+    },
+    {
+      "label": "NTSC · SMPTE colour bars",
+      "url": "media/test-cards/smpte-colour-bars.png"
+    },
+    {
+      "label": "NTSC · grey scale · multiburst · PLUGE",
+      "url": "media/test-cards/ntsc-multiburst.png"
     }
   ],
   "playlists": [

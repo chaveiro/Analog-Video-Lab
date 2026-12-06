@@ -53,7 +53,7 @@ A `firmware.json` / `board.json` pair runs with no code change when it only uses
 | firmware.json `input` | `source` (the Source TV picture), `none` (the board makes its own video), `tv1`..`tv5` (the program driving that screen), another program's id | `lab/labConfig.ts` |
 | firmware.json `output` | `tv1`..`tv5`, one per program, 1–5 programs | `lab/labConfig.ts` |
 | board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-phasor` (PORTD nibble DACs alternated by Timer1; makes its own composite) | `board-driver/boardDrivers.ts` |
-| board.json `videoDriver` | `pal`; `ntsc` and `vga` are named but not implemented yet (a board naming them cannot load) | `video-driver/videoDrivers.ts` |
+| board.json `videoDriver` | `pal`, `ntsc` (NTSC-M; no board uses it yet); `vga` is named but not implemented yet (a board naming it cannot load) | `video-driver/videoDrivers.ts` |
 | board.json `audioDriver` | `none`, `spectralInversion-cv11`, `spectralInversion-v6`, `r2rDac-phasor` (makes its own sound) | `audio-driver/audioDrivers.ts` |
 | board.json mux input `signal` | `video`, `black`, `invertedBurst`, `invertedVideo`, `sync`, `levelDac` (+ `dac`) | `board-driver/mux4051.ts` (output codes: `board-driver/boardOutput.ts`) |
 | board.json pin `signal` | any name handled by the emulator (`crystalIn`, `crystalOut`, `vcxoPull`), the board driver (mux selects, comparators, digital inputs, observed outputs) or the audio driver | `lab/signals.ts` and each driver's `signals` |
@@ -95,20 +95,26 @@ Load Firmware):
 
 - **Source TV:** the source as loaded (still image or `<video>`), with a cross showing the point under the scope cursor (drawn inverted from the picture under it, so it shows on any background). The TV screens show the same cross: in TV view on the picture, in raw view on the full line and every line.
   Every screen has a **4:3 / 16:9** button (left of Color): the screen's shape, as a widescreen TV switches it. The
-  720×576 raster is always the whole picture, stretched to that shape: a 16:9 source sampled into it is anamorphic
+  raster (PAL 720×576, NTSC 720×480) is always the whole picture, stretched to that shape: a 16:9 source sampled into it is anamorphic
   and looks right on a 16:9 screen, squeezed on a 4:3 one. Each media loaded sets every screen (the Source TV and
   the TVs) to the shape nearest to its own (a 1280×720 video: 16:9; 4:3 until a media says otherwise); a screen's
   button changes it until the next media. Session only.
-  Its **PAL** button (dimmed while off) picks how the source's composite is made (this session only):
-  - **Off** (default): the lab's signal model, with picture luminance and the selected standard's real subcarrier frequency (`283.75` periods per line for PAL). The scope is a sample plot of that model trace, so it can be dense: zoom to the burst and the canvas still samples the visible trace points. Its model burst is visual timing data, not studio chroma encoding.
-  - **On**: the standard's encoder, a studio encoder (`composite/compositeEncoder.ts`, below). The Source TV then
-    shows that composite as a colour TV decodes it (the composite receiver, in its own render worker; the player plays
-    on hidden), the boards' video inputs (X1 pin 20) read its samples (the real 4.43 MHz subcarrier on the picture,
-    the burst), and the scope plots its plain samples (aliasing shows when zoomed out). The TV screens of 4051 boards
-    are then decoded from the real signal too: the encoded frame through every board's output stages (inverting
-    paths mirror the subcarrier with the picture), into the composite receiver, as a TV on the decoder's output shows
-    it. **Color / B&W** (left of PAL while it is on) makes a colour or a black and white signal (Y' only,
-    no burst: the TV's colour killer). NTSC will use the same buttons. A playing video source also has an
+  Its **source standard** button picks how the source's composite is made (this session only); each click goes
+  **Model** → **PAL** → **NTSC** → **Model**:
+  - **Model** (default, dimmed): the lab's signal model of the boards' standard (the loaded firmware's; PAL without
+    one), with picture luminance and the standard's real subcarrier frequency (`283.75` periods per line for PAL). The scope is a sample plot of that model trace, so it can be dense: zoom to the burst and the canvas still samples the visible trace points. Its model burst is visual timing data, not studio chroma encoding.
+  - **PAL** / **NTSC**: that standard's encoder, a studio encoder (`composite/compositeEncoder.ts`, below), chosen
+    on its own: the source is sampled on its raster (PAL 720×576, NTSC 720×480) and the Source TV shows that composite
+    as a colour TV of the same standard decodes it (the composite receiver, in its own render worker; the player plays
+    on hidden). The boards get this signal whatever their own standard: their video inputs (X1 pin 20) read its
+    samples (the real subcarrier on the picture, the burst), the TV screens of 4051 boards are decoded from it too
+    (the encoded frame through every board's output stages, inverting paths mirroring the subcarrier with the picture,
+    into the composite receiver, as a TV on the decoder's output shows it), and the scope plots its plain samples
+    (aliasing shows when zoomed out). Another standard than the boards' (NTSC into a PAL board) reaches them as the
+    other encoder's samples at the same times on their own time base (`video-driver/foreignSource.ts`): their firmware
+    and TVs see what a single-standard set would (no lock, the picture rolls). Without a firmware the boards'
+    standard (TV screens, scope, UI refresh rate) follows the encoder picked. **Color / B&W** (left of it while an
+    encoder is on) makes a colour or a black and white signal (Y' only, no burst: the TV's colour killer). A playing video source also has an
     **Audio / Muted** button: the Source TV panel's sound with an audio firmware, else the player's (☰ **Sound**).
 - **One TV screen per firmware program** (`tv1`..`tv5`, in screen order), titled from the program's `outputName`
   (e.g. *Encoded* / *Decoded* for the V41 or CV11 encoder + decoder, *Overlay*, *Phasor*). Each picture is rebuilt only from
@@ -220,7 +226,8 @@ Load Firmware):
   pause, state kept; a paused board keeps driving its last mux input, so its screen and trace show that latched input
   over the whole frame), **↺ Reset** (drop every board), **▼ / ▲** (show / hide the status area, hidden by default),
   **×** (close; reopen from ☰).
-- **Running status → Runtime:** firmware frame rate, **UI refresh rate** selector (50, 25, 15, 10, 5, 1 fps),
+- **Running status → Runtime:** firmware frame rate, **UI refresh rate** selector (the boards' standard's field rate, its frame rate (default), 15, 10, 5, 1 fps:
+  PAL 50 / 25, NTSC 59.94 / 29.97),
   dropped UI frames, dropped CPU cycles, mux switches per frame of each program. Rendered only while shown (the
   status area open on this item, the panel not closed).
 - **Running status → CPU stats** (only while shown: otherwise the boards do not take their CPU state at all; the
@@ -239,9 +246,10 @@ Load Firmware):
 - One continuous trace of the whole frame (625 lines × 64 µs ≈ 40 ms) for **Source TV** (while it is loaded) and **every TV screen**
   (one checkbox each in the left menu, labelled with the screen title; a screen's trace is drawn while its program
   outputs valid video), with line zones shaded (front porch, sync tip, breezeway, burst,
-  back porch, active video, right blanking) and line boundaries marked. With the Source TV on **PAL** the traces
+  back porch, active video, right blanking) and line boundaries marked. With an encoder on the Source TV (**PAL** / **NTSC**) the traces
   start from the encoder's samples (each point shows the 4 fsc sample holding that time: the subcarrier aliases when
-  zoomed out, a line shows its cycles).
+  zoomed out, a line shows its cycles); another standard's than the boards' is plotted on their time axis, as they
+  get it.
 - Zoom from the full frame down to 5 µs (a few burst cycles): mouse wheel (around the pointer), **double-click** a line (zoom to
   that line), drag to pan, or the **range bar** (two knobs for the left and right edge, drag the window between
   them, click the track to centre it, **Full frame** to reset).
@@ -306,7 +314,8 @@ Load Firmware):
     views; `audio=<source|program id|none>` the panel heard; `source=<url>` the source link (left out while the Source TV is unloaded: closed, with no firmware taking the
     source; neither is it then the heard panel; a link without it loads no source: the Source TV says NO SOURCE until
     one is picked); `layout=<sections>` the
-    page panels' order (`firmware,emulator,videos,scope`); `fps=<n>` the UI refresh rate (only read: **Copy link**
+    page panels' order (`firmware,emulator,videos,scope`); `fps=<n>` the UI refresh rate (50, 59.94 or 60: the field rate; 25, 29.97 or 30: the
+    frame rate; 15, 10, 5, 1; only read: **Copy link**
     leaves it out).
   - E.g. `#firmware=phasor&open=all` starts the Phasor with the four page panels shown.
 - **Documentation** is a full-height panel over the page that reads the repository's own Markdown files where
@@ -358,7 +367,7 @@ output. It is not the 4051 input X1 (`pr`, black level) in the mux table below.
 
 ```mermaid
 flowchart TD
-  SRC["Source<br/>test card · image · file · link · HLS"] --> RASTER["720×576 RGBA raster<br/>(sampled at ≤ 25 fps)"]
+  SRC["Source<br/>test card · image · file · link · HLS"] --> RASTER["RGBA raster of the source standard<br/>(sampled at ≤ its frame rate)"]
   RASTER --> CLEAN["Clean PAL composite<br/>compositeSignal.ts cleanSignalAt(line, u)"]
   CLEAN -->|"X1 pin 20 · sync slicer → ACO"| ENC["Encoder AT90S1200<br/>encoder-v2.hex + EEPROM"]
   ENC -->|"OUT PORTD (PD3–PD5)"| ENCMUX["Encoder 4051<br/>vn · pr · bi · vi · sy"]
@@ -372,15 +381,17 @@ flowchart TD
 
 Step by step:
 
-1. **Source → raster.** A still image is drawn once into a 720×576 canvas; a video is sampled from the Source TV
-   panel's `<video>` with `requestAnimationFrame`, at most at the PAL frame rate (25 fps) and the UI refresh rate.
+1. **Source → raster.** The raster is the source standard's (the Source TV encoder's, else the boards': PAL 720×576,
+   NTSC 720×480). A still image is drawn once into it (again when the standard changes); a video is sampled from the
+   Source TV panel's `<video>` with `requestAnimationFrame`, at most at that standard's frame rate (PAL 25, NTSC
+   29.97 fps) and the UI refresh rate (another standard's raster from the next sample on, the player plays on).
    The RGBA pixels go to the firmware worker, the render workers and the scope. When the source changes, this frame
    is dropped first (`source` message with `pixels: null`, as when the page opens: the default grey picture), so
    nothing keeps showing the previous source's last frame while the new one loads.
 2. **Raster → clean composite.** The PAL driver turns any `(line, u)` point (line 1–625, `u` = 0..1 of the 64 µs
    line) into a voltage: sync and equalizing / broad pulses, burst, blanking, black and Rec. 601 luminance of the
-   raster pixel shown at that point (fields interlaced: lines 23–310 → even rows, 336–622 → odd rows). With the
-   Source TV on **PAL**, the standard's encoder makes the frame instead (an encoder worker, below), and every point
+   raster pixel shown at that point (fields interlaced: lines 23–310 → even rows, 336–622 → odd rows). With an
+   encoder on the Source TV (**PAL** / **NTSC**), that standard's encoder makes the frame instead (an encoder worker, below), and every point
    is one of its samples.
 3. **Encoder input.** When the encoder firmware reads `ACSR`, the comparator output `ACO` is the clean composite at
    the encoder's own clock time compared with the sync slice level (midway between sync tip and blanking).
@@ -469,8 +480,9 @@ flowchart LR
   (`drawFrame`) on an OffscreenCanvas transferred from the panel. Mux timelines reach it directly from the firmware
   worker over a `MessageChannel`, bypassing the UI thread; draws are coalesced so a late draw renders the newest
   frame, never a backlog. While its canvas is off screen (an `IntersectionObserver` in the panel sends `visible`)
-  it draws nothing; back on screen it draws the latest frame at once. The Source TV on **PAL** has one too (an empty
-  chain, no timelines): it decodes the page encoder's frames with the composite receiver. With an encoder signal
+  it draws nothing; back on screen it draws the latest frame at once. The Source TV with an encoder on has one too (an
+  empty chain, no timelines): it decodes the page encoder's frames with the composite receiver. A screen of another
+  standard than the encoder's takes the frame resampled onto its own (`foreignSource.ts`, once per frame). With an encoder signal
   no screen gets the raster (no copy per source frame). The UI hears of a change of vertical lock at once, of changed
   notes (the warning sign's details) at most once a second: a signal whose measured departures differ frame by frame
   would otherwise re-render its panel on every frame.
@@ -690,7 +702,7 @@ out of the encoder at 14.6 kHz only (the 1 kHz tone is gone) and out of the deco
 within 1 dB from 300 Hz to 10 kHz (the mirror image 26 dB below it at 1 kHz); about 3–4% of a core per encoder +
 decoder path (32× oversampling cost 7%; rounding the switch times to 4× samples gave tones at 4.5 kHz ± f).
 
-## Signal model (PAL driver)
+## Signal model (composite drivers: PAL, NTSC)
 
 A video driver implements `VideoStandardDriver` ([src/video-driver/videoDriver.ts](src/video-driver/videoDriver.ts)):
 time base, raster, positions and `drawFrame` for every standard, plus `composite` (levels, line zones, `signalAt`,
@@ -716,9 +728,17 @@ only the standard:
 | `verticalHold.ts` | the TV's vertical oscillator (picture roll), shared by both screens |
 | `compositeDriver.ts` | builds the driver from a standard |
 
-`ntsc/ntscDriver.ts` and `vga/vgaDriver.ts` are placeholders (named, not implemented): NTSC will be another
-`CompositeStandard` (on its own time base, 4 × its subcarrier = 910 ticks a line); VGA (RGB + H / V sync) needs a
-board output with several channels, its own renderer and scope channels.
+`ntsc/ntscStandard.ts` is NTSC-M (SMPTE 170M) the same way, and `ntsc/ntscDriver.ts` is `createCompositeDriver(NTSC)`:
+525 lines at 29.97 frames, its own source time base at 4 fsc (315 / 22 MHz, 14.318 MHz: 910 ticks a line, so a
+line is exactly 910 encoder samples), 7.5 IRE set-up (black 0.339 V above a 0.286 V blanking), the burst at 180°
+and no V switch or delay line, field syncs of 6 + 6 + 6 half-line pulses starting on line 4, 720×480 raster.
+Its colour stays on the U / V axes with one bandwidth (1.3 MHz): NTSC's I / Q (turned 33°, Q at 0.5 MHz) give the
+same hues; Q's narrower band is not modelled. Two things in the shared code are what made it work, both neutral
+for PAL: the composite receiver clamps on the back porch (blanking) and adds the standard's set-up for picture
+black, and counts picture lines from the line its field sync starts on (PAL 1, NTSC 4); its burst search window
+ends where the picture starts (NTSC's back porch is shorter than the 5 µs window). No board uses NTSC yet: the
+Source TV shows it once an NTSC firmware is loaded. `vga/vgaDriver.ts` is a placeholder (named, not implemented):
+VGA (RGB + H / V sync) needs a board output with several channels, its own renderer and scope channels.
 
 | Item | Value (ITU-R BT.1700 Part B, 625 PAL: [docs/BT.1700 PAL Specification.pdf](../docs/BT.1700%20PAL%20Specification.pdf)) |
 |---|---|
@@ -754,7 +774,7 @@ TV's colour reference half a turn, so chroma is decoded inverted (complementary 
 both give normal hues on an inverted luma. A correctly decoded chain shows the source's colours unchanged. The signal
 model does not carry the real 4.43 MHz subcarrier (it would alias on the canvases); the standard's encoder does.
 
-**Encoder** (`video-driver/composite/compositeEncoder.ts`, the Source TV's **PAL**): a studio encoder after BT.1700
+**Encoder** (`video-driver/composite/compositeEncoder.ts`, the Source TV's **PAL** / **NTSC**): a studio encoder after BT.1700
 Part B, Table 1, sampled at 4 fsc (1135 samples a line, 17.734375 MHz; sample *n* of a frame at (*n* + ½) sample
 periods):
 
@@ -793,8 +813,10 @@ pulses in the back porch of some lines: averaged in, they darkened every other l
 V41 decoder's syncs come 2.4 µs early) is searched for over 5 µs after the sync, when the frame has colour at the
 gates or a probe of every 8th missed line finds one (a black and white frame skips the search: about 5 ms). Chroma is
 demodulated, low-passed, delayed and interpolated in two passes per line. The encoded source repeats, so it
-is decoded from 9.25 lines after a field sync (in the vertical blanking: no sync group or picture line is split by
-the buffer's ends; a picture past the end goes on at the start). Luma has a fixed gain from the clamp (no
+is decoded from 9.25 lines after a field sync, the first field's (in the vertical blanking: no sync group or picture
+line is split by the buffer's ends; a picture past the end goes on at the start). After the first field, the frame's
+own end, where a repeated frame's subcarrier jumps (NTSC half a cycle, PAL three quarters), falls after both pictures:
+decoded from the second field's sync, one field's chroma inverted (the frame's mean burst is the reference). Luma has a fixed gain from the clamp (no
 AGC on the sync depth: a TV's composite input does not rescale the picture). The frame's mean burst is the subcarrier
 reference (−U), each line's burst gives its V switch, ACC scales chroma to the nominal burst. Luma is a
 [½ 1 1 1 ½] / 4 notch (zeros at fsc and 2fsc); chroma (composite − luma) is demodulated on the 4-sample grid,
@@ -806,7 +828,215 @@ shows the frame as recorded (B&W: the composite, colour: the decoded picture). A
 3 ms to draw it (cached for redraws of the same frame; a row showing the same line as the one above, as with
 line-doubled progressive fields, is copied).
 
-**Adding a standard:** a composite one (e.g. NTSC) is a `CompositeStandard` (`<name>/<name>Standard.ts`: timing,
+**Adding a standard:** a composite one (as NTSC was) is a `CompositeStandard` (`<name>/<name>Standard.ts`: timing,
 levels, field sync, colour and receiver blocks; durations as `{ us, tolerance }`) and `createCompositeDriver(<standard>)`, registered in
 `video-driver/videoDrivers.ts` under the name a board.json uses; another kind of signal implements
 `VideoStandardDriver`. The panels, scope, workers and board runtime only talk to the driver.
+
+## Sources and configuration
+
+### `public/config/sources.json`
+
+Served from `public/`, so it can be edited (or mounted in Docker) without a rebuild:
+
+```json
+{
+  "sources": [
+    { "label": "PAL test card", "url": "/media/test-cards/pal-test-card.png" },
+    { "label": "BBC News HD (HLS, live)", "url": "https://…/main.m3u8" }
+  ],
+  "playlists": [
+    { "label": "M3UPT", "url": "https://raw.githubusercontent.com/LITUATUI/M3UPT/refs/heads/main/M3U/M3UPT.m3u" }
+  ]
+}
+```
+
+- `sources`: videos, HLS streams or still images; urls are absolute or relative to the site. They appear under
+  **Sources** in the dropdown. **The first entry is the default picture**, loaded as if picked in the dropdown
+  (unless ☰ **Auto-load source** is off, or another link was loaded last in this browser: that one opens).
+- `playlists`: M3U / M3U8 channel lists, fetched as they are; each `#EXTINF` becomes an entry under its
+  `group-title`. Duplicate urls are kept once (config entries win). A missing file or playlist gives no entries.
+
+### Source kinds
+
+| Kind | Handling |
+|---|---|
+| Still image (`.png` `.jpg` `.gif` `.webp` `.bmp` `.svg`) | Drawn once into the raster ([sourceRaster.ts](src/sourceRaster.ts)) and repeated every frame. |
+| Video link | Played by the Source TV panel's `<video>` (looped, with sound unless ☰ **Sound** is off) and sampled from it. If the browser blocks autoplay with sound (no click on the page yet), it plays muted until the first click or key press on the page, which turns the sound on; every new source tries with sound again. |
+| HLS (`.m3u8`) | hls.js on MSE, with audio. If the audio cannot be decoded (fatal media error, e.g. AAC in VS Code's Electron), that stream restarts video only, with a fragment loader that hides the audio streams in each TS segment; native HLS only without MSE. |
+| Local file | Converted with FFmpeg WASM: `scale` + `pad` to 720×576 (lanczos), `setsar` 64:45, 25 fps, H.264 ultrafast CRF 18, audio AAC 160 kbit/s (no audio where the browser cannot decode AAC). |
+
+Remote media must allow **CORS**, otherwise its pixels cannot be read (a status message says so). Browsers cannot
+send the `#EXTVLCOPT` headers some playlists need (origin, referrer, user agent) nor play ClearKey DRM.
+
+### Test cards
+
+[scripts/make-test-cards.mjs](scripts/make-test-cards.mjs) (Node, zlib only) renders the cards in
+`public/media/test-cards/` with 3×3 supersampling: EBU 100/0/75/0 bars, Philips circle pattern (PM5544 style,
+4:3), widescreen circle pattern (PM5644 style, anamorphic 16:9 and letterboxed), FuBK style, grey scale +
+multiburst + PLUGE, crosshatch. Gratings use real frequencies for 720 pixels over 52 µs (0.8–4.8 MHz on the
+Philips cards); circles are round for the display aspect. They are recreations of the patterns only (no logos,
+photos or station names). `pal-test-card.png` is a separate image. NTSC cards (720×480, 4:3, 720 pixels over the
+52.66 µs active line): SMPTE colour bars (EG 1: 75 % bars, reversed castellations, −I / white / +Q / black and the
+PLUGE, whose −4 IRE stripe is black since R'G'B' cannot go below black) and an NTSC grey scale + multiburst (0.5,
+1.5, 2, 3, 3.58, 4.2 MHz) + PLUGE. They work on PAL too (scaled to 576 lines).
+
+## Code map
+
+```text
+web/
+├─ index.html, vite.config.ts, tsconfig*.json, .oxlintrc.json
+├─ server.ts                 Express server for dist/ (+ /healthz), used by the Docker image
+├─ Dockerfile
+├─ scripts/make-test-cards.mjs
+├─ tests/                    regression.ts + regression.json (baseline), hooks.mjs (Node resolver for src/)
+├─ public/
+│  ├─ config/sources.json    source presets and playlists
+│  ├─ media/test-cards/      test card PNGs
+│  └─ ffmpeg/                FFmpeg WASM core
+└─ src/
+   ├─ main.tsx, App.tsx      app shell: source sampling, TV screens, toolbar, menu, layout
+   ├─ App.css, index.css
+   ├─ lab/
+   │  ├─ manifests.ts        firmware.json / board.json discovery (build time), firmware image loading
+   │  ├─ labConfig.ts        firmware + board choices → programs, chains, wiring, checks (pins, signals)
+   │  ├─ wiring.ts           board.json → board wiring (port bits ↔ signals, mux channels, DAC, VCXO, audio)
+   │  ├─ signals.ts          signal roles; the signals the emulator handles itself
+   │  ├─ useLabRuntime.ts    hook: load firmware, drive the firmware worker, snapshots
+   │  ├─ useSourceEncoder.ts hook: the page's source encoder (encoderWorker.ts) and its subscribers
+   │  └─ useLabAudio.ts      hook: source audio through the audio drivers per TV screen (Web Audio graph)
+   ├─ math.ts               clamp, round (display)
+   ├─ uiRate.ts             UI refresh rate: the standard's field / frame rate or a fixed one
+   ├─ video-driver/
+   │  ├─ videoDriver.ts      video driver contract (+ view and sample types)
+   │  ├─ videoDrivers.ts     drivers by board.json name (+ planned ones), the composite standards
+   │  ├─ foreignSource.ts    another standard's encoded source on the boards' time base (resample, scope index)
+   │  ├─ composite/          composite TV machinery on a CompositeStandard (signal, sync separator, receivers, renderer)
+   │  ├─ pal/                palStandard.ts (every PAL number), palDriver.ts
+   │  ├─ ntsc/               ntscStandard.ts (every NTSC-M number), ntscDriver.ts
+   │  ├─ vga/                placeholder (not implemented)
+   │  ├─ renderWorker.ts     OffscreenCanvas renderer for one TV screen (or the Source TV with an encoder)
+   │  └─ encoderWorker.ts    the page's source encoder: one encode per source frame for the boards and every screen
+   ├─ board-driver/
+   │  ├─ boardDriver.ts      board driver interface (MCU outputs → board video output; board inputs)
+   │  ├─ boardOutput.ts      output codes, stage voltage, level pairs, the standard levels boards use
+   │  ├─ outputTimeline.ts   output timelines / chains and their lookups
+   │  ├─ mux4051.ts          4051 boards: mux input names, select lines → output code / DC level, board inputs
+   │  ├─ dacPhasor.ts        Phasor: PORTD nibble DACs alternated by Timer1 OC1A / OC1B
+   │  └─ boardDrivers.ts     drivers by board.json name
+   ├─ audio-driver/
+   │  ├─ audioDriver.ts      audio driver interface
+   │  ├─ spectralInversion-cv11.ts  CV11 audio: SOMN / SOMI sample and hold, VOL gain
+   │  ├─ spectralInversion-v6.ts    V5 / V6 audio: SOM_INV selector + low-pass, SOM_DIR direct / processed
+   │  ├─ r2rDac-phasor.ts    Phasor sound: 6-bit PORTC DAC through 10 µF (a generator)
+   │  ├─ rcCharge.ts         exact RC charge between control changes
+   │  ├─ audioDrivers.ts     drivers by board.json name
+   │  ├─ audioStage.ts       messages / options shared by the worklet and the UI
+   │  └─ audioWorklet.ts     AudioWorklet: a TV screen's audio through its path's drivers
+   ├─ avr-emulator/
+   │  ├─ mcu.ts              MCU profiles (AT90S1200, ATmega88: sizes, I/O map, ports, timers, timing)
+   │  ├─ avrBoard.ts         one board: AVR core + board driver + wiring + driver inputs, output history, snapshots
+   │  ├─ eventLog.ts         output history in typed columns, frame timelines (with the output in force at the seam)
+   │  ├─ labRuntime.ts       every board in one thread (headless), snapshot types
+   │  ├─ ihex.ts             Intel HEX parse / write
+   │  ├─ labWorker.ts        firmware worker: real-time loop, signal path, snapshots
+   │  └─ boardWorker.ts      one board per worker
+   ├─ videoSource.ts         link parsing, HLS (hls.js), sources.json + M3U loading
+   ├─ sourceRaster.ts        still image → raster pixels
+   ├─ media.ts               FFmpeg WASM conversion
+   ├─ SourcePresetSelect.tsx memoized preset dropdown
+   └─ panels/
+      ├─ panelChrome.ts      shared props of movable / closable panels
+      ├─ PanelHeading.tsx    a page panel's heading (icon, name, description); PanelBar: every panel's header layout
+      ├─ StatusToast.tsx     status messages: a card sliding up from the bottom, time bar, ×
+      ├─ icons.tsx           the app's SVG icons (TV, chip, scope, document, info, run, play / pause, warning, sound, link,
+      │                      source)
+      ├─ VideoPanel.tsx      Source TV / TV screen panel
+      ├─ sourceView.ts       the Source TV's signal toggles (Model / PAL / NTSC, Color / B&W) → SourceSignal
+      ├─ ScopePanel.tsx      frame scope, range bar, readouts
+      ├─ FirmwarePanel.tsx   firmware list, details, board choice, checks, load; flash images and EEPROMs
+      ├─ FirmwareConfig.tsx  flash image card, EEPROM editor
+      ├─ FirmwareEmulatorPanel.tsx
+      ├─ FirmwareStatus.tsx  run controls, runtime metrics, CPU stats per program
+      ├─ DocumentationPanel.tsx  documentation: repository Markdown files and pictures (lazy loaded)
+      ├─ Markdown.tsx        Markdown renderer (React elements, link / image resolvers)
+      ├─ markdownParse.ts    Markdown parser (GitHub-flavoured subset)
+      └─ AboutPanel.tsx      about panel (credits roll) and the dancing logo
+```
+
+## Development
+
+- **Stack:** React 19, TypeScript (strict, `verbatimModuleSyntax`, `erasableSyntaxOnly`, `noUnusedLocals`),
+  Vite, oxlint, avr8js, hls.js, @ffmpeg/ffmpeg.
+- **Checks:** `npx tsc -b`, `npm run lint` and `npm test` must pass. Component files export only components (React fast refresh);
+  shared helpers live in plain `.ts` modules.
+- **Regression test** ([tests/regression.ts](tests/regression.ts), Node ≥ 22.18, no browser): the repository's
+  firmware chains (V41 and CV11 encoder + decoder, overlay, Phasor, Phasor + overlay) run headless on their
+  board.json boards for a few frames; the boards' snapshots and everything the PAL driver makes of them (TV frames in
+  every view, lock notes, scope samples, positions, board input voltages) are hashed and compared with
+  `tests/regression.json`; so are the video drivers on their own, PAL and NTSC (`ntsc/` keys): line zones and
+  positions, board inputs, the encoder's frames and scope samples, and the Source TV decoding them (a TV view without
+  vertical hold fails the run; so does a frame decoded differently when it starts elsewhere), and each standard's
+  encoder into the other's boards (`foreign/` keys: resampled frame, scope samples equal to it, the TV). Refactors must keep it bit-exact; after a reviewed, intended change `npm run test:update`
+  writes a new baseline (the failing run lists what changed). CI runs it after the build.
+- **Performance rules:**
+  - keep the CPU cores and per-pixel work out of the main thread;
+  - pass typed arrays, transfer buffers where possible;
+  - avoid per-pixel allocations in `drawFrame` and the scope (scratch samples, timelines resolved once per frame);
+  - in `drawFrame` the mux codes of the stages are looked up only where one of them changes (the earliest next
+    write of any stage), and a span with a fixed sync / black / board-level input is written as one constant
+    colour without evaluating the composite; `shownChannel` uses integer rounding and also shows the B&W picture
+    (the luminance, without the voltage round trip: raw B&W ~9 ms instead of ~15 ms a frame); the clean composite
+    outside the picture comes from rows cached per line pattern (`cleanRow`); other spans just mirror the voltage once per
+    inverting stage; the pixels go through an `Int32Array` view (the packed words are int32). Same pixels, frames
+    ~45–70 % faster (about 12–18 ms instead of 35–45 ms per 720×576 frame, headless);
+  - in TV view a line with a lost H sync is shifted: it reads a window of a full-line column table built once per
+    view (`lineColumns` / `shiftedRow`, shift rounded to one column, < 0.1 µs) instead of recomputing its columns
+    (two `sin` per column) every frame. With the V41 encoder v2 (blocks of lines with an early sync) nearly every
+    picture line of the Encoded screen is shifted or recapturing, and per-row recomputation took ~30 of ~60 ms per
+    frame. The flywheel recapture also snaps the offset to 0 below 0.005 µs so recovered lines use the unshifted
+    table (the CV11 decoded screen drew a frame in ~60 ms instead of ~40 ms before that);
+  - memoize large lists, such as the ~1000-entry preset dropdown.
+- **Firmware tests** are with the firmware (`python3 firmware/v41-encoder+decoder/tests/run_tests.py quick`, Python emulator in
+  `firmware/v41-encoder+decoder/sim/`); the lab follows the same timing assumptions (`sim/harness.py` there).
+- Measure performance on a production build (`npm run build && npm run preview`): React development mode adds
+  heavy prop checks.
+
+## Deployment
+
+`npm run build` produces `dist/`. [server.ts](server.ts) (Express) serves it with an SPA fallback and a
+`/healthz` endpoint on `PORT` (default 8080). The [Dockerfile](Dockerfile) builds the app in a Node 22 image and
+runs the server with `tsx`; its build context is the **repository root**, because the Documentation panel bundles
+`docs/` (images), `hardware/` and `firmware/` (each folder's Markdown, pictures and manifests; `sim/`, `tests/`
+and `tools/` are excluded by `.dockerignore`). Scripts and a compose file are in [deployment](../deployment/README.md)
+(image and container `analog-video-lab`).
+
+The app is also published as a static site on GitHub Pages (<https://chaveiro.github.io/Analog-Video-Lab/>) by
+[`.github/workflows/pages.yml`](../.github/workflows/pages.yml) on every push to `main` that touches `web/`,
+`docs/`, `hardware/` or `firmware/`.
+`vite.config.ts` sets `base: './'` and the app fetches its assets with relative paths, so the same build works at a
+site root (Docker) and under a subpath (Pages).
+
+## Limitations
+
+- Emulator only: the analog board (4051, 4066, clamps, VCXO loop) is a simplified model; calibrate the slicer
+  threshold, inversion and burst phase against real hardware before trusting it. The Phasor DACs use assumed
+  Vbe / diode drops and no base current; its colours were only compared with a video capture.
+- A board fed by a generator board (none today) sees its mean level: the colour carrier is not passed downstream.
+- Chroma of the source chains is visual only: the signal model (**Model**) has the real burst (the encoder's, at the
+  standard's subcarrier) but no chroma on the picture; with an encoder on, the studio encoder's real subcarrier is decoded.
+- A source of another standard than the boards' restarts its frame with each of theirs (their frame of samples is
+  resampled from one encoded frame): continuous in a real cable. The receivers are single-standard (a PAL TV does
+  not lock to NTSC; no multi-standard sets).
+  Boards that generate their own composite (the Phasor) are decoded from their real subcarrier.
+- NTSC colour uses U / V with one bandwidth instead of I / Q (Q's 0.5 MHz is not modelled); no board uses NTSC yet.
+- One 625-line frame models fields 1 and 2; the 4-field burst blanking cycle is not repeated.
+- On slow machines the firmware runs below real time (see dropped CPU cycles); playback of heavy HD streams competes
+  for the same CPU.
+- Browsers hide frames of background tabs: the scope and sampling pause while the tab is not visible.
+- **Computer requirements:** full PAL, AVR and canvas work is CPU-intensive. Use a modern 8-core-or-better
+  desktop/laptop, preferably 16 GB RAM, on AC power and in a modern Chromium-based browser with hardware acceleration
+  enabled and Web Workers / OffscreenCanvas available. A real-world Intel Core i9-9900 (8 cores / 16 threads) is not
+  enough to run the Phasor at full 25 fps with the system used for testing; it reports dropped CPU cycles. Close
+  hidden panels and lower the UI refresh rate if needed, but the UI FPS setting does not change CPU-frame
+  requirements.

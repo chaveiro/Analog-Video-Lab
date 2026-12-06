@@ -1,4 +1,5 @@
 import { lastGeneratorStage, type OutputChain } from '../../board-driver/outputTimeline'
+import { round } from '../../math'
 import type { ColorMode, CompositeVideoDriver, DisplayMode, FrameContext, ReceiverLock, SourceInput } from '../videoDriver'
 import { createCompositeRaster } from './compositeRaster'
 import { createCompositeReceiver, type ReceiverHead } from './compositeReceiver'
@@ -44,7 +45,7 @@ export function createCompositeDriver(standard: CompositeStandard): CompositeVid
 
   return {
     name: standard.name,
-    formatLabel: `${standard.name} ${standard.lines} / ${standard.frameRate * 2}i · ${raster.width}×${raster.height}`,
+    formatLabel: `${standard.name} ${standard.lines} / ${round(standard.frameRate * 2, 2)}i · ${raster.width}×${raster.height}`,
     lines: standard.lines,
     frameRate: standard.frameRate,
     lineDurationUs: standard.lineUs,
@@ -62,6 +63,8 @@ export function createCompositeDriver(standard: CompositeStandard): CompositeVid
       signalAt: signal.signalAt,
       inputVoltageAtCycle: signal.inputVoltageAtCycle,
       encode: signal.encode,
+      samplesPerFrame: signal.samplesPerFrame,
+      encodedSample: signal.encodedSample,
     },
     rasterPosition: raster.rasterPosition,
     screenPosition: raster.screenPosition,

@@ -5,7 +5,8 @@ import type { RenderTimelinesMessage } from '../video-driver/renderWorker'
 import type { EncodedFrame } from '../video-driver/encoderWorker'
 import type { OutputTimeline } from '../board-driver/outputTimeline'
 import { NO_SOURCE, type SourceInput, type SourceSignal } from '../video-driver/videoDriver'
-import { DEFAULT_VIDEO_DRIVER, videoDriverFor } from '../video-driver/videoDrivers'
+import { DEFAULT_VIDEO_DRIVER, compositeDriverFor, videoDriverFor } from '../video-driver/videoDrivers'
+import { encodedFrameFor } from '../video-driver/foreignSource'
 
 /**
  * Firmware worker: the real-time loop and the signal path between the boards of the loaded firmware. Every
@@ -114,11 +115,14 @@ const setBoardSource = (input: SourceInput) => {
   if (!anyRunning()) requestSnapshot(true)
 }
 
-/** The boards' source from the current frame and signal: the raster, or the encoder's frame of this signal and driver
- *  (until it comes, the boards keep their source). */
+/** The boards' source from the current frame and signal: the raster, or the encoder's frame of this signal (another
+ *  standard's resampled onto the boards': they get what the source sends); until it comes, the boards keep theirs. */
 const updateSource = () => {
   if (sourceSignal === 'model') setBoardSource({ pixels: sourcePixels, encoded: null })
-  else if (encodedFrame?.colorMode === sourceSignal && encodedFrame.driver === driverName) setBoardSource({ pixels: null, encoded: new Float32Array(encodedFrame.frame) })
+  else if (encodedFrame?.colorMode === sourceSignal) {
+    const encoded = encodedFrameFor(new Float32Array(encodedFrame.frame), compositeDriverFor(encodedFrame.driver), compositeDriverFor(driverName))
+    if (encoded) setBoardSource({ pixels: null, encoded })
+  }
 }
 
 const anyRunning = () => programs.some((program) => running[program.id])
@@ -326,7 +330,7 @@ scope.onmessage = ({ data: message }) => {
       driverName = message.driver
       driver = videoDriverFor(driverName)
       programs = message.programs
-      // An encoded source is the previous driver's composite: the boards wait for this driver's.
+      // An encoded source is taken again for this driver (resampled if it is another standard's).
       if (sourceSignal !== 'model') {
         sourceInput = NO_SOURCE
         updateSource()

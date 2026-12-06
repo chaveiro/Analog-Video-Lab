@@ -1,12 +1,11 @@
 import type { BoardSnapshot, PortState } from '../avr-emulator/avrBoard'
 import type { LabSnapshot, RunState } from '../avr-emulator/labRuntime'
 import { formatClock, type LabProgram } from '../lab/labConfig'
+import { round } from '../math'
+import { UI_RATES, uiRateFps, type UiRate } from '../uiRate'
+import type { VideoStandardDriver } from '../video-driver/videoDriver'
 
 const hex = (value: number, width = 2) => value.toString(16).padStart(width, '0').toUpperCase()
-
-/** Snapshot (UI refresh) rates; the firmware itself always runs in real time. */
-const UI_FPS_OPTIONS = [50, 25, 15, 10, 5, 1] as const
-export type UiFps = (typeof UI_FPS_OPTIONS)[number]
 
 /** Port bits named by the board (board.json signal and description); the firmware's own name when it differs. */
 function PortValue({ program, port }: { program: LabProgram; port: PortState }) {
@@ -82,19 +81,23 @@ export function RunControls({ programs, running, onToggle, onReset }: {
   </div>
 }
 
-/** Emulator throughput: firmware / UI frame rates, drops and mux switches per frame of each program. */
-export function RuntimeMetrics({ programs, snapshot, uiFps, onUiFpsChange, droppedFrames }: {
+/** Emulator throughput: firmware / UI frame rates, drops and mux switches per frame of each program. The UI refresh
+ *  rate (snapshots; the firmware always runs in real time) offers the standard's field and frame rates. */
+export function RuntimeMetrics({ programs, driver, snapshot, uiRate, onUiRateChange, droppedFrames }: {
   programs: readonly LabProgram[]
+  driver: VideoStandardDriver
   snapshot: LabSnapshot | null
-  uiFps: UiFps
-  onUiFpsChange: (fps: UiFps) => void
+  uiRate: UiRate
+  onUiRateChange: (rate: UiRate) => void
   droppedFrames: number
 }) {
   return <div className="firmware-runtime-metrics">
     <div><span>Firmware frame rate</span><strong>{snapshot ? `${snapshot.firmwareFps.toFixed(1)} fps` : 'Not running'}</strong></div>
     <label title="How often the UI redraws firmware snapshots; the firmware keeps running in real time"><span>UI refresh rate</span>
-      <select value={uiFps} onChange={(event) => onUiFpsChange(Number(event.target.value) as UiFps)}>
-        {UI_FPS_OPTIONS.map((fps) => <option key={fps} value={fps}>{fps} fps</option>)}
+      <select value={String(uiRate)} onChange={(event) => onUiRateChange(UI_RATES.find((rate) => String(rate) === event.target.value) ?? uiRate)}>
+        {UI_RATES.map((rate) => <option key={rate} value={String(rate)}>
+          {round(uiRateFps(rate, driver), 2)} fps{typeof rate === 'string' ? ` (${driver.name} ${rate} rate)` : ''}
+        </option>)}
       </select>
     </label>
     <div><span>Dropped UI frames</span><strong>{droppedFrames}</strong></div>

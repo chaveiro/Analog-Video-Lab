@@ -1,6 +1,7 @@
 import { EMPTY_TIMELINE, type OutputTimeline } from '../board-driver/outputTimeline'
 import type { EncodedFrame } from './encoderWorker'
-import { videoDriverFor } from './videoDrivers'
+import { compositeDriverFor, videoDriverFor } from './videoDrivers'
+import { encodedFrameFor } from './foreignSource'
 import type { ColorMode, DisplayMode, SourceInput, SourceSignal } from './videoDriver'
 
 /**
@@ -58,8 +59,12 @@ const NOTES_INTERVAL_MS = 1000
 const scope = globalThis as unknown as WorkerScope
 let context: OffscreenCanvasRenderingContext2D | null = null
 let pixels: Uint8ClampedArray | null = null
+/** A frame of the page's source encoder. */
+type Encoded = { driver: string; colorMode: ColorMode; frame: Float32Array }
 /** The source encoder's last frame. */
-let encoded: { driver: string; colorMode: ColorMode; frame: Float32Array } | null = null
+let encoded: Encoded | null = null
+/** `encoded` of another standard, resampled for the screen's (`sourceOf`). */
+let converted: { of: Encoded; driver: string; frame: Float32Array | null } | null = null
 let view: RenderView | null = null
 let timelines: Record<string, OutputTimeline> | null = null
 let scheduled = false
@@ -79,11 +84,17 @@ setInterval(() => {
   framesSince = now
 }, FPS_INTERVAL_MS)
 
-/** The screen's source: the raster for the signal model, else the encoder's frame of the view's signal and driver
- *  (null until it comes). */
-const sourceOf = ({ signal, driver }: RenderView): SourceInput | null =>
-  signal === 'model' ? { pixels, encoded: null }
-    : encoded?.colorMode === signal && encoded.driver === driver ? { pixels: null, encoded: encoded.frame } : null
+/** The screen's source: the raster for the signal model, else the encoder's frame of the view's signal (null until it
+ *  comes), another standard's resampled onto the screen's (kept for the next draws of the same frame). */
+const sourceOf = ({ signal, driver }: RenderView): SourceInput | null => {
+  if (signal === 'model') return { pixels, encoded: null }
+  if (encoded?.colorMode !== signal) return null
+  if (encoded.driver === driver) return { pixels: null, encoded: encoded.frame }
+  if (converted?.of !== encoded || converted.driver !== driver) {
+    converted = { of: encoded, driver, frame: encodedFrameFor(encoded.frame, compositeDriverFor(encoded.driver), compositeDriverFor(driver)) }
+  }
+  return converted.frame && { pixels: null, encoded: converted.frame }
+}
 
 const sendLock = (message: RenderLockMessage) => {
   clearTimeout(lockTimer)

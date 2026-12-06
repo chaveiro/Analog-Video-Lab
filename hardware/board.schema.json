@@ -19,7 +19,7 @@
     "videoDriver": {
       "type": "string",
       "pattern": "^[a-z0-9-]+$",
-      "description": "Video driver that models the video standard: levels, timing, the board inputs it feeds and the TV screens (web/src/video-driver/videoDrivers.ts): pal; ntsc and vga are planned (named, not implemented yet: a board naming them cannot load)."
+      "description": "Video driver that models the video standard: levels, timing, the board inputs it feeds and the TV screens (web/src/video-driver/videoDrivers.ts): pal, ntsc; vga is planned (named, not implemented yet: a board naming it cannot load)."
     },
     "audioDriver": {
       "type": "string",

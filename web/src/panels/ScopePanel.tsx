@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import type { ScopeAudio } from '../lab/useLabAudio'
 import type { OutputChain } from '../board-driver/outputTimeline'
-import { clamp } from '../math'
-import type { CompositeVideoDriver, LineZone, SourceSignal, VideoStandardDriver } from '../video-driver/videoDriver'
+import { clamp, round } from '../math'
+import type { CompositeVideoDriver, ForeignSource, LineZone, SourceSignal, VideoStandardDriver } from '../video-driver/videoDriver'
 import type { PanelChrome } from './panelChrome'
 import { ScopeIcon } from './icons'
 import { PanelBar, PanelHeading } from './PanelHeading'
@@ -196,14 +196,16 @@ function drawStaticLayers(driver: CompositeVideoDriver, w: number, h: number, vi
   return { background, separators }
 }
 
-function Scope({ driver, traces, pixels, signal, onCursor, onCursorLeave, onViewChange, redraw, viewVersion, readAudio, showVideo, showGuides, fillHeight }: {
+function Scope({ driver, traces, pixels, signal, foreign, onCursor, onCursorLeave, onViewChange, redraw, viewVersion, readAudio, showVideo, showGuides, fillHeight }: {
   driver: CompositeVideoDriver
   /** Visible traces, drawn in order. */
   traces: readonly ScopeTrace[]
-  /** Current source frame (RGBA, driver raster). */
+  /** Current source frame (RGBA, the source standard's raster). */
   pixels: Uint8ClampedArray | null
   /** How the source's composite is made (the encoder's: plain samples). */
   signal: SourceSignal
+  /** The source made by another standard's encoder. */
+  foreign?: ForeignSource
   onCursor: (u: number, line: number) => void
   onCursorLeave: () => void
   /** The visible part of the frame changed. */
@@ -321,7 +323,7 @@ function Scope({ driver, traces, pixels, signal, onCursor, onCursorLeave, onView
           const continuousLine = frameU * driver.lines
           const frameLine = Math.min(driver.lines, Math.max(1, Math.floor(continuousLine) + 1))
           const u = continuousLine - Math.floor(continuousLine)
-          const level = driver.composite.signalAt(chain, frameLine, u, pixels, signal).normalized
+          const level = driver.composite.signalAt(chain, frameLine, u, pixels, signal, foreign).normalized
           const y = yOf(level)
           if (screenX === 0) ctx.moveTo(screenX, y); else ctx.lineTo(screenX, y)
         }
@@ -361,7 +363,7 @@ function Scope({ driver, traces, pixels, signal, onCursor, onCursorLeave, onView
     drawScope(pixels)
 
     return () => { cancelled = true }
-  }, [driver, traces, pixels, signal, viewVersion, redraw, hover, view, readAudio, showVideo, showGuides, onScreen])
+  }, [driver, traces, pixels, signal, foreign, viewVersion, redraw, hover, view, readAudio, showVideo, showGuides, onScreen])
 
   const wheelHandler = useCallback((event: WheelEvent) => {
     event.preventDefault()
@@ -471,16 +473,19 @@ function Scope({ driver, traces, pixels, signal, onCursor, onCursorLeave, onView
 }
 
 /** Oscilloscope panel: full-frame traces of the source and of every TV screen of the loaded firmware. */
-export function ScopePanel({ driver, traces, pixels, signal, onCursor, readAudio = null, onShowAudio, sectionProps, headerProps, onClose }: PanelChrome & {
+export function ScopePanel({ driver, traces, pixels, signal, foreign, onCursor, readAudio = null, onShowAudio, sectionProps, headerProps, onClose }: PanelChrome & {
   /** The scope plots the composite signal model. */
   driver: CompositeVideoDriver
   /** Every trace the scope can show (the source first); a TV screen trace is drawn while its program outputs valid video. */
   traces: readonly ScopeTrace[]
-  /** Current source frame (RGBA, driver raster). */
+  /** Current source frame (RGBA, the source standard's raster). */
   pixels: Uint8ClampedArray | null
   /** How the source's composite is made: the signal model, or the standard's encoder (its plain samples, aliasing
    *  visible when zoomed out). */
   signal: SourceSignal
+  /** The source made by another standard's encoder than the scope's (the Source TV's choice): plotted on the scope's
+   *  time axis, as the boards get it. */
+  foreign?: ForeignSource
   /** Hovered frame point (for the cross on the original picture); null when the pointer leaves. */
   onCursor: (cursor: ScopeCursor | null) => void
   /** Audio of the traces with `audio` (the lab's audio graph). */
@@ -522,7 +527,7 @@ export function ScopePanel({ driver, traces, pixels, signal, onCursor, readAudio
     return () => onShowAudio?.(false)
   }, [audioShown, onShowAudio])
   const voltages = showVideo ? shown.map(({ id, label, color, chain }) => {
-    const sample = driver.composite.signalAt(chain, cursor.line, cursor.u, pixels, signal)
+    const sample = driver.composite.signalAt(chain, cursor.line, cursor.u, pixels, signal, foreign)
     return { id, label, color, value: sample.voltage.toFixed(2), level: sample.levelName ?? '' }
   }) : []
   const frameFraction = (cursor.line - 1 + cursor.u) / driver.lines
@@ -548,7 +553,7 @@ export function ScopePanel({ driver, traces, pixels, signal, onCursor, readAudio
       <button className="panel-maximize" aria-pressed={maximized} aria-label={maximized ? 'Restore scope' : 'Maximize scope'} title={maximized ? 'Restore (Esc)' : 'Maximize to the browser window'} onClick={() => setMaximized((on) => !on)}>{maximized ? '❐' : '▢'}</button>
       <button className="panel-close" aria-label="Close scope" title="Close (reopen from ☰)" onClick={onClose}>×</button>
     </>}>
-      <PanelHeading icon={<ScopeIcon className="panel-icon" />} title="Scope">{`Full ${driver.name} frame — continuous trace · ${driver.lines} lines × ${driver.lineDurationUs} µs ≈ ${1000 / driver.frameRate} ms`}</PanelHeading>
+      <PanelHeading icon={<ScopeIcon className="panel-icon" />} title="Scope">{`Full ${driver.name} frame — continuous trace · ${driver.lines} lines × ${round(driver.lineDurationUs, 3)} µs ≈ ${round(1000 / driver.frameRate, 1)} ms`}</PanelHeading>
     </PanelBar></header>
     <div className="panel-body">
       <nav className="panel-menu" aria-label="Scope traces">
@@ -573,7 +578,7 @@ export function ScopePanel({ driver, traces, pixels, signal, onCursor, readAudio
         </div>
       </nav>
       <div className="panel-content">
-        <Scope driver={driver} traces={shown} pixels={pixels} signal={signal}
+        <Scope driver={driver} traces={shown} pixels={pixels} signal={signal} foreign={foreign}
           onCursor={(u, hoverLine) => { setCursor({ u, line: hoverLine }); setCursorActive(true); onCursor({ u, line: hoverLine }) }}
           onCursorLeave={() => { setCursorActive(false); onCursor(null) }} onViewChange={setFrameView} redraw={redraw} viewVersion={viewVersion} readAudio={audioReader} showVideo={showVideo} showGuides={showGuides} fillHeight={maximized} />
         <div className="scope-axis">

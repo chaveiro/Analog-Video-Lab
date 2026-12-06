@@ -4,6 +4,9 @@ import { cancelConversion, convertToStandardMp4 } from './media'
 import { attachVideoSource, isHlsUrl, isImageUrl, loadSourcePresets, localPathFileName, parseMediaUrl, type SourcePreset } from './videoSource'
 import { SourcePresetSelect } from './SourcePresetSelect'
 import { loadImagePixels } from './sourceRaster'
+import { round } from './math'
+import { DEFAULT_UI_RATE, uiRateFps, uiRateOf, type UiRate } from './uiRate'
+import { foreignSource } from './video-driver/foreignSource'
 import { DEFAULT_VIDEO_DRIVER, videoDriverFor } from './video-driver/videoDrivers'
 import { isCompositeDriver } from './video-driver/videoDriver'
 import { chainTimelines, SOURCE } from './lab/labConfig'
@@ -17,7 +20,6 @@ import {
 import { audioPanels, defaultAudible, makesSoundPath, useLabAudio } from './lab/useLabAudio'
 import { FirmwareEmulatorPanel } from './panels/FirmwareEmulatorPanel'
 import { FirmwarePanel } from './panels/FirmwarePanel'
-import type { UiFps } from './panels/FirmwareStatus'
 import { ScopePanel, type ScopeCursor, type ScopeTrace } from './panels/ScopePanel'
 import { AboutPanel, DancingLogo } from './panels/AboutPanel'
 import { StatusToast } from './panels/StatusToast'
@@ -36,7 +38,6 @@ const TV_DRAG_TYPE = 'application/x-avl-tv'
 /** Scope trace colours of the TV screens, in screen order (the source trace is white). */
 const TRACE_COLORS = ['#50e3c2', '#ff8c42', '#c792ea', '#ffd166', '#7aa2f7']
 const DEFAULT_VIEW: PanelView = { displayMode: 'tv', colorMode: 'color' }
-const UI_FPS_VALUES: readonly number[] = [50, 25, 15, 10, 5, 1]
 /** tv1..tvN -> 1..N, for screen order. */
 const tvNumber = (output: string) => Number(output.slice(2)) || 0
 
@@ -163,7 +164,8 @@ function App() {
   const [sourceOpen, setSourceOpen] = useStoredFlag('analog-video-lab:source-tv', linkShows('source'))
   /** TV screens closed with their ×, by program id; reopened from the toolbar TV buttons. */
   const [closedTvs, setClosedTvs] = useState<Record<string, boolean>>(() => Object.fromEntries([...LINK_CLOSED].map((id) => [id, true])))
-  const [uiFps, setUiFps] = useState<UiFps>(LINK_FPS !== null && UI_FPS_VALUES.includes(LINK_FPS) ? LINK_FPS as UiFps : 25)
+  /** UI refresh rate: the standard's field or frame rate, or a fixed one (a page link's `fps` asks for one). */
+  const [uiRate, setUiRate] = useState<UiRate>(() => uiRateOf(LINK_FPS) ?? DEFAULT_UI_RATE)
   const sourcePixelsRef = useRef<Uint8ClampedArray | null>(null)
   /** The source player was muted by the autoplay fallback (not by the user). */
   const autoMutedRef = useRef(false)
@@ -176,25 +178,41 @@ function App() {
   const [autoStart, setAutoStart] = useStoredFlag('analog-video-lab:auto-start')
   const fileInputRef = useRef<HTMLInputElement>(null)
   const linkInputRef = useRef<HTMLInputElement>(null)
-  const uiFpsRef = useRef(uiFps)
 
   /** The loaded firmware and its emulators (one AVR board per program). */
   /** The MCU emulator panel shows CPU stats (the boards' CPU state is only taken then). */
   const [cpuStats, setCpuStats] = useState(false)
   /** How the source's composite is made (the Source TV's signal toggles; this session only). */
-  const [sourceView, setSourceView] = useState<SourceView>({ encoded: false, colorMode: 'color' })
+  const [sourceView, setSourceView] = useState<SourceView>({ encoder: null, colorMode: 'color' })
   /** The shape of the media loaded last (4:3 or 16:9, found by the Source TV): every screen takes it. */
   const [mediaShape, setMediaShape] = useState<MediaShape>({ aspect: '4:3' })
   const sourceSignal = sourceSignalOf(sourceView)
   /** The standard encoder's composite of the source, made once per frame for the boards and every screen. */
   const sourceEncoder = useSourceEncoder()
-  const lab = useLabRuntime({ setStatus, uiFps, cpuStats: emulatorOpen && cpuStats, sourcePixelsRef, sourceSignal, connectEncoder: sourceEncoder.connect })
+  const lab = useLabRuntime({ setStatus, uiRate, cpuStats: emulatorOpen && cpuStats, sourcePixelsRef, sourceSignal, connectEncoder: sourceEncoder.connect })
   const { loaded, snapshot, running } = lab
-  const driverName = loaded?.lab.videoDriver ?? DEFAULT_VIDEO_DRIVER
+  /** The boards' standard: the loaded firmware's; without one, the Source TV encoder's (else the default). The TV
+   *  screens, the scope and the UI refresh rate use it. */
+  const driverName = loaded?.lab.videoDriver ?? sourceView.encoder ?? DEFAULT_VIDEO_DRIVER
   const driver = videoDriverFor(driverName)
+  /** The source's standard: the Source TV encoder's (chosen on its own; the boards get its signal whatever their
+   *  standard), else the boards' (signal model). The source is sampled on its raster. */
+  const sourceDriverName = sourceView.encoder ?? driverName
+  const sourceDriver = videoDriverFor(sourceDriverName)
+  const sourceDriverRef = useRef(sourceDriver)
+  useEffect(() => { sourceDriverRef.current = sourceDriver }, [sourceDriver])
+  /** A still image source is loaded again on another source raster (a video is sampled on the current one). */
+  const stillDriver = isImageUrl(sourceUrl) ? sourceDriver : null
+  const uiFps = uiRateFps(uiRate, driver)
+  const uiFpsRef = useRef(uiFps)
   useEffect(() => {
-    if (sourceSignal !== 'model') sourceEncoder.encode(driverName, sourcePixels, sourceSignal)
-  }, [sourceEncoder, driverName, sourcePixels, sourceSignal])
+    // Right after a standard change the frame may still be on the previous raster: the encoder waits for the next one.
+    if (sourceSignal === 'model' || (sourcePixels && sourcePixels.length !== sourceDriver.rasterWidth * sourceDriver.rasterHeight * 4)) return
+    sourceEncoder.encode(sourceDriverName, sourcePixels, sourceSignal)
+  }, [sourceEncoder, sourceDriverName, sourceDriver, sourcePixels, sourceSignal])
+  /** A source made by another standard than the boards': the scope plots it on their time axis. */
+  const foreign = useMemo(() => sourceSignal !== 'model' && sourceDriver !== driver && isCompositeDriver(sourceDriver) && isCompositeDriver(driver)
+    ? foreignSource(sourceDriver, driver) : undefined, [sourceSignal, sourceDriver, driver])
   const anyRunning = Object.values(running).some(Boolean)
   /** TV screens: one per program, in screen order (tv1, tv2, ...). */
   const screens = useMemo(() => [...(loaded?.lab.programs ?? [])].sort((a, b) => tvNumber(a.output) - tvNumber(b.output)), [loaded?.lab])
@@ -308,14 +326,14 @@ function App() {
     cancelledRef.current = false
     setConverting(true)
     if (sourceUrl.startsWith('blob:')) URL.revokeObjectURL(sourceUrl)
-    const format = `${driver.rasterWidth}×${driver.rasterHeight}`
-    setStatus(`Converting ${file.name} to ${driver.name} ${format}/${driver.frameRate}p…`)
+    const format = `${sourceDriver.rasterWidth}×${sourceDriver.rasterHeight}`
+    setStatus(`Converting ${file.name} to ${sourceDriver.name} ${format}/${round(sourceDriver.frameRate, 2)}p…`)
     setConversionProgress(0)
     try {
-      const mp4 = await convertToStandardMp4(file, driver, setConversionProgress)
+      const mp4 = await convertToStandardMp4(file, sourceDriver, setConversionProgress)
       setSourceUrl(URL.createObjectURL(mp4))
-      setSourceLabel(`MP4 · ${format} · ${driver.frameRate} fps`)
-      setStatus(`Media converted to ${driver.name} ${format} MP4`)
+      setSourceLabel(`MP4 · ${format} · ${round(sourceDriver.frameRate, 2)} fps`)
+      setStatus(`Media converted to ${sourceDriver.name} ${format} MP4`)
     } catch (error) {
       setSourceUrl('')
       setSourceLabel('')
@@ -357,8 +375,9 @@ function App() {
     const preset = presets.find((entry) => entry.url === url.href)
     const image = isImageUrl(url.href)
     const kind = image ? 'Still image' : isHlsUrl(url.href) ? 'HLS stream' : 'Video link'
-    // Two lines (preset, then kind / host / raster); the label is plain text, shown with `white-space: pre-line`.
-    setSourceLabel(`${preset ? `${preset.group} · ${preset.label} · ` : ''} ${driver.rasterWidth}×${driver.rasterHeight} \n ${kind}: ${url.hostname}`)
+    // Two lines (preset, then kind / host; the Source TV adds the standard's format), plain text shown with
+    // `white-space: pre-line`.
+    setSourceLabel(`${preset ? `${preset.group} · ${preset.label}` : ''}\n${kind}: ${url.hostname}`)
     setStatus(`${image ? 'Showing' : 'Playing'} ${preset?.label ?? url.hostname}`)
     return true
   }
@@ -423,9 +442,9 @@ function App() {
     // No source yet, or the Source TV unloaded (hidden and not needed): nothing to sample.
     if (!sourceUrl || !sourceActive) return
 
-    // Still frame: an image link (e.g. a test card).
-    if (isImageUrl(sourceUrl)) {
-      loadImagePixels(sourceUrl, driver).then((pixels) => {
+    // Still frame: an image link (e.g. a test card), loaded again on another source standard's raster.
+    if (stillDriver) {
+      loadImagePixels(sourceUrl, stillDriver).then((pixels) => {
         if (cancelled) return
         if (!pixels) failed('Cannot read the image pixels: load error, or the link does not allow cross-origin (CORS) access')
         setSourcePixels(pixels)
@@ -448,19 +467,27 @@ function App() {
     }
     video.addEventListener('error', lost)
     const sampleCanvas = document.createElement('canvas')
-    sampleCanvas.width = driver.rasterWidth
-    sampleCanvas.height = driver.rasterHeight
     const context = sampleCanvas.getContext('2d', { willReadFrequently: true })
 
     let lastFrameTime = -1
+    /** The source standard's raster changed: sample again at once, also a paused video. */
+    let rasterChanged = false
     const sample = (now: number) => {
       if (cancelled) return
+      // The source standard's raster (the Source TV's encoder choice changes it while the video plays on).
+      const { rasterWidth: width, rasterHeight: height, frameRate } = sourceDriverRef.current
+      if (sampleCanvas.width !== width || sampleCanvas.height !== height) {
+        sampleCanvas.width = width
+        sampleCanvas.height = height
+        rasterChanged = true
+      }
       // Sample new video frames at the frame rate, capped by the UI refresh rate.
-      const interval = 1000 / Math.min(driver.frameRate, uiFpsRef.current)
-      if (now - lastSample >= interval && context && video.readyState >= 2 && video.currentTime !== lastFrameTime) {
+      const interval = 1000 / Math.min(frameRate, uiFpsRef.current)
+      if ((rasterChanged || (now - lastSample >= interval && video.currentTime !== lastFrameTime)) && context && video.readyState >= 2) {
+        rasterChanged = false
         try {
-          context.drawImage(video, 0, 0, driver.rasterWidth, driver.rasterHeight)
-          const pixels = context.getImageData(0, 0, driver.rasterWidth, driver.rasterHeight).data
+          context.drawImage(video, 0, 0, width, height)
+          const pixels = context.getImageData(0, 0, width, height).data
           sourcePixelsRef.current = pixels
           setSourcePixels(pixels)
           postSourceRef.current(pixels)
@@ -493,7 +520,7 @@ function App() {
       video.pause()
       detach()
     }
-  }, [sourceUrl, sourceVideo, driver, setStatus, sourceActive])
+  }, [sourceUrl, sourceVideo, stillDriver, setStatus, sourceActive])
 
   // The first click or key press after the autoplay fallback muted the source turns the sound on; the
   // player's own mute button switches the Sound setting.
@@ -750,8 +777,8 @@ function App() {
     videos: <section key="videos" ref={panelsRef} {...dropZone('videos', 'panels')} style={{ '--columns': Math.max(1, Math.min(3, (sourceOpen ? 1 : 0) + openScreens.length)) } as CSSProperties}>
       {/* A playing source always has a sound button: its panel's (audio firmware) or else the player's (☰ Sound).
           Hidden and not needed, it is not on the page at all (no player): see `sourceActive`. */}
-      {sourceActive && <VideoPanel title="Source TV" driver={driver} driverName={driverName} onSourceVideo={setSourceVideo} sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} sourceView={sourceView} onSourceViewChange={setSourceView} mediaShape={mediaShape} onMediaShape={setMediaShape} onConnectEncoder={sourceEncoder.connect}
-        sourceMenu={{ open: sourceMenuOpen, onToggle: () => setSourceMenuOpen((open) => !open), content: sourceControls, attention: !sourceLive, failed: sourceFailed }} audio={sourceVideo ? panelAudio(SOURCE) ?? { on: soundOn, onToggle: () => setSoundOn(!soundOn) } : undefined} onClose={toggleSourceTv} closed={!sourceOpen} rasterCursor={scopeOpen && scopeCursor ? driver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} grip={dragHandle('videos')} />}
+      {sourceActive && <VideoPanel title="Source TV" driver={sourceDriver} driverName={sourceDriverName} onSourceVideo={setSourceVideo} sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} sourceView={sourceView} onSourceViewChange={setSourceView} mediaShape={mediaShape} onMediaShape={setMediaShape} onConnectEncoder={sourceEncoder.connect}
+        sourceMenu={{ open: sourceMenuOpen, onToggle: () => setSourceMenuOpen((open) => !open), content: sourceControls, attention: !sourceLive, failed: sourceFailed }} audio={sourceVideo ? panelAudio(SOURCE) ?? { on: soundOn, onToggle: () => setSoundOn(!soundOn) } : undefined} onClose={toggleSourceTv} closed={!sourceOpen} rasterCursor={scopeOpen && scopeCursor && sourceDriver === driver ? driver.rasterPosition(scopeCursor.line, scopeCursor.u) : null} grip={dragHandle('videos')} />}
       {openScreens.map((program) => {
         const upstream = program.chain.map((id) => loaded?.lab.programs.find((each) => each.id === id)?.name ?? id)
         return <VideoPanel key={program.id} title={program.title} driver={driver} driverName={driverName}
@@ -781,10 +808,10 @@ function App() {
 
     emulator: emulatorOpen && <FirmwareEmulatorPanel key="emulator" {...chrome('emulator', 'page-panel firmware-emulator-panel', () => setEmulatorOpen(false))}
       lab={loaded?.lab ?? null} driver={driver} snapshot={snapshot} running={running} onToggle={lab.toggle} onReset={lab.reset}
-      uiFps={uiFps} onUiFpsChange={setUiFps} droppedFrames={lab.droppedFrames} onCpuStats={setCpuStats} />,
+      uiRate={uiRate} onUiRateChange={setUiRate} droppedFrames={lab.droppedFrames} onCpuStats={setCpuStats} />,
 
     scope: scopeOpen && isCompositeDriver(driver) && <ScopePanel key="scope" {...chrome('scope', 'page-panel scope-panel', () => { setScopeOpen(false); setScopeCursor(null) })}
-      driver={driver} traces={traces} pixels={sourcePixels} signal={sourceSignal} onCursor={setScopeCursor} readAudio={readAudio} onShowAudio={setScopeAudio} />,
+      driver={driver} traces={traces} pixels={sourcePixels} signal={sourceSignal} foreign={foreign} onCursor={setScopeCursor} readAudio={readAudio} onShowAudio={setScopeAudio} />,
   }
 
   return <main>

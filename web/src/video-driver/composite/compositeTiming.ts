@@ -23,7 +23,8 @@ export function createCompositeTiming(standard: CompositeStandard) {
   const equalizingPulseUs = standard.equalizingPulse.us
   const broadPulseUs = standard.broadPulse.us
   const halfLineUs = lineUs / 2
-  const lineCycles = lineUs * ticksPerUs
+  /** Ticks a line: whole (PAL 640; NTSC 910, where µs × ticks per µs is a float a hair off it). */
+  const lineCycles = Math.round(lineUs * ticksPerUs)
   const frameCycles = lineCycles * lines
   const { colour } = standard
   /** Samples a line on the 4 fsc grid (PAL: 1135); sample k of line L is grid sample (L − 1) × samplesPerLine + k. */

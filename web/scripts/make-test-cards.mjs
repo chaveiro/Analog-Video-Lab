@@ -1,8 +1,9 @@
-// Generates the PAL test cards in public/media/test-cards/ (720×576 PNG; 4:3, or 16:9 anamorphic / letterboxed).
-// Pure Node (zlib only): `node scripts/make-test-cards.mjs`.
+// Generates the test cards in public/media/test-cards/: PAL (720×576 PNG; 4:3, or 16:9 anamorphic / letterboxed) and
+// NTSC (720×480 PNG, 4:3). Pure Node (zlib only): `node scripts/make-test-cards.mjs`.
 //
-// Recreations of the patterns of well-known test cards (no photos, logos or station names):
-// gratings use real frequencies for the lab raster, 720 pixels over the 52 µs active line (ITU-R BT.1700 625 PAL).
+// Recreations of the patterns of well-known test cards (no photos, logos or station names): gratings use real
+// frequencies for the lab raster, 720 pixels over the active line (PAL 52 µs, ITU-R BT.1700 625; NTSC 52.66 µs,
+// SMPTE 170M).
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -18,6 +19,9 @@ const DW_WIDE = (H * 16) / 9
 const LETTERBOX_H = (DW * 9) / 16
 const LETTERBOX_BAR = (H - LETTERBOX_H) / 2
 const PX_PER_US = W / 52
+/** NTSC raster (SMPTE 170M as the lab's `ntscStandard.ts`): 720×480, 4:3 on 640 display pixels, 720 pixels over the
+ *  52.66 µs active line (H = 910 / 14.318 MHz, less the 10.9 µs line blanking). */
+const NTSC = { w: 720, h: 480, dw: (480 * 4) / 3, pxPerUs: 720 / (910 / (315 / 22) - 10.9) }
 const SS = 3 // supersampling per axis
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'media', 'test-cards')
 
@@ -28,8 +32,8 @@ const WHITE = grey(1)
 const W75 = grey(0.75)
 const BARS_75 = [[0.75, 0.75, 0], [0, 0.75, 0.75], [0, 0.75, 0], [0.75, 0, 0.75], [0.75, 0, 0], [0, 0, 0.75]] // Y C G M R B
 
-/** Sine grating between black and white at `mhz`, `x` in raster pixels. */
-const grating = (x, mhz) => grey(0.5 + 0.5 * Math.sin((2 * Math.PI * mhz * x) / PX_PER_US))
+/** Sine grating between black and white at `mhz`, `x` in raster pixels (`pxPerUs`: the raster's pixels per µs). */
+const grating = (x, mhz, pxPerUs = PX_PER_US) => grey(0.5 + 0.5 * Math.sin((2 * Math.PI * mhz * x) / pxPerUs))
 
 // --- 5×7 bitmap font (only the characters the cards use) ---------------------------------------
 const FONT = {
@@ -52,6 +56,7 @@ const FONT = {
   M: '10001 11011 10101 10101 10001 10001 10001',
   P: '11110 10001 10001 11110 10000 10000 10000',
   Z: '11111 00001 00010 00100 01000 10000 11111',
+  '7': '11111 00001 00010 00100 01000 01000 01000',
 }
 
 /** True if display point (dx, dy) is on the text `str` centred at (cx, cy) with `scale` display px per dot. */
@@ -139,7 +144,34 @@ function circlePattern(x, dx, dy, { dw = DW, h = H, cols = 19, rows = 14, corner
   }
 }
 
+/**
+ * Line-measurement card on a `w` × `h` raster (`dw` display pixels wide): 11-step grey staircase, multiburst at `mhz`
+ * (six bursts) with a white/black flag and frequency labels, linear ramp, and a PLUGE (black, +2 %, +4 %, white).
+ */
+function measurementCard(x, dx, dy, { w, h, dw, pxPerUs, mhz }) {
+  const band3 = Math.floor((dy / h) * 4)
+  if (band3 === 0) return grey(Math.min(10, Math.floor((x / w) * 11)) / 10)
+  if (band3 === 1) {
+    const flag = w * 0.1
+    if (x < flag) return x < flag / 2 ? WHITE : BLACK
+    const index = Math.min(5, Math.floor(((x - flag) / (w - flag)) * 6))
+    const labelY = (h / 4) * 1.86
+    const centre = flag + ((index + 0.5) * (w - flag)) / 6
+    if (textHit(`${mhz[index]}`, dx, dy, (centre * dw) / w, labelY, 2)) return grey(0.9)
+    if (dy > (h / 4) * 1.78) return BLACK
+    return grating(x, mhz[index], pxPerUs)
+  }
+  if (band3 === 2) return grey(x / (w - 1))
+  // PLUGE on black: +2 % and +4 % bars (just visible on a well-set display), then a white patch.
+  const u = x / w
+  if (u > 0.3 && u < 0.36) return grey(0.02)
+  if (u > 0.42 && u < 0.48) return grey(0.04)
+  if (u > 0.62 && u < 0.8) return WHITE
+  return BLACK
+}
+
 // --- Cards -----------------------------------------------------------------------------------
+/** PAL cards: 720×576, `(x, dx, dy)` = raster x, display x (4:3), raster y. */
 const cards = {
   /** EBU 100/0/75/0 colour bars: white 100%, then yellow, cyan, green, magenta, red, blue (75%), black. */
   'ebu-colour-bars'(x) {
@@ -195,26 +227,7 @@ const cards = {
   /** Line-measurement card: 11-step grey staircase, multiburst (0.5–4.8 MHz) with white/black flag,
    *  linear ramp, and a PLUGE (black, +2 %, +4 %, white) with frequency labels. */
   'grey-multiburst-pluge'(x, dx, dy) {
-    const band3 = Math.floor((dy / H) * 4)
-    if (band3 === 0) return grey(Math.min(10, Math.floor((x / W) * 11)) / 10)
-    if (band3 === 1) {
-      const mhz = [0.5, 1, 2, 3, 4, 4.8]
-      const flag = W * 0.1
-      if (x < flag) return x < flag / 2 ? WHITE : BLACK
-      const index = Math.min(5, Math.floor(((x - flag) / (W - flag)) * 6))
-      const labelY = (H / 4) * 1.86
-      const centre = flag + ((index + 0.5) * (W - flag)) / 6
-      if (textHit(`${mhz[index]}`, dx, dy, (centre * DW) / W, labelY, 2)) return grey(0.9)
-      if (dy > (H / 4) * 1.78) return BLACK
-      return grating(x, mhz[index])
-    }
-    if (band3 === 2) return grey(x / (W - 1))
-    // PLUGE on black: +2 % and +4 % bars (just visible on a well-set display), then a white patch.
-    const u = x / W
-    if (u > 0.3 && u < 0.36) return grey(0.02)
-    if (u > 0.42 && u < 0.48) return grey(0.04)
-    if (u > 0.62 && u < 0.8) return WHITE
-    return BLACK
+    return measurementCard(x, dx, dy, { w: W, h: H, dw: DW, pxPerUs: PX_PER_US, mhz: [0.5, 1, 2, 3, 4, 4.8] })
   },
 
   /** Convergence / geometry card: white crosshatch (16×12 squares) with centre dots on black,
@@ -242,6 +255,35 @@ const cards = {
   },
 }
 
+/** SMPTE EG 1 75 % colour bars, in R'G'B' (−I and +Q: their usual R'G'B' approximations). */
+const SMPTE_BARS = [W75, [0.75, 0.75, 0], [0, 0.75, 0.75], [0, 0.75, 0], [0.75, 0, 0.75], [0.75, 0, 0], [0, 0, 0.75]]
+const MINUS_I = [0, 33 / 255, 76 / 255]
+const PLUS_Q = [50 / 255, 0, 106 / 255]
+
+/** NTSC cards: 720×480, `(x, dx, dy)` as for PAL (display x over 640 pixels). */
+const ntscCards = {
+  /**
+   * SMPTE colour bars (EG 1): seven 75 % bars (grey, yellow, cyan, green, magenta, red, blue) over two thirds of the
+   * picture; then the reversed blue / magenta / cyan castellations (blue, black, magenta, black, cyan, black, grey) for
+   * hue and saturation by eye; at the bottom −I, 100 % white, +Q, black and the PLUGE (−4 / 0 / +4 IRE about black).
+   * R'G'B' cannot go below black, so the PLUGE's −4 IRE stripe is black here; its +4 IRE stripe is 4 / 92.5 of the
+   * picture range above black (7.5 IRE set-up to 100 IRE white).
+   */
+  'smpte-colour-bars'(x, _dx, y) {
+    const bar = (x / NTSC.w) * 7
+    if (y < (NTSC.h * 2) / 3) return SMPTE_BARS[Math.min(6, Math.floor(bar))]
+    if (y < (NTSC.h * 3) / 4) return [[0, 0, 0.75], BLACK, [0.75, 0, 0.75], BLACK, [0, 0.75, 0.75], BLACK, W75][Math.min(6, Math.floor(bar))]
+    if (bar < 5) return [MINUS_I, WHITE, PLUS_Q, BLACK][Math.min(3, Math.floor(bar / 1.25))]
+    if (bar < 6) return [BLACK, BLACK, grey(4 / 92.5)][Math.min(2, Math.floor((bar - 5) * 3))]
+    return BLACK
+  },
+
+  /** Line-measurement card at the NTSC frequencies (multiburst 0.5–4.2 MHz, the subcarrier 3.58 MHz among them). */
+  'ntsc-multiburst'(x, dx, dy) {
+    return measurementCard(x, dx, dy, { ...NTSC, mhz: [0.5, 1.5, 2, 3, 3.58, 4.2] })
+  },
+}
+
 // --- PNG encoding ----------------------------------------------------------------------------
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
   let c = n
@@ -261,38 +303,42 @@ function chunk(type, data) {
   out.writeUInt32BE(crc32(body), body.length + 4)
   return out
 }
-function png(rgb) {
+function png(rgb, w, h) {
   const header = Buffer.alloc(13)
-  header.writeUInt32BE(W, 0)
-  header.writeUInt32BE(H, 4)
+  header.writeUInt32BE(w, 0)
+  header.writeUInt32BE(h, 4)
   header.set([8, 2, 0, 0, 0], 8) // 8-bit RGB
-  const raw = Buffer.alloc(H * (W * 3 + 1))
-  for (let y = 0; y < H; y++) rgb.copy(raw, y * (W * 3 + 1) + 1, y * W * 3, (y + 1) * W * 3)
+  const raw = Buffer.alloc(h * (w * 3 + 1))
+  for (let y = 0; y < h; y++) rgb.copy(raw, y * (w * 3 + 1) + 1, y * w * 3, (y + 1) * w * 3)
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))])
 }
 
 // --- Render ----------------------------------------------------------------------------------
-mkdirSync(OUT, { recursive: true })
-for (const [name, shade] of Object.entries(cards)) {
-  const rgb = Buffer.alloc(W * H * 3)
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
+/** Each card supersampled (`SS` × `SS` points a pixel) on its raster `w` × `h`, `dw` display pixels wide. */
+function render(name, shade, { w, h, dw }) {
+  const rgb = Buffer.alloc(w * h * 3)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
       let r = 0, g = 0, b = 0
       for (let sy = 0; sy < SS; sy++) {
         for (let sx = 0; sx < SS; sx++) {
           const px = x + (sx + 0.5) / SS
           const py = y + (sy + 0.5) / SS
-          const [cr, cg, cb] = shade(px, (px * DW) / W, py)
+          const [cr, cg, cb] = shade(px, (px * dw) / w, py)
           r += cr; g += cg; b += cb
         }
       }
       const n = SS * SS
-      const i = (y * W + x) * 3
+      const i = (y * w + x) * 3
       rgb[i] = Math.round((r / n) * 255)
       rgb[i + 1] = Math.round((g / n) * 255)
       rgb[i + 2] = Math.round((b / n) * 255)
     }
   }
-  writeFileSync(join(OUT, `${name}.png`), png(rgb))
+  writeFileSync(join(OUT, `${name}.png`), png(rgb, w, h))
   console.log('wrote', join('public/media/test-cards', `${name}.png`))
 }
+
+mkdirSync(OUT, { recursive: true })
+for (const [name, shade] of Object.entries(cards)) render(name, shade, { w: W, h: H, dw: DW })
+for (const [name, shade] of Object.entries(ntscCards)) render(name, shade, NTSC)
