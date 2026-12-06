@@ -272,9 +272,12 @@ Load Firmware):
   faint zero line); with only video or only audio shown, the scale is 0..1 V and that one fills the height. The
   readout gives each trace's audio as 1 V peak to peak (±0.5 V). The audio comes from
   an analyser on each panel's audio before its mute, so muted panels show too (silence while the audio context
-  is suspended, before the first click on the page). **Show PAL guidelines** (on by default; the standard's name):
-  the line zones shaded behind the traces (front porch, sync, breezeway, colour burst, back porch, active video); off,
-  only the grid stays.
+  is suspended, before the first click on the page). **Show PAL guidelines** / **Show NTSC guidelines**: each
+  standard's line zones shaded behind the traces (front porch, sync, breezeway, colour burst, back porch, active
+  video). The scope's standard (the lab's, chosen as for the scope itself) is ticked by default; a click overrides the
+  choice (the other one, both or none) until the scope's standard changes. Another standard's zones are laid on the
+  scope's time axis with its own line length from the frame start, as a board of that standard sees the time (they
+  drift against the scope's lines); with none, only the grid stays.
 
 ### Layout
 
