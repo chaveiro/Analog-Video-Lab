@@ -84,9 +84,9 @@ its picture (the header then keeps only this button, ⛶ and ×; the button clos
 
 | Control | What it does |
 |---|---|
-| **Preset dropdown** | Entries of `public/config/sources.json` and its M3U playlists, grouped; picking one loads it at once. |
-| **Url** | Opens the link box: any http(s) video, `.m3u8` (HLS) or image link, played as is (**Load**, or Enter; **×** or Esc closes it). A typed local path (`K:\…\clip.mov`, `/home/…`) opens the file picker, since pages cannot read local paths. |
-| **File** | Pick a local video file; it is converted in the browser (FFmpeg WASM) to 720×576, 25 fps, PAL pixel aspect, and played. While converting, the progress box (in the toolbar) shows **Cancel**. |
+| **Preset** | Entries of `public/config/sources.json` and its M3U playlists, grouped; picking one loads it at once. |
+| **URL** | Always shown: any http(s) video, `.m3u8` (HLS) or image link in the text box, played as is (**Load**, or Enter; Esc closes the menu). A typed local path (`K:\…\clip.mov`, `/home/…`) opens the file picker, since pages cannot read local paths. |
+| **File → Open** | Pick a local video file; it is converted in the browser (FFmpeg WASM) to 720×576, 25 fps, PAL pixel aspect, and played. While converting, the progress box (in the toolbar) shows **Cancel**. |
 
 ### Video panels
 
@@ -97,7 +97,7 @@ its picture (the header then keeps only this button, ⛶ and ×; the button clos
   the TVs) to the shape nearest to its own (a 1280×720 video: 16:9; 4:3 until a media says otherwise); a screen's
   button changes it until the next media. Session only.
   Its **PAL** button (dimmed while off) picks how the source's composite is made (this session only):
-  - **Off** (default): the lab's signal model, picture luminance and a slow model burst, readable on the scope.
+  - **Off** (default): the lab's signal model, with picture luminance and the selected standard's real subcarrier frequency (`283.75` periods per line for PAL). The scope is a sample plot of that model trace, so it can be dense: zoom to the burst and the canvas still samples the visible trace points. Its model burst is visual timing data, not studio chroma encoding.
   - **On**: the standard's encoder, a studio encoder (`composite/compositeEncoder.ts`, below). The Source TV then
     shows that composite as a colour TV decodes it (the composite receiver, in its own render worker; the player plays
     on hidden), the boards' video inputs (X1 pin 20) read its samples (the real 4.43 MHz subcarrier on the picture,
@@ -522,7 +522,7 @@ and shows the message as *Firmware worker error*).
 | `channel` | `MessagePort` that receives `{ type: 'timelines', timelines }` (by program id) from the firmware worker |
 | `source` | RGBA `ArrayBuffer`, or `null` = no source (default grey picture) |
 | `visible` | `on`: the screen's canvas is on screen (off screen nothing is drawn) |
-| `view` | video driver name, screen (program id, `source` for the Source TV), chain (program ids from the source to the screen; empty for the Source TV), display mode (`tv` / `raw`), colour mode (`color` / `bw`), source `signal` |
+| `view` | video driver name, screen (program id, `source` for the Source TV), chain (program ids from the source to the screen), display mode (`tv` / `raw`), colour mode (`color` / `bw`), source `signal` |
 
 The render worker answers `lock` (`vertical`: the TV receiver's vertical hold, `null` in raw view; `notes`: where the
 signal departs from the standard's tolerances, for the warning sign) when either changes, and every second `fps`
@@ -798,127 +798,3 @@ line-doubled progressive fields, is copied).
 levels, field sync, colour and receiver blocks; durations as `{ us, tolerance }`) and `createCompositeDriver(<standard>)`, registered in
 `video-driver/videoDrivers.ts` under the name a board.json uses; another kind of signal implements
 `VideoStandardDriver`. The panels, scope, workers and board runtime only talk to the driver.
-
-## Sources and configuration
-
-### `public/config/sources.json`
-
-Served from `public/`, so it can be edited (or mounted in Docker) without a rebuild:
-
-```json
-{
-  "sources": [
-    { "label": "PAL test card", "url": "/media/test-cards/pal-test-card.png" },
-    { "label": "BBC News HD (HLS, live)", "url": "https://…/main.m3u8" }
-  ],
-  "playlists": [
-    { "label": "M3UPT", "url": "https://raw.githubusercontent.com/LITUATUI/M3UPT/refs/heads/main/M3U/M3UPT.m3u" }
-  ]
-}
-```
-
-- `sources`: videos, HLS streams or still images; urls are absolute or relative to the site. They appear under
-  **Sources** in the dropdown. **The first entry is the default picture**, loaded as if picked in the dropdown
-  (unless ☰ **Auto-load source** is off, or another link was loaded last in this browser: that one opens).
-- `playlists`: M3U / M3U8 channel lists, fetched as they are; each `#EXTINF` becomes an entry under its
-  `group-title`. Duplicate urls are kept once (config entries win). A missing file or playlist gives no entries.
-
-### Source kinds
-
-| Kind | Handling |
-|---|---|
-| Still image (`.png` `.jpg` `.gif` `.webp` `.bmp` `.svg`) | Drawn once into the raster ([sourceRaster.ts](src/sourceRaster.ts)) and repeated every frame. |
-| Video link | Played by the Source TV panel's `<video>` (looped, with sound unless ☰ **Sound** is off) and sampled from it. If the browser blocks autoplay with sound (no click on the page yet), it plays muted until the first click or key press on the page, which turns the sound on; every new source tries with sound again. |
-| HLS (`.m3u8`) | hls.js on MSE, with audio. If the audio cannot be decoded (fatal media error, e.g. AAC in VS Code's Electron), that stream restarts video only, with a fragment loader that hides the audio streams in each TS segment; native HLS only without MSE. |
-| Local file | Converted with FFmpeg WASM: `scale` + `pad` to 720×576 (lanczos), `setsar` 64:45, 25 fps, H.264 ultrafast CRF 18, audio AAC 160 kbit/s (no audio where the browser cannot decode AAC). |
-
-Remote media must allow **CORS**, otherwise its pixels cannot be read (a status message says so). Browsers cannot
-send the `#EXTVLCOPT` headers some playlists need (origin, referrer, user agent) nor play ClearKey DRM.
-
-### Test cards
-
-[scripts/make-test-cards.mjs](scripts/make-test-cards.mjs) (Node, zlib only) renders the cards in
-`public/media/test-cards/` with 3×3 supersampling: EBU 100/0/75/0 bars, Philips circle pattern (PM5544 style,
-4:3), widescreen circle pattern (PM5644 style, anamorphic 16:9 and letterboxed), FuBK style, grey scale +
-multiburst + PLUGE, crosshatch. Gratings use real frequencies for 720 pixels over 52 µs (0.8–4.8 MHz on the
-Philips cards); circles are round for the display aspect. They are recreations of the patterns only (no logos,
-photos or station names). `pal-test-card.png` is a separate image.
-
-## Code map
-
-```text
-web/
-├─ index.html, vite.config.ts, tsconfig*.json, .oxlintrc.json
-├─ server.ts                 Express server for dist/ (+ /healthz), used by the Docker image
-├─ Dockerfile
-├─ scripts/make-test-cards.mjs
-├─ tests/                    regression.ts + regression.json (baseline), hooks.mjs (Node resolver for src/)
-├─ public/
-│  ├─ config/sources.json    source presets and playlists
-│  ├─ media/test-cards/      test card PNGs
-│  └─ ffmpeg/                FFmpeg WASM core
-└─ src/
-   ├─ main.tsx, App.tsx      app shell: source sampling, TV screens, toolbar, menu, layout
-   ├─ App.css, index.css
-   ├─ lab/
-   │  ├─ manifests.ts        firmware.json / board.json discovery (build time), firmware image loading
-   │  ├─ labConfig.ts        firmware + board choices → programs, chains, wiring, checks (pins, signals)
-   │  ├─ wiring.ts           board.json → board wiring (port bits ↔ signals, mux channels, DAC, VCXO, audio)
-   │  ├─ signals.ts          signal roles; the signals the emulator handles itself
-   │  ├─ useLabRuntime.ts    hook: load firmware, drive the firmware worker, snapshots
-   │  ├─ useSourceEncoder.ts hook: the page's source encoder (encoderWorker.ts) and its subscribers
-   │  └─ useLabAudio.ts      hook: source audio through the audio drivers per TV screen (Web Audio graph)
-   ├─ math.ts               clamp
-   ├─ video-driver/
-   │  ├─ videoDriver.ts      video driver contract (+ view and sample types)
-   │  ├─ videoDrivers.ts     drivers by board.json name (+ planned ones)
-   │  ├─ composite/          composite TV machinery on a CompositeStandard (signal, sync separator, receivers, renderer)
-   │  ├─ pal/                palStandard.ts (every PAL number), palDriver.ts
-   │  ├─ ntsc/, vga/         placeholders (not implemented)
-   │  ├─ renderWorker.ts     OffscreenCanvas renderer for one TV screen (or the Source TV on PAL)
-   │  └─ encoderWorker.ts    the page's source encoder: one encode per source frame for the boards and every screen
-   ├─ board-driver/
-   │  ├─ boardDriver.ts      board driver interface (MCU outputs → board video output; board inputs)
-   │  ├─ boardOutput.ts      output codes, stage voltage, level pairs, the standard levels boards use
-   │  ├─ outputTimeline.ts   output timelines / chains and their lookups
-   │  ├─ mux4051.ts          4051 boards: mux input names, select lines → output code / DC level, board inputs
-   │  ├─ dacPhasor.ts        Phasor: PORTD nibble DACs alternated by Timer1 OC1A / OC1B
-   │  └─ boardDrivers.ts     drivers by board.json name
-   ├─ audio-driver/
-   │  ├─ audioDriver.ts      audio driver interface
-   │  ├─ spectralInversion-cv11.ts  CV11 audio: SOMN / SOMI sample and hold, VOL gain
-   │  ├─ spectralInversion-v6.ts    V5 / V6 audio: SOM_INV selector + low-pass, SOM_DIR direct / processed
-   │  ├─ r2rDac-phasor.ts    Phasor sound: 6-bit PORTC DAC through 10 µF (a generator)
-   │  ├─ rcCharge.ts         exact RC charge between control changes
-   │  ├─ audioDrivers.ts     drivers by board.json name
-   │  ├─ audioStage.ts       messages / options shared by the worklet and the UI
-   │  └─ audioWorklet.ts     AudioWorklet: a TV screen's audio through its path's drivers
-   ├─ avr-emulator/
-   │  ├─ mcu.ts              MCU profiles (AT90S1200, ATmega88: sizes, I/O map, ports, timers, timing)
-   │  ├─ avrBoard.ts         one board: AVR core + board driver + wiring + driver inputs, output history, snapshots
-   │  ├─ eventLog.ts         output history in typed columns, frame timelines (with the output in force at the seam)
-   │  ├─ labRuntime.ts       every board in one thread (headless), snapshot types
-   │  ├─ ihex.ts             Intel HEX parse / write
-   │  ├─ labWorker.ts        firmware worker: real-time loop, signal path, snapshots
-   │  └─ boardWorker.ts      one board per worker
-   ├─ videoSource.ts         link parsing, HLS (hls.js), sources.json + M3U loading
-   ├─ sourceRaster.ts        still image → raster pixels
-   ├─ media.ts               FFmpeg WASM conversion
-   ├─ SourcePresetSelect.tsx memoized preset dropdown
-   └─ panels/
-      ├─ panelChrome.ts      shared props of movable / closable panels
-      ├─ PanelHeading.tsx    a page panel's heading (icon, name, description); PanelBar: every panel's header layout
-      ├─ StatusToast.tsx     status messages: a card sliding up from the bottom, time bar, ×
-      ├─ icons.tsx           the app's SVG icons (TV, chip, scope, document, info, run, play / pause, warning, sound, link,
-      │                      source)
-      ├─ VideoPanel.tsx      Source TV / TV screen panel
-      ├─ sourceView.ts       the Source TV's signal toggles (PAL on / off, Color / B&W) → SourceSignal
-      ├─ ScopePanel.tsx      frame scope, range bar, readouts
-      ├─ FirmwarePanel.tsx   firmware list, details, board choice, checks, load; flash images and EEPROMs
-      ├─ FirmwareConfig.tsx  flash image card, EEPROM editor
-      ├─ FirmwareEmulatorPanel.tsx
-      ├─ FirmwareStatus.tsx  run controls, runtime metrics, CPU stats per program
-      ├─ DocumentationPanel.tsx  documentation: repository Markdown files and pictures (lazy loaded)
-      ├─ Markdown.tsx        Markdown renderer (React elements, link / image resolvers)
-      ├─ markdownParse.ts    Markdown parser (GitHub-flavoured subset)
-      └─ AboutPanel.tsx      about panel (credits roll) and the dancing logo

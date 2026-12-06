@@ -10,14 +10,13 @@ import { CLEAN, type CleanPart, type CompositeTiming } from './compositeTiming'
  * The composite signal of the source, and through board stages: the only voltage model of the lab's source side.
  * Scope traces and readouts (`signalAt`) and the boards' video inputs (`inputVoltageAtCycle`) use it, so a readout
  * always equals the plotted trace and what the firmware's comparator sees. The source is the signal model (picture
- * luminance, a slow model burst: readable on the scope) or the standard's encoder (`compositeEncoder.ts`).
+ * luminance and the selected standard's model burst) or the standard's encoder (`compositeEncoder.ts`).
  */
 
-/**
- * Model subcarrier of the source signal, in rad per line: the real one (PAL: 283.75 periods per line) would alias
- * on the scope canvas. The burst uses it; the composite receiver decodes the real one.
- */
-export const MODEL_SUBCARRIER_RAD_PER_LINE = 980
+/** Real subcarrier radians per line of the selected composite standard (PAL = 2π × 283.75). */
+export function subcarrierRadiansPerLine(standard: { colour: { subcarrierPerLine: number } }): number {
+  return 2 * Math.PI * standard.colour.subcarrierPerLine
+}
 /** Mid grey used when no source raster is available. */
 export const DEFAULT_LUMINANCE = 0.46
 /** Source luminance named as peak white / black from these. */
@@ -102,7 +101,7 @@ export function createCompositeSignal(timing: CompositeTiming, raster: Composite
     }
   }
 
-  const burstSineAt = (u: number) => Math.sin(u * MODEL_SUBCARRIER_RAD_PER_LINE)
+  const burstSineAt = (u: number) => Math.sin(u * subcarrierRadiansPerLine(standard))
 
   /** Clean composite: the source signal at the first board's video input (and its 4051 `video` input). */
   function cleanSignalAt(line: number, u: number, luminance: number): SignalSample {

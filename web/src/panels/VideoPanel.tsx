@@ -98,7 +98,7 @@ function SourceViewToggles({ view, driver, onChange, aspect, onAspect }: {
       onClick={() => onChange({ ...view, colorMode: color ? 'bw' : 'color' })}>{color ? 'Color' : 'B&W'}</button>}
     <button aria-pressed={view.encoded} title={view.encoded
       ? `${driver.name} encoder on: the source as a studio encoder makes it (Y and C, the real subcarrier), as a TV decodes it — click for the signal model`
-      : `Signal model (picture luminance, a slow model burst: readable on the scope) — click for the ${driver.name} encoder`}
+      : `Signal model (picture luminance, real-standard burst) — click for the ${driver.name} encoder`}
       onClick={() => onChange({ ...view, encoded: !view.encoded })}>{driver.name}</button>
   </div>
 }
@@ -441,7 +441,10 @@ export function VideoPanel({
     </PanelBar></header>
     <div className="screen" ref={screenRef} onDoubleClick={document.fullscreenEnabled ? toggleFullscreen : undefined}>
       {/* Over the top of the picture; a double-click in it is no full screen request. */}
-      {selecting && <div className="source-menu" role="group" aria-label="Select source" onDoubleClick={(event) => event.stopPropagation()}>{sourceMenu?.content}</div>}
+      {selecting && <div className="source-menu" role="group" aria-label="Select source" onDoubleClick={(event) => event.stopPropagation()}>
+        <span className="source-menu-title">Choose a media for the source TV:</span>
+        {sourceMenu?.content}
+      </div>}
       {encodedSource && <ScreenCanvas screen={SOURCE_SCREEN} title={title} driver={driver} driverName={driverName} pixels={pixels}
         displayMode={SOURCE_TV_VIEW.displayMode} colorMode={SOURCE_TV_VIEW.colorMode} signal={signal} onEncoder={onConnectEncoder} onFps={setScreenFps} onNotes={setNotes} onSync={setSync} />}
       {isOriginal && stillUrl

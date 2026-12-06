@@ -21,8 +21,8 @@ export type ColorMode = 'bw' | 'color'
 /** 2D context a frame is drawn on: a page canvas or an OffscreenCanvas in a render worker. */
 export type FrameContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
-/** How the source's composite is made: the lab's signal `model` (picture luminance, a slow model burst: readable on
- *  the scope), or the standard's encoder in colour or black and white (a `ColorMode`). */
+/** How the source's composite is made: the lab's signal `model` (picture luminance, real-standard model burst), or
+ *  the standard's encoder in colour or black and white (a `ColorMode`). */
 export type SourceSignal = 'model' | ColorMode
 
 /** The source at the boards' video inputs: the raster for the signal model (`pixels`; null: no source, mid grey), or

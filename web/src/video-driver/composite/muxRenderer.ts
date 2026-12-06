@@ -2,7 +2,7 @@ import { OUTPUT, isFixedOutput, isInvertingOutput, mirroredVoltage, stageVoltage
 import { switchIndexAt, type OutputChain } from '../../board-driver/outputTimeline'
 import { clamp } from '../../math'
 import type { ColorMode, DisplayMode, FrameContext, ReceiverLock } from '../videoDriver'
-import { DEFAULT_LUMINANCE, MODEL_SUBCARRIER_RAD_PER_LINE, type CompositeSignal } from './compositeSignal'
+import { DEFAULT_LUMINANCE, subcarrierRadiansPerLine, type CompositeSignal } from './compositeSignal'
 import type { CompositeRaster } from './compositeRaster'
 import { CLEAN, type CompositeTiming } from './compositeTiming'
 import type { createMuxSync } from './muxSync'
@@ -127,7 +127,7 @@ export function createMuxRenderer(
       columns.u[x] = u
       columns.zone[x] = zoneIndex(u)
       columns.sinceSync[x] = u * lineUs - hSyncUs
-      columns.burst[x] = Math.sin(u * MODEL_SUBCARRIER_RAD_PER_LINE)
+      columns.burst[x] = Math.sin(u * subcarrierRadiansPerLine(standard))
       columns.pixel[x] = Math.round(clamp((u - active.start) / activeSpan, 0, 1) * (rasterWidth - 1))
     }
   }

@@ -115,9 +115,7 @@ function App() {
   /** View of each TV screen, by program id. */
   const [panelViews, setPanelViews] = useState<Record<string, PanelView>>(LINK_VIEWS)
   const [menuOpen, setMenuOpen] = useState(false)
-  /** The link box is shown only after "Url" is clicked. */
-  const [linkOpen, setLinkOpen] = useState(false)
-  /** The Source TV's Select source menu (presets, Url, File) is open over its picture. */
+  /** The Source TV's Select source menu (presets, URL, File) is open over its picture. */
   const [sourceMenuOpen, setSourceMenuOpen] = useState(false)
   const [scopeOpen, setScopeOpen] = useStoredFlag('analog-video-lab:scope', linkShows('scope'))
   /** Full-height panel over the page, opened from the ☰ menu (one at a time). */
@@ -510,7 +508,7 @@ function App() {
       .catch(() => window.prompt('Copy this link', url))
   }
   /** Show / hide a video panel. */
-  const toggleSourceTv = () => setSourceOpen(!sourceOpen)
+  const toggleSourceTv = () => setSourceOpen((open) => !open)
   /** Toolbar "Load Firmware": the Firmware Loader, opened as the first panel of the page, scrolled to. */
   const openFirmwareLoader = () => {
     setFirmwareOpen(true)
@@ -673,24 +671,26 @@ function App() {
     onClose,
   })
 
-  /** The Source TV's Select source menu: the preset list, then "Url" (the link box) and "File". A source chosen
-   *  closes the menu. */
+  /** The Source TV's Select source menu, one labelled row each: Preset (dropdown), URL (text box, Load), File (Open). */
   const sourceControls = <>
-    <SourcePresetSelect presets={sourcePresets} value={selectedPresetUrl} disabled={converting} onSelect={selectPreset} />
-    {linkOpen
-      ? <form className="source-link" onSubmit={(event) => {
-        event.preventDefault()
-        if (!setSourceLink(new FormData(event.currentTarget).get('link')?.toString() ?? '')) return
-        setLinkOpen(false)
-        setSourceMenuOpen(false)
-      }} onKeyDown={(event) => { if (event.key === 'Escape') setLinkOpen(false) }}>
-        <button type="submit" className="load" disabled={converting}>Load</button>
-        <input ref={linkInputRef} name="link" type="text" autoFocus disabled={converting} defaultValue={sourceUrl.startsWith('blob:') ? '' : sourceUrl}
-          placeholder="Video / .m3u8 / image link or local path" aria-label="Video link" />
-        <button type="button" className="close" aria-label="Close the link box" title="Close (Esc)" onClick={() => setLinkOpen(false)}>×</button>
-      </form>
-      : <button className="source-button" disabled={converting} title="Enter a video, .m3u8 or image link" onClick={() => setLinkOpen(true)}>Url</button>}
-    <button className="source-button" disabled={converting} title="Open a local video file (or drop one on the toolbar)" onClick={() => fileInputRef.current?.click()}>File</button>
+    <div className="source-preset">
+      <span className="source-link-label">Preset</span>
+      <SourcePresetSelect presets={sourcePresets} value={selectedPresetUrl} disabled={converting} onSelect={selectPreset} />
+    </div>
+    <form className="source-link" onSubmit={(event) => {
+      event.preventDefault()
+      if (!setSourceLink(new FormData(event.currentTarget).get('link')?.toString() ?? '')) return
+      setSourceMenuOpen(false)
+    }} onKeyDown={(event) => { if (event.key === 'Escape') setSourceMenuOpen(false) }}>
+      <span className="source-link-label">URL</span>
+      <input ref={linkInputRef} name="link" type="text" disabled={converting} defaultValue={sourceUrl.startsWith('blob:') ? '' : sourceUrl}
+        placeholder="Video / .m3u8 / image link or local path" aria-label="Video link" />
+      <button type="submit" className="load" disabled={converting}>Load</button>
+    </form>
+    <div className="source-file">
+      <span className="source-link-label">File</span>
+      <button className="source-button" disabled={converting} title="Open a local video file (or drop one on the toolbar)" onClick={() => fileInputRef.current?.click()}>Open</button>
+    </div>
   </>
 
   const sections: Record<SectionId, ReactNode> = {

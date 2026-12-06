@@ -219,26 +219,57 @@ main h3 {
   }
 }
 
+/* The Select source menu's row labels (Preset, URL, File), one width so the controls line up. */
+.source-link-label {
+  flex: none;
+  min-width: 44px;
+  margin-right: 8px;
+  text-align: left;
+  color: #dce7e4;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* Preset: its label, then the dropdown taking the rest of the row. */
+.source-preset {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+
+  .source-presets {
+    flex: 1 1 auto;
+  }
+}
+
+/* File: its label, then Open (the file picker). */
+.source-file {
+  display: flex;
+  align-items: center;
+}
+
 .source-link {
   display: flex;
+  align-items: center;
   min-width: 0;
-  flex: 0 1 340px;
+  /* The input and Load touch (one group); the label keeps its own margin. */
+  gap: 0;
+  flex: 1 1 100%;
 
-  /* Group: [Load][link input][×]. */
   input {
     min-width: 0;
     flex: 1;
     border: 1px solid #36444b;
-    border-radius: 0;
+    border-radius: 6px 0 0 6px;
     padding: 8px 10px;
     font-size: 12px;
     background: #0f151a;
     color: inherit;
   }
 
-  button {
+  button.load {
     border: 1px solid #36444b;
-    border-radius: 0;
+    border-left: 0;
+    border-radius: 0 6px 6px 0;
     padding: 8px 12px;
     font-size: 12px;
     background: #151d24;
@@ -246,21 +277,8 @@ main h3 {
     cursor: pointer;
   }
 
-  /* Load: first of the group, rounded left corners. */
-  button.load {
-    border-right: 0;
-    border-radius: 6px 0 0 6px;
-  }
-
-  /* Close (×): last of the group, rounded right corners. */
-  button.close {
-    border-left: 0;
-    border-radius: 0 6px 6px 0;
-    padding: 8px 10px;
-    color: #91a5aa;
-  }
-
-  input:disabled {
+  input:disabled,
+  button.load:disabled {
     opacity: 0.45;
   }
 }
@@ -556,11 +574,17 @@ main h3 {
     border-bottom: 1px solid var(--line);
     background: rgba(13, 19, 25, 0.94);
 
+    .source-menu-title {
+      flex: 0 0 auto;
+    }
+    .source-preset {
+      flex: 1 1 260px;
+    }
     .source-presets {
-      flex: 1 1 100%;
+      max-width: none;
     }
     .source-link {
-      flex: 1 1 200px;
+      flex: 1 1 100%;
     }
   }
 
@@ -2488,7 +2512,6 @@ main h3 {
   i {
     width: 7px;
     height: 7px;
-    border-radius: 2px;
     flex: none;
   }
 
@@ -2499,13 +2522,18 @@ main h3 {
     text-align: right;
   }
 
+
+
   em {
     display: inline-block;
     min-width: 13ch;
     font-style: normal;
     color: #7f9297;
   }
+
 }
+
+
 
 .scope-cell-time { min-width: 10ch; justify-content: flex-end; }
 .scope-cell-line { min-width: 9ch; }
@@ -2956,11 +2984,5 @@ main h3 {
     color: #b7c5c5;
     font-size: 11px;
     cursor: pointer;
-  }
-}
-
-@media (max-width: 600px) {
-  .fw-programs {
-    grid-template-columns: 1fr;
   }
 }
