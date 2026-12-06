@@ -201,6 +201,9 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
   the select ports; every firmware `pins` entry matches its board; inputs / outputs valid; `mcu` == `.device`;
   referenced files exist; `tools/build.py` reproduces the images byte for byte.
 - Every relative Markdown link and anchor resolves (decode `%20`; GitHub slugs keep `_`).
+- Imported projects may ship their own `.gitignore` (avr-ntsc's ignored `*.hex`; that line was removed): check that
+  every `hex` / `eeprom` a firmware.json names is tracked (`git ls-files --error-unmatch <path>`) and drop the rule
+  that hides it — CI (`npm test`) and the Pages build read them from the checkout.
 - Moving or renaming: `git mv`, then update every path (READMEs, skills, `.gitignore`, tool docstrings, comments).
   The Documentation panel, Docker build and Pages trigger use wildcards (`hardware/*`, `firmware/*`): new folders
   need no change there.
