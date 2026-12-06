@@ -494,7 +494,9 @@ flowchart LR
   (`drawFrame`) on an OffscreenCanvas transferred from the panel. Mux timelines reach it directly from the firmware
   worker over a `MessageChannel`, bypassing the UI thread; draws are coalesced so a late draw renders the newest
   frame, never a backlog. While its canvas is off screen (an `IntersectionObserver` in the panel sends `visible`)
-  it draws nothing; back on screen it draws the latest frame at once. The Source TV with an encoder on has one too (an
+  it draws nothing; back on screen it draws the latest frame at once. A picture without vertical hold rolls on in
+  time: when nothing new arrives for 40 ms (every board paused on a still image sends no timelines and no source
+  frames), the worker draws it again, so it keeps rolling instead of stopping mid-roll. The Source TV with an encoder on has one too (an
   empty chain, no timelines): it decodes the page encoder's frames with the composite receiver. A screen of another
   standard than the encoder's takes the frame resampled onto its own (`foreignSource.ts`, once per frame). With an encoder signal
   no screen gets the raster (no copy per source frame). The UI hears of a change of vertical lock at once, of changed

@@ -145,7 +145,7 @@
  "ntsc/driver/description": "ac0439e5d4563300",
  "mixed/avr-ntsc-palette/board": "6bf6e048c71bc34a",
  "mixed/avr-ntsc-palette/frame tv color": "8928f4c168138f7e {\"vertical\":true,\"notes\":[\"broad pulses 29.4 µs (tolerance 26.98–27.18 µs)\",\"no equalizing pulses\",\"1 broad pulses per field (standard 6)\",\"color burst 4.75 µs (tolerance 2.23–2.79 µs)\"]}",
- "mixed/overlay/board": "a96238f1e0fe30bb",
+ "mixed/overlay/board": "848afd23906a88e3",
  "mixed/overlay/frame tv color": "6e56e2caa020bca9 {\"vertical\":false,\"notes\":[\"fields 260.5 lines apart (standard: interlaced, 312.5)\",\"broad pulses 29.4 µs (tolerance 27.2–27.4 µs)\",\"equalizing pulses 3.5 µs (tolerance 2.25–2.45 µs)\",\"0 pre-equalizing pulses per field (standard 5)\",\"0 post-equalizing pulses per field (standard 5)\",\"1 broad pulses per field (standard 5)\",\"color burst 5.07 µs (tolerance 2.02–2.48 µs)\"]}",
  "foreign/ntsc on pal/frame": "5b5c109bb5920f14",
  "foreign/ntsc on pal/signalAt": "8a476982c41d86ed",

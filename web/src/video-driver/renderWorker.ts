@@ -61,6 +61,9 @@ const FPS_INTERVAL_MS = 1000
 /** Changed notes reach the UI at most this often (a change of vertical lock at once): a signal whose measured
  *  departures differ frame by frame would otherwise re-render its panel on every frame. */
 const NOTES_INTERVAL_MS = 1000
+/** A screen without vertical hold rolls on in time: drawn again after this long when nothing new arrived (every board
+ *  paused on a still source sends no new data, and the picture would stop mid-roll). */
+const ROLL_REDRAW_MS = 40
 
 const scope = globalThis as unknown as WorkerScope
 let context: OffscreenCanvasRenderingContext2D | null = null
@@ -77,6 +80,8 @@ let view: RenderView | null = null
 let timelines: Record<string, OutputTimeline> | null = null
 let views: Record<string, Record<string, OutputTimeline>> | undefined
 let scheduled = false
+/** The next draw of a rolling picture when nothing new arrives. */
+let rollTimer: ReturnType<typeof setTimeout> | undefined
 let visible = true
 /** The lock last sent to the UI (its notes joined), when, and a later one waiting for `NOTES_INTERVAL_MS`. */
 let sentVertical: boolean | null | undefined
@@ -154,6 +159,8 @@ const scheduleDraw = () => {
     const lock = videoDriverFor(view.driver).drawFrame(context, chain, source, view.displayMode, view.colorMode, view.screen)
     frames++
     reportLock({ type: 'lock', vertical: lock?.vertical ?? null, notes: lock?.notes ?? [] })
+    clearTimeout(rollTimer)
+    rollTimer = lock?.vertical === false ? setTimeout(scheduleDraw, ROLL_REDRAW_MS) : undefined
   }, 0)
 }
 
