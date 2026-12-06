@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import type { LabSnapshot, RunState } from '../avr-emulator/labRuntime'
-import type { LabConfig } from '../lab/labConfig'
+import { labKeys, type LabConfig } from '../lab/labConfig'
+import { JOYSTICK_CONTROLS, keyLabel } from '../keymap-driver/keymapDriver'
 import type { VideoStandardDriver } from '../video-driver/videoDriver'
 import { FirmwareCoreStatus, RunControls, RuntimeMetrics } from './FirmwareStatus'
 import type { UiRate } from '../uiRate'
@@ -47,13 +48,14 @@ export function FirmwareEmulatorPanel({
   const programs = lab?.programs ?? []
   const mcus = [...new Set(programs.map((program) => program.manifest.mcu))].join(', ') || 'AVR'
   const audio = [...new Set(programs.map((program) => program.audioDriver))].join(', ') || 'none'
+  const keys = lab ? [...labKeys(lab)].map(([code, control]) => `${keyLabel(code)} ${JOYSTICK_CONTROLS[control]}`).join(', ') : ''
 
   return <section aria-label="MCU emulator" {...sectionProps}>
     <header {...headerProps}><PanelBar corner={<>
       <button className="details-toggle" aria-expanded={configOpen} aria-controls="firmware-emulator-body" aria-label={configOpen ? 'Hide status' : 'Show status'} title={configOpen ? 'Hide status' : 'Show status'} onClick={() => setConfigOpen((open) => !open)}>{configOpen ? '▲' : '▼'}</button>
       <button className="panel-close" aria-label="Close MCU emulator" title="Close (reopen from ☰)" onClick={onClose}>×</button>
     </>} tools={<RunControls programs={programs} running={running} onToggle={onToggle} onReset={onReset} />}>
-      <PanelHeading icon={<ChipIcon mark="run" className="panel-icon" />} title="MCU Emulator">{lab ? `${lab.entry.manifest.name} · ${programs.length} × ${mcus} emulator${programs.length > 1 ? 's' : ''} · ${driver.name} video driver · audio driver ${audio}` : 'No firmware loaded'}</PanelHeading>
+      <PanelHeading icon={<ChipIcon mark="run" className="panel-icon" />} title="MCU Emulator">{lab ? `${lab.entry.manifest.name} · ${programs.length} × ${mcus} emulator${programs.length > 1 ? 's' : ''} · ${driver.name} video driver · audio driver ${audio}${keys ? ` · keys ${keys}` : ''}` : 'No firmware loaded'}</PanelHeading>
     </PanelBar></header>
     {configOpen && <div className="panel-body" id="firmware-emulator-body">
       <nav className="panel-menu" aria-label="MCU emulator sections" aria-orientation="vertical">

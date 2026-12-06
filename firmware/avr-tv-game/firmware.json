@@ -1,0 +1,37 @@
+{
+  "$schema": "../firmware.schema.json",
+  "name": "AVR TV Game",
+  "description": "Ben Ryves's AVR TV Game (version 2.0, 2009): Tetris and Snake for an ATmega168 at 20 MHz that draws a 24 × 16 character monochrome PAL picture on its own, with no video input, played with a six-button joypad (the keyboard in the lab). Original flash image (src/AVR TV Game.hex, built with avr-gcc from src/), kept as released.",
+  "firmware": [
+    {
+      "id": "avr-tv-game",
+      "name": "Tetris & Snake",
+      "board": "avr-tv-game",
+      "input": "none",
+      "output": "tv1",
+      "outputName": "AVR TV Game",
+      "mcu": "ATmega168",
+      "clockHz": 20000000,
+      "pins": {
+        "PB0": "syncOut",
+        "PD7": "videoOut",
+        "PC0": "buttonLeft",
+        "PC1": "buttonRight",
+        "PC2": "buttonUp",
+        "PC3": "buttonDown",
+        "PC4": "buttonFire1",
+        "PC5": "buttonFire2"
+      },
+      "keymap": {
+        "PC0": "left",
+        "PC1": "right",
+        "PC2": "up",
+        "PC3": "down",
+        "PC4": "a",
+        "PC5": "b"
+      },
+      "hex": "src/AVR TV Game.hex",
+      "eeprom": null
+    }
+  ]
+}

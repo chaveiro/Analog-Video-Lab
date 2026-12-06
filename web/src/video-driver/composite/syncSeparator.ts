@@ -27,6 +27,8 @@ export type FieldSync = { start: number; second: boolean; broads: number; preEqu
 const FIELD_GROUP_LINES = 1.5
 /** Interlaced field spacing, ± lines, for the compliance check. */
 const INTERLACE_TOLERANCE_LINES = 0.1
+/** Lines without a line sync on the grid after which a mid-line one starts a new grid. */
+const MID_LINE_HOLD_LINES = 2
 
 const within = ([min, max]: Range, value: number) => value >= min && value <= max
 export const median = (values: number[]) => [...values].sort((a, b) => a - b)[values.length >> 1]
@@ -62,7 +64,12 @@ export function createSyncSeparator(timing: CompositeTiming) {
     let after: FieldSync | null = null
     for (const pulse of pulses) {
       const kind = classify(pulse.width)
-      if (kind === 'h') lastLineSync = pulse.at
+      // The line oscillator follows the line syncs on its grid: a line-sync-wide pulse half a line off it (e.g. a
+      // board's 4 µs half-line pulses round the field sync) is not one, unless the grid was lost (no sync for lines).
+      if (kind === 'h') {
+        const phase = ((pulse.at - lastLineSync) / lineLength) % 1
+        if (pulse.at - lastLineSync > MID_LINE_HOLD_LINES * lineLength || phase < 0.25 || phase > 0.75) lastLineSync = pulse.at
+      }
       if (after) {
         if (kind === 'equalizing') after.postEqualizing = (after.postEqualizing ?? 0) + 1
         else if (kind !== 'broad') after = null

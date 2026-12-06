@@ -4,6 +4,8 @@ import { mcuPortPins, mcuProfile, parsePortPin, type McuProfile } from '../avr-e
 import type { LabSnapshot, RuntimeProgram } from '../avr-emulator/labRuntime'
 import { EMPTY_TIMELINE, type OutputChain } from '../board-driver/outputTimeline'
 import { PLANNED_VIDEO_DRIVERS, videoDriverNamed } from '../video-driver/videoDrivers'
+import { NO_KEYMAP_DRIVER, keymapDriverNamed } from '../keymap-driver/keymapDrivers'
+import { DEFAULT_KEYS, JOYSTICK_CONTROLS, controlIndex, isKeyCode, type JoystickControl, type KeymapPin } from '../keymap-driver/keymapDriver'
 import { BOARDS, firmwareEntry, type BoardManifest, type FirmwareEntry, type FirmwareProgram } from './manifests'
 import { EMULATOR_SIGNALS, type SignalSupport } from './signals'
 import { boardWiring, type BoardWiring } from './wiring'
@@ -162,7 +164,7 @@ export type PinCheck = {
 export type SignalCheck = {
   signal: string
   where: string
-  handler: 'emulator' | 'board' | 'audio' | null
+  handler: 'emulator' | 'board' | 'audio' | 'keymap' | null
   support?: SignalSupport
   severity: Severity
   note: string
@@ -180,10 +182,16 @@ export type LabProgram = {
   board: BoardManifest | undefined
   /** The board is the firmware's own. */
   defaultBoard: boolean
-  /** The board's output stage, video and audio drivers (board.json; `none` = no audio switching). */
+  /** The board's output stage, video, audio and keymap drivers (board.json; `none` = no audio switching, no
+   *  buttons). */
   boardDriver: string
   videoDriver: string
   audioDriver: string
+  keymapDriver: string
+  /** Ports the virtual joystick presses (firmware.json `keymap`, on button pins of the board), and the key of each
+   *  control they use (`KeyboardEvent.code` -> control index). */
+  keymap: KeymapPin[]
+  keys: Record<string, number>
   mcu: McuProfile | undefined
   /** TV screen it drives (tv1..tv`MAX_EMULATORS`) and that screen's title. */
   output: string
@@ -271,6 +279,8 @@ function checkPins(program: FirmwareProgram, board: BoardManifest, mcu: McuProfi
 function checkSignals(board: BoardManifest): SignalCheck[] {
   const output = boardDriverNamed(board.boardDriver)
   const audio = board.audioDriver === NO_AUDIO_DRIVER ? undefined : audioDriverNamed(board.audioDriver)
+  const keymapName = board.keymapDriver ?? NO_KEYMAP_DRIVER
+  const keymap = keymapName === NO_KEYMAP_DRIVER ? undefined : keymapDriverNamed(keymapName)
   const handle = (signal: string, where: string): SignalCheck => {
     const emulator = EMULATOR_SIGNALS[signal]
     if (emulator) return { signal, where, handler: 'emulator', support: emulator, severity: 'ok', note: emulator.note }
@@ -278,12 +288,20 @@ function checkSignals(board: BoardManifest): SignalCheck[] {
     if (boardSupport) return { signal, where, handler: 'board', support: boardSupport, severity: 'ok', note: boardSupport.note }
     const audioSupport = audio?.signals[signal]
     if (audioSupport) return { signal, where, handler: 'audio', support: audioSupport, severity: 'ok', note: audioSupport.note }
+    const keymapSupport = keymap?.signal(signal)
+    if (keymapSupport) return { signal, where, handler: 'keymap', support: keymapSupport, severity: 'ok', note: keymapSupport.note }
     if (board.audioDriver === NO_AUDIO_DRIVER && signal.startsWith('audio')) {
       return { signal, where, handler: null, severity: 'info', note: 'audio control; the board uses no audio driver' }
     }
-    return { signal, where, handler: null, severity: 'warning', note: `no driver handles it (board ${board.boardDriver}, audio ${board.audioDriver})` }
+    return { signal, where, handler: null, severity: 'warning', note: `no driver handles it (board ${board.boardDriver}, audio ${board.audioDriver}, keymap ${keymapName})` }
   }
-  const checks = board.pins.map((pin) => handle(pin.signal, pin.port))
+  const checks = board.pins.map((pin) => {
+    const check = handle(pin.signal, pin.port)
+    if (check.handler === 'board' && output?.seriesResistors && pin.ohms === undefined) {
+      return { ...check, severity: 'warning' as const, note: `no series resistor (board.json ohms): ${board.boardDriver} leaves it out` }
+    }
+    return check
+  })
   for (const input of board.mux?.inputs ?? []) {
     const check = handle(input.signal, `mux ${input.channel}`)
     const expected = selectCode(board, Number(input.channel.slice(1)))
@@ -294,6 +312,44 @@ function checkSignals(board: BoardManifest): SignalCheck[] {
     } else checks.push(check)
   }
   return checks
+}
+
+/**
+ * The firmware's keymap (firmware.json `keymap`: port -> joystick control) on `board`: each port must be a button the
+ * board's keymap driver handles (`signals`); the keys are the controls' defaults unless `keys` gives another.
+ */
+function checkKeymap(program: FirmwareProgram, board: BoardManifest, signals: readonly SignalCheck[], issues: Issue[]): { keymap: KeymapPin[]; keys: Record<string, number> } {
+  const keymap: KeymapPin[] = []
+  const used = new Set<JoystickControl>()
+  for (const [port, control] of Object.entries(program.keymap ?? {})) {
+    const index = controlIndex(control)
+    if (index < 0) {
+      issues.push(issue('error', `${program.id} keymap ${port}: unknown control ${control} (${JOYSTICK_CONTROLS.join(', ')})`))
+      continue
+    }
+    const bit = parsePortPin(port)
+    const pin = board.pins.find((each) => each.port === port)
+    const button = signals.some((check) => check.where === port && check.handler === 'keymap')
+    if (!bit || !pin || !button) {
+      issues.push(issue('warning', `${program.id} keymap ${port} (${control}): not a button on ${board.name}`))
+      continue
+    }
+    keymap.push({ port: bit.port, bit: bit.bit, control: index })
+    used.add(JOYSTICK_CONTROLS[index])
+  }
+  const keys: Record<string, number> = {}
+  for (const control of used) keys[DEFAULT_KEYS[control]] = controlIndex(control)
+  for (const [control, code] of Object.entries(program.keys ?? {})) {
+    const index = controlIndex(control)
+    if (index < 0 || !isKeyCode(code)) {
+      issues.push(issue('error', `${program.id} keys: ${control} -> ${code} is not a control and a KeyboardEvent.code`))
+      continue
+    }
+    if (!used.has(JOYSTICK_CONTROLS[index])) continue
+    delete keys[DEFAULT_KEYS[JOYSTICK_CONTROLS[index]]]
+    keys[code] = index
+  }
+  return { keymap, keys }
 }
 
 /** Resolve a firmware folder with the user's board choices, and check it. */
@@ -359,6 +415,9 @@ export function resolveLab(entry: FirmwareEntry, overrides: BoardOverrides = {})
     if (output?.generator && program.input !== NO_INPUT) programIssues.push(issue('info', `${board?.name} makes its own video: input ${program.input} is not used`))
     const pins = board ? checkPins(program, board, mcu) : []
     const signals = board ? checkSignals(board) : []
+    const keymapDriver = board?.keymapDriver ?? NO_KEYMAP_DRIVER
+    if (keymapDriver !== NO_KEYMAP_DRIVER && !keymapDriverNamed(keymapDriver)) programIssues.push(issue('error', `${board?.name}: unknown keymap driver ${keymapDriver}`))
+    const { keymap, keys } = board ? checkKeymap(program, board, signals, programIssues) : { keymap: [], keys: {} }
     const mismatches = pins.filter((pin) => pin.severity === 'warning' || pin.severity === 'error').length
     if (mismatches) programIssues.push(issue('warning', `${mismatches} port${mismatches > 1 ? 's' : ''} differ from what the firmware expects on ${board?.name}`))
     return {
@@ -373,6 +432,9 @@ export function resolveLab(entry: FirmwareEntry, overrides: BoardOverrides = {})
       boardDriver: board?.boardDriver ?? '',
       videoDriver: board?.videoDriver ?? '',
       audioDriver,
+      keymapDriver,
+      keymap,
+      keys,
       mcu,
       output: program.output,
       title: program.outputName ?? program.name,
@@ -425,8 +487,13 @@ export function runtimePrograms(lab: LabConfig, hex: Record<string, string>, eep
     chain: program.chain,
     videoDriver: program.videoDriver,
     views: standards.filter((name) => name !== program.videoDriver),
+    ...(program.keymap.length ? { keymap: program.keymap } : {}),
   }] : [])
 }
+
+/** Keys of a lab's virtual joystick (`KeyboardEvent.code` -> control index), every program's together. */
+export const labKeys = (lab: LabConfig): Map<string, number> =>
+  new Map(lab.programs.flatMap((program) => Object.entries(program.keys)))
 
 /** The video standards of a lab's boards, the lab's own first. */
 export const labStandards = (lab: LabConfig): string[] =>

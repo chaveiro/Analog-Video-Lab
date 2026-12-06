@@ -22,7 +22,8 @@ analog TV. TV signals can be chained from one emulated device to the next, for a
 experience. What runs is read from the repository: each
 `firmware/<folder>/firmware.json` lists up to five programs (one emulator each), the board each runs on
 (`hardware/<board>/board.json`), its video input and the TV screen it drives. The lab itself has no code for any
-particular board or firmware: any manifest runs as long as its MCU, board driver, video driver and audio driver are
+particular board or firmware: any manifest runs as long as its MCU, board driver, video driver, audio driver and keymap
+driver are
 supported ([supported configurations](web/README.md#supported-configurations)), so a new board or firmware folder
 appears in the lab with no code change:
 
@@ -60,11 +61,13 @@ appears in the lab with no code change:
   lines mark where it can go). Each TV is at most as tall as the window.
 - **Documentation and About** (☰ menu): this README, the lab, firmware and hardware notes of the repository,
   readable in the app in a chapter tree; About shows the credits (also opened by clicking the top-left logo).
-- The board output stage, the video standard and the audio path are replaceable drivers
-  (`web/src/board-driver/`, `web/src/video-driver/` with `pal/palStandard.ts`, `web/src/audio-driver/`), named by each board
-  (`board.json`: board `mux-4051`, `dac-phasor` or `dac-avr-ntsc`; video `pal`, or `ntsc` on the AVR NTSC board; audio `spectralInversion-cv11` on the CV11,
-  `spectralInversion-v6` on the V5 / V6, `r2rDac-phasor` on the Phasor), and the MCU models are profiles
-  (AT90S1200, ATmega88, ATmega16), so another standard (NTSC was added this way), another board or another AVR can be added without
+- The board output stage, the video standard, the audio path and the buttons are replaceable drivers
+  (`web/src/board-driver/`, `web/src/video-driver/` with `pal/palStandard.ts`, `web/src/audio-driver/`,
+  `web/src/keymap-driver/`), named by each board
+  (`board.json`: board `mux-4051`, `dac-phasor`, `dac-avr-ntsc` or `resistor-sum`; video `pal`, or `ntsc` on the AVR NTSC board; audio `spectralInversion-cv11` on the CV11,
+  `spectralInversion-v6` on the V5 / V6, `r2rDac-phasor` on the Phasor; keymap `buttons-to-gnd` on the AVR TV Game,
+  whose buttons the keyboard plays as a virtual joystick), and the MCU models are profiles
+  (AT90S1200, ATmega88, ATmega16, ATmega168), so another standard (NTSC was added this way), another board or another AVR can be added without
   touching the panels or the firmware runtime.
 
 Open the online version at <https://chaveiro.github.io/Analog-Video-Lab/>, or run it locally:
@@ -101,8 +104,8 @@ This repository is a **technical and historical preservation** of the design. It
 
 | | |
 |---|---|
-| `firmware/` | Firmware, one folder per firmware (V41 encoder + decoder, overlay, CV11, Phasor, AVR NTSC), each with a README and a `firmware.json`: see [firmware/README.md](firmware/README.md). |
-| `hardware/` | Boards, one folder per board (V41, V5, V6, CV11, Phasor, AVR NTSC), each with a README, its design files and a `board.json` for the hardware emulator: see [hardware/README.md](hardware/README.md). |
+| `firmware/` | Firmware, one folder per firmware (V41 encoder + decoder, overlay, CV11, Phasor, AVR NTSC, AVR TV Game), each with a README and a `firmware.json`: see [firmware/README.md](firmware/README.md). |
+| `hardware/` | Boards, one folder per board (V41, V5, V6, CV11, Phasor, AVR NTSC, AVR TV Game), each with a README, its design files and a `board.json` for the hardware emulator: see [hardware/README.md](hardware/README.md). |
 | `web/` | **Analog Video Lab** – browser app (React, TypeScript, avr8js) running both firmwares on PAL video. |
 | `web/public/config/sources.json` | Lab source presets: test cards, links and M3U playlists. |
 | `deployment/` | Docker image, compose file, run and publish scripts for the lab. |
@@ -124,6 +127,9 @@ The boards ([hardware/README.md](hardware/README.md)) can run several firmwares,
   colour PAL picture and music by itself, with no video input, on its own [board](hardware/phasor/README.md).
 * **[AVR NTSC](firmware/avr-ntsc/README.md)** – Sagar G V's ntsc-avr (2014): an ATmega16 at 4 × the NTSC
   subcarrier and a 74LS195 ring counter draw a colour NTSC palette, on its own [board](hardware/avr-ntsc/README.md).
+* **[AVR TV Game](firmware/avr-tv-game/README.md)** – Ben Ryves's Tetris and Snake (2009): an ATmega168 at 20 MHz
+  draws a monochrome PAL text screen with two resistors, on its own [board](hardware/avr-tv-game/README.md); its
+  joypad is played from the keyboard.
 
 ## Status – read this
 

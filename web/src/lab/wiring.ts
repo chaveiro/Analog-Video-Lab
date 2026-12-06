@@ -1,6 +1,7 @@
 import { OUTPUT, type OutputCode } from '../board-driver/boardOutput'
 import { muxInputCode } from '../board-driver/mux4051'
 import { parsePortPin } from '../avr-emulator/mcu'
+import { NO_KEYMAP_DRIVER } from '../keymap-driver/keymapDrivers'
 import type { BoardManifest } from './manifests'
 
 /**
@@ -21,8 +22,12 @@ export type BoardWiring = {
   board: string
   /** Board driver (board.json `boardDriver`): how the MCU outputs become the board's video output. */
   boardDriver: string
+  /** Keymap driver (board.json `keymapDriver`, `none` without buttons): how a pressed button reaches its pin. */
+  keymapDriver: string
   /** Wired MCU port pins: 'PB3' -> board signal. */
   pins: Record<string, string>
+  /** Series resistors into the video output (board.json `ohms`), by port pin. */
+  ohms: Record<string, number>
   /** Input pins ('PD2' -> signal), driven by the video driver where it models the signal. */
   inputs: Record<string, string>
   /** 4051 select lines (A, B, C, ...) and the signal on each of its channels (X0..X7). */
@@ -38,11 +43,13 @@ const NO_DAC = null
 export function boardWiring(board: BoardManifest, audioControls: readonly string[] = []): BoardWiring {
   const portOf = new Map<string, PortBit>()
   const pins: Record<string, string> = {}
+  const ohms: Record<string, number> = {}
   const inputs: Record<string, string> = {}
   for (const pin of board.pins) {
     const port = parsePortPin(pin.port)
     if (!port) continue
     pins[pin.port] = pin.signal
+    if (pin.ohms !== undefined) ohms[pin.port] = pin.ohms
     portOf.set(pin.signal, port)
     if (pin.dir === 'in') inputs[pin.port] = pin.signal
   }
@@ -69,7 +76,9 @@ export function boardWiring(board: BoardManifest, audioControls: readonly string
   return {
     board: board.id,
     boardDriver: board.boardDriver,
+    keymapDriver: board.keymapDriver ?? NO_KEYMAP_DRIVER,
     pins,
+    ohms,
     inputs,
     mux,
     vcxoPull: portOf.get('vcxoPull') ?? null,

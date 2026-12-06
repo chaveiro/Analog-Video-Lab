@@ -22,6 +22,8 @@ export type BoardRequest =
   | ({ type: 'source' } & SourceBuffers)
   | { type: 'eeprom'; eeprom: number[] }
   | { type: 'firmware'; hex: string }
+  /** Virtual joystick controls held down (the board's keymap buttons). */
+  | { type: 'controls'; controls: number }
   /** Rewired into another chain: `inputStages` boards upstream now; the board runs on with its state. */
   | { type: 'rewire'; inputStages: number }
   /** Feed `inputs` (one per upstream stage), then run to source time `until` (if `run`); `length` = cycles of this step. */
@@ -56,6 +58,7 @@ scope.onmessage = ({ data: message }) => {
   if (message.type === 'source') board.setSource(sourceInput(message))
   else if (message.type === 'eeprom') board.setEeprom(new Uint8Array(message.eeprom))
   else if (message.type === 'firmware') board.loadFirmware(message.hex)
+  else if (message.type === 'controls') board.setControls(message.controls)
   else if (message.type === 'rewire') board.setInputStages(message.inputStages)
   else if (message.type === 'step') {
     message.inputs.forEach((writes, stage) => board?.feedInput(stage, writes))

@@ -2994,6 +2994,17 @@ main h3 {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* The keymap: one key per unbreakable span, lines break between keys. */
+  dd.fw-keys {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 1ch;
+    white-space: normal;
+
+    span {
+      white-space: nowrap;
+    }
+  }
 }
 
 .fw-board {

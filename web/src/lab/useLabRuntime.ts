@@ -406,9 +406,13 @@ export function useLabRuntime({ setStatus, uiRate, cpuStats, sourcePixelsRef, so
 
   useEffect(() => () => workerRef.current?.terminate(), [])
 
+  /** Virtual joystick controls held down (keymapDriver.ts), for every board's buttons. */
+  const setControls = (controls: number) => post({ type: 'controls', controls })
+
   return {
     loaded, loading, snapshot, running, droppedFrames, runningEeprom,
     loadFirmware, chainFirmware, loadChain, reorderScreens, removeScreen, start, pause, toggle, reset, setProgramHex, reloadProgramHex, setProgramEeprom, applyEeprom, connectRenderer, postSource,
+    setControls,
   }
 }
 

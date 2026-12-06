@@ -14,7 +14,7 @@
     "boardDriver": {
       "type": "string",
       "pattern": "^[a-z][A-Za-z0-9-]*$",
-      "description": "Board driver that turns the MCU outputs into the board's video output (web/src/board-driver/boardDrivers.ts): mux-4051 (the select lines pick one of the `mux` inputs: V41, V5, V6, CV11) or dac-phasor (PORTD nibble DACs into diode-gated emitter followers, alternated by Timer1 OC1A / OC1B: the board generates its own composite) or dac-avr-ntsc (AVR NTSC: PORTA-direction luma ladder and 74LS195 ring-counter colour phases gated by PA4-PA7, OC1A sync: the board generates its own composite)."
+      "description": "Board driver that turns the MCU outputs into the board's video output (web/src/board-driver/boardDrivers.ts): mux-4051 (the select lines pick one of the `mux` inputs: V41, V5, V6, CV11) or dac-phasor (PORTD nibble DACs into diode-gated emitter followers, alternated by Timer1 OC1A / OC1B: the board generates its own composite) or dac-avr-ntsc (AVR NTSC: PORTA-direction luma ladder and 74LS195 ring-counter colour phases gated by PA4-PA7, OC1A sync: the board generates its own composite) or resistor-sum (sync and picture pins, each through its series resistor `ohms`, summed into the TV's 75R: AVR TV Game; the board generates its own composite)."
     },
     "videoDriver": {
       "type": "string",
@@ -25,6 +25,11 @@
       "type": "string",
       "pattern": "^[a-z][A-Za-z0-9-]*$",
       "description": "Audio driver that models the board's audio path (web/src/audio-driver/audioDrivers.ts): spectralInversion-cv11 (CV11: SOMN / SOMI switches charging a hold capacitor, VOL gain), spectralInversion-v6 (V5 / V6: SOM_INV selector into an RC low-pass, SOM_DIR direct or processed), r2rDac-phasor (Phasor: a 6-bit DAC the firmware writes, no audio input), or none for a board without audio."
+    },
+    "keymapDriver": {
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9-]*$",
+      "description": "Keymap driver that models the board's buttons, pressed through the lab's virtual joystick (web/src/keymap-driver/keymapDrivers.ts): buttons-to-gnd (push-to-make switches from the pins to GND, signals button<Name>: AVR TV Game), or none (the default) for a board without buttons. The firmware.json `keymap` maps the firmware's ports to joystick controls."
     },
     "video": {
       "type": "object",
@@ -66,6 +71,7 @@
           "description": "Logical signal on the board, camelCase (e.g. clamp, vcxoPull, muxA, syncComparatorPlus); firmware.json maps the ports it uses to these names."
         },
         "dir": { "enum": ["in", "out", "clock"] },
+        "ohms": { "type": "number", "exclusiveMinimum": 0, "description": "Series resistor from the pin into the video output, for resistor-summing board drivers (resistor-sum)." },
         "description": { "type": "string" }
       }
     },

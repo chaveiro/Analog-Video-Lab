@@ -12,6 +12,8 @@ import { createOutputState, type BoardMcu, type InputSlicer, type PinWave } from
 import type { BoardWiring, PortBit } from '../lab/wiring'
 import type { AudioControlTimeline } from '../audio-driver/audioDriver'
 import { AUDIO_HISTORY_FRAMES } from '../audio-driver/audioStage'
+import type { KeymapPin } from '../keymap-driver/keymapDriver'
+import { keymapDriverNamed } from '../keymap-driver/keymapDrivers'
 
 /**
  * One emulated board: an AVR core (avr8js plus the timing quirks of its MCU profile) running one firmware
@@ -45,6 +47,8 @@ export type BoardConfig = {
   /** The lab's other standards: the snapshot also carries the output timeline on each one's time axis (`views`), for
    *  their screens and scope (boards of several standards in one chain). */
   views?: readonly string[]
+  /** Ports the virtual joystick presses (firmware.json `keymap` on the board's buttons, see keymapDriver.ts). */
+  keymap?: readonly KeymapPin[]
 }
 
 export type PortState = { name: string; value: number; ddr: number }
@@ -120,6 +124,8 @@ export type Board = {
   setEeprom(eeprom: Uint8Array): void
   /** Program new flash and reset the core (EEPROM is kept). */
   loadFirmware(hex: string): void
+  /** Virtual joystick controls held down (bit = index in `JOYSTICK_CONTROLS`): the keymap's buttons read pressed. */
+  setControls(controls: number): void
 }
 
 const ERASED_FLASH_WORD = 0xffff
@@ -138,7 +144,10 @@ const EERE = 0x01
 const EEPROM_ERASED = 0xff
 /** Timer clock select = 001: the timer counts every CPU clock. */
 const TIMER_CK = 0x01
-/** Timer1 fast PWM modes the emulator runs: WGM 14 (TOP = ICR1) and 15 (TOP = OCR1A). */
+/** Timer1 modes the emulator runs: fast PWM WGM 14 (TOP = ICR1) and 15 (TOP = OCR1A) with their output waveforms, and
+ *  normal (WGM 0) and CTC (WGM 4, TOP = OCR1A) counting, with no pin outputs. */
+const WGM_NORMAL = 0
+const WGM_CTC_OCRA = 4
 const WGM_FAST_PWM_ICR = 14
 const WGM_FAST_PWM_OCRA = 15
 /** STS / ST to an extended I/O register: the new value takes effect when the 2-cycle instruction ends. */
@@ -339,7 +348,7 @@ function stepInstruction(core: Core) {
     opcode = cpu.progMem[cpu.pc]
     core.timerWritten = false
     avrInstruction(cpu)
-    if (!core.timerWritten) advanceTimer(core, cpu.cycles - before)
+    if (core.t0Mode !== TIMER0_STOPPED && !core.timerWritten) advanceTimer(core, cpu.cycles - before)
 
     if ((opcode & 0xf000) === 0xd000) pushReturnAddress(core)
     else if ((opcode === OPCODE_RET || opcode === OPCODE_RETI) && core.stackDepth > 0) core.stackDepth--
@@ -348,7 +357,7 @@ function stepInstruction(core: Core) {
   if (cpu.cycles >= core.nextEvent) core.onEvent()
 
   // No avr8js clock events are used, so `tick()` only matters when an interrupt is due.
-  if (opcode !== OPCODE_SEI && opcode !== OPCODE_RETI && cpu.nextInterrupt >= 0 && cpu.interruptsEnabled) {
+  if (cpu.nextInterrupt >= 0 && opcode !== OPCODE_SEI && opcode !== OPCODE_RETI && cpu.interruptsEnabled) {
     if (core.sleeping) {
       core.sleeping = false
       cpu.cycles += core.wakeCycles
@@ -484,10 +493,15 @@ export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Boa
     const mode = t1Mode()
     return mode === WGM_FAST_PWM_ICR || mode === WGM_FAST_PWM_OCRA
   }
+  /** A mode whose counting (compare and overflow events) is modelled. */
+  const t1Counting = () => {
+    const mode = t1Mode()
+    return mode === WGM_NORMAL || mode === WGM_CTC_OCRA || mode === WGM_FAST_PWM_ICR || mode === WGM_FAST_PWM_OCRA
+  }
   const t1Period = () => {
     if (!timer1) return 0x10000
     const mode = t1Mode()
-    return mode === WGM_FAST_PWM_ICR ? word(timer1.icr) + 1 : mode === WGM_FAST_PWM_OCRA ? ocrA + 1 : 0x10000
+    return mode === WGM_FAST_PWM_ICR ? word(timer1.icr) + 1 : mode === WGM_FAST_PWM_OCRA || mode === WGM_CTC_OCRA ? ocrA + 1 : 0x10000
   }
   const t1Count = (cycle: number) => {
     if (!t1Running()) return t1Stopped
@@ -542,11 +556,18 @@ export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Boa
   let outLevels: number[] = []
   /** Source time of the last output recorded (a timer edge found after an instruction never goes before it). */
   let lastRecord = -Infinity
+  /** The last plain output recorded (code, level), or -1 after a level pair / wave. */
+  let lastCode = -1
+  let lastLevel = 0
   /** Record the output: at a port write (after `writeDelayCycles`), or at CPU cycle `edge` (a timer pin edge). */
   const record = (edge?: number) => {
     outputCycle = edge ?? st.timeCycle + output.writeDelayCycles
     output.output(outputState)
     const { code, level } = outputState
+    // A plain output that does not change (a write to other pins of a watched port) is not recorded again.
+    if (code === lastCode && level === lastLevel && !isPeriodicOutput(code)) return
+    lastCode = isPeriodicOutput(code) ? -1 : code
+    lastLevel = level
     let time = edge !== undefined ? st.time + (edge - st.timeCycle) * st.clockScale
       : output.writeDelayCycles === 0 ? st.time : st.time + output.writeDelayCycles * st.clockScale
     if (time < lastRecord) time = lastRecord
@@ -572,17 +593,20 @@ export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Boa
 
   /** Timer1 events are handled up to this CPU cycle. */
   let t1Done = 0
+  /** The overflow interrupt is enabled and raised as the count gets back to 0 (TOP in fast PWM, MAX in normal mode). */
+  const t1OverflowAt0 = () => enabled(t1Overflow) && t1Mode() !== WGM_CTC_OCRA
   /** First cycle after `cycle` at which the counter is at `count`. */
   const nextAt = (cycle: number, count: number, period: number) =>
     t1Origin + count + (Math.floor((cycle - t1Origin - count) / period) + 1) * period
-  /** The next Timer1 event after `t1Done` (fast PWM, the modes modelled): BOTTOM with a buffered compare value or the
-   *  overflow interrupt enabled, the enabled compare interrupts, the edges of the pins the board output follows. */
+  /** The next Timer1 event after `t1Done` (the modes modelled): BOTTOM with a buffered compare value or the overflow
+   *  interrupt enabled (not in CTC: TOV1 is set at MAX), the enabled compare interrupts, the edges of the pins the
+   *  board output follows. */
   const scheduleTimer1 = () => {
     st.nextEvent = Infinity
-    if (!timer1 || !t1Running() || !t1FastPwm()) return
+    if (!timer1 || !t1Running() || !t1Counting()) return
     const period = t1Period()
     let next = Infinity
-    if (bufferA >= 0 || bufferB >= 0 || enabled(t1Overflow)) next = nextAt(t1Done, 0, period)
+    if (bufferA >= 0 || bufferB >= 0 || t1OverflowAt0()) next = nextAt(t1Done, 0, period)
     if (enabled(t1CompareA)) next = Math.min(next, nextAt(t1Done, (ocrA + 1) % period, period))
     if (enabled(t1CompareB)) next = Math.min(next, nextAt(t1Done, (ocrB + 1) % period, period))
     if (output.active) {
@@ -610,7 +634,7 @@ export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Boa
           updateWaves()
           edge = output.watchesTimers
         }
-        if (enabled(t1Overflow)) cpu.setInterruptFlag(t1Overflow)
+        if (t1OverflowAt0()) cpu.setInterruptFlag(t1Overflow as InterruptConfig)
       }
       const period = t1Period()
       const count = t1Count(at)
@@ -649,9 +673,10 @@ export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Boa
     audioEvents.push({ cycle: st.time, value })
   }
 
-  const onPortWrite = (index: number) => {
+  /** A port write; `changed`: the bits it changed (the output is taken only when a watched one did). */
+  const onPortWrite = (index: number, changed: number) => {
     st.portWrites++
-    if (output.active && watchedPorts[index]) record()
+    if (output.active && (watchedPorts[index] & changed) !== 0) record()
     if (vcxo && vcxo.index === index) st.clockScale = baseScale * (1 + clockError())
     if (hasAudio && audioPorts[index]) recordAudio()
   }
@@ -677,6 +702,17 @@ export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Boa
     const slicer = boardDriver.digitalInput?.(signal, composite.levels)
     if (bit && slicer) digitalInputs[bit.index].push({ mask: bit.mask, slicer })
   }
+
+  // Buttons (keymap driver): the firmware's keymap ports, pressed by the virtual joystick controls held down.
+  const keymapDriver = keymapDriverNamed(wiring.keymapDriver)
+  const buttons = portDefs.map(() => [] as { mask: number; control: number }[])
+  if (keymapDriver) {
+    for (const { port, bit, control } of config.keymap ?? []) {
+      const resolved = resolve({ port, bit })
+      if (resolved) buttons[resolved.index].push({ mask: resolved.mask, control: 1 << control })
+    }
+  }
+  let controls = 0
 
   const reset = () => {
     data.fill(0, 0x20, profile.ioEnd)
@@ -708,24 +744,44 @@ export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Boa
   // --- I/O hooks ---------------------------------------------------------------------------------------------
   const watchedDdrs = output.watchedDdrs
   portDefs.forEach((port, index) => {
-    cpu.writeHooks[port.port] = (value) => { ports[index] = value & 0xff; onPortWrite(index); return true }
+    cpu.writeHooks[port.port] = (value) => {
+      const changed = ports[index] ^ value
+      ports[index] = value & 0xff
+      onPortWrite(index, changed)
+      return true
+    }
     cpu.readHooks[port.port] = () => ports[index]
     // Pin directions, where the board output depends on them (pins switched between driven and hi-Z).
-    if (watchedDdrs?.[index]) {
+    const ddrMask = watchedDdrs?.[index] ?? 0
+    if (ddrMask) {
       cpu.writeHooks[port.ddr] = (value) => {
+        const changed = data[port.ddr] ^ value
         data[port.ddr] = value & 0xff
         st.portWrites++
-        if (output.active) record()
+        if (output.active && (changed & ddrMask) !== 0) record()
         return true
       }
     }
     const inputs = digitalInputs[index]
-    if (inputs.length > 0) {
+    const pressable = buttons[index]
+    if (inputs.length > 0 || pressable.length > 0) {
       const inputMask = inputs.reduce((mask, input) => mask | input.mask, 0)
+      const buttonMask = pressable.reduce((mask, button) => mask | button.mask, 0)
       cpu.readHooks[port.pin] = () => {
-        const voltage = inputVoltage()
-        let value = cpu.data[port.pin] & ~inputMask
-        for (const input of inputs) if (input.slicer(voltage)) value |= input.mask
+        let value = cpu.data[port.pin] & ~inputMask & ~buttonMask
+        if (inputs.length > 0) {
+          const voltage = inputVoltage()
+          for (const input of inputs) if (input.slicer(voltage)) value |= input.mask
+        }
+        if (keymapDriver) {
+          // A driven pin reads its latch; an input reads the button through the keymap driver.
+          const ddr = data[port.ddr]
+          for (const button of pressable) {
+            const high = (ddr & button.mask) !== 0 ? (ports[index] & button.mask) !== 0
+              : keymapDriver.pinLevel((controls & button.control) !== 0, (ports[index] & button.mask) !== 0)
+            if (high) value |= button.mask
+          }
+        }
         return value
       }
     }
@@ -777,9 +833,11 @@ export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Boa
       timerChanged()
       return true
     }
-    // OCR1A / OCR1B: double buffered while the timer runs in a PWM mode (taken at BOTTOM), else at once.
+    // OCR1A / OCR1B: double buffered while the timer runs in a PWM mode (taken at BOTTOM), else at once (OCR1A as the
+    // CTC TOP: the count goes on from where it is).
     for (const [low, first] of [[timer1.ocrA, true], [timer1.ocrB, false]] as const) {
       cpu.writeHooks[low] = (value) => {
+        const count = t1Count(cpu.cycles)
         data[low] = value
         data[low + 1] = t1Temp
         const compare = word(low)
@@ -787,6 +845,7 @@ export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Boa
         if (first) {
           bufferA = buffered ? compare : -1
           if (!buffered) ocrA = compare
+          if (!buffered && t1Running() && t1Mode() === WGM_CTC_OCRA) t1Origin = cpu.cycles - count
         } else {
           bufferB = buffered ? compare : -1
           if (!buffered) ocrB = compare
@@ -929,5 +988,6 @@ export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Boa
       programFlash(cpu.progMem, hex)
       reset()
     },
+    setControls(next) { controls = next },
   }
 }

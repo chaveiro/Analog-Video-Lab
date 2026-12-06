@@ -1,7 +1,7 @@
 # Firmware
 
 Firmware for the boards in [`hardware/`](../hardware/README.md) (AVR + 4051 analog multiplexer, the Phasor's
-DACs or the AVR NTSC's resistor network). One folder per
+DACs, the AVR NTSC's or the AVR TV Game's resistor network). One folder per
 firmware, each with its `README.md` (the only document for that firmware), a `firmware.json` manifest, its
 sources and tools when it has them, and its built HEX files. The lab loads every `firmware.json` at build time and
 runs any of them when its MCU model and its boards' drivers are
@@ -14,13 +14,15 @@ runs any of them when its MCU model and its boards' drivers are
 | [`cv11-encoder+decoder/`](cv11-encoder+decoder/README.md) | CV11 | The CV11 board's original decoder for Cabovisão's scrambled channels (its HEX image, with a source reconstructed from it that assembles to the same image) and a new compatible encoder: the coded signal (inverted picture lines, a second group of broad pulses, equalizing pulses removed, the lines the decoder blanks whited out, audio spectral inversion), what the decoder uses, build, tests. |
 | [`phasor/`](phasor/README.md) | Phasor | Linus Åkesson's demo (Breakpoint 2010): an ATmega88 at 17.73447 MHz makes a colour PAL picture and music with no video input. The author's original images, sources and schematic, kept as released; how it works; the EEPROM converter. |
 | [`avr-ntsc/`](avr-ntsc/README.md) | AVR NTSC | Sagar G V's ntsc-avr (2014): an ATmega16 at 14.31818 MHz and a 74LS195 ring counter draw a colour NTSC palette with no video input. The author's image (avr-gcc), source, schematic, figures and photos, kept as released; how it works. |
+| [`avr-tv-game/`](avr-tv-game/README.md) | AVR TV Game | Ben Ryves's Tetris and Snake (2009): an ATmega168 at 20 MHz draws a monochrome PAL text screen with two resistors, with no video input, and reads a six-button joypad (`keymap`: played from the keyboard in the lab). The author's image (avr-gcc), sources and circuit, kept as released; how it works, the controls. |
 
 Each folder has a `firmware.json` manifest ([schema](firmware.schema.json)): the firmware name and description
 and, per program (`firmware`, one AVR emulator each), the name shown in the UI, the board it runs on (`board`, the
 id of a [board definition](../hardware/README.md), `hardware/<board>/board.json`, which fixes pin descriptions and
 the 4051 inputs), the MCU model
 (any 8-bit AVR, as in the source's `.device`; sizes and timing come from the emulator's profile for that model)
-and clock (the video and audio drivers belong to the board: its `board.json` names them), the ports the program uses mapped to the board's signal names (`"PB4": "clamp"`), the assembler
+and clock (the video, audio and keymap drivers belong to the board: its `board.json` names them), the ports the program uses mapped to the board's signal names (`"PB4": "clamp"`), the ports its buttons are on mapped to
+the lab's virtual joystick controls (`keymap`, e.g. `"PC0": "left"`; `keys` changes a control's key), the assembler
 source (omitted when the firmware is only a HEX image), the flash HEX, the EEPROM HEX (or `null` = erased) and
 where its video input comes from and where its output goes (`input` / `output`: a screen of the web UI –
 `source` = the Source TV picture, `tv1`, `tv2` – or another program's id, e.g. the decoder's input is
@@ -45,5 +47,6 @@ python3 firmware/phasor/tools/build.py
 `avra` must be on the PATH (`apt install avra`), or set `AVRA=/path/to/avra`. The encoder + decoder build
 regenerates `encoder-v2.asm` from `encoder.tpl` first. The Phasor is not assembled here (avr-gcc sources): its tool
 only checks the original flash image and converts the original raw EEPROM image to Intel HEX. The AVR NTSC has no
-tool: its image is the author's avr-gcc build (its own `Makefile`), run as released. The browser lab loads the `hex` / `eeprom` files named in each
+tool: its image is the author's avr-gcc build (its own `Makefile`), run as released; nor has the AVR TV Game (the
+author's avr-gcc image, released with no makefile). The browser lab loads the `hex` / `eeprom` files named in each
 `firmware.json` (bundled at build time), so a rebuilt image needs no copy; rebuild the lab to pick it up.

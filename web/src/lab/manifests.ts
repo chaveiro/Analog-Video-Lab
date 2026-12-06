@@ -4,8 +4,9 @@
  * read from the paths each firmware.json gives, relative to its folder, and loaded only when needed.
  */
 
-/** hardware/board.schema.json */
-export type BoardPin = { pin: number; port: string; signal: string; dir: 'in' | 'out' | 'clock'; description: string }
+/** hardware/board.schema.json (`ohms`: the pin's series resistor into the video output, for resistor-summing board
+ *  drivers) */
+export type BoardPin = { pin: number; port: string; signal: string; dir: 'in' | 'out' | 'clock'; description: string; ohms?: number }
 /** A board DC level on a mux input: port signals (least significant first) select one of `volts`. */
 export type BoardDac = { bits: string[]; volts: number[] }
 export type BoardMuxInput = { channel: string; code: number; signal: string; description: string; dac?: BoardDac }
@@ -14,10 +15,11 @@ export type BoardManifest = {
   name: string
   description: string
   /** Drivers that model the board's output stage (`boardDriver`: mux-4051, dac-phasor), its video path and
-   *  standard, and its audio path (`none`: no audio). */
+   *  standard, its audio path (`none`: no audio) and its buttons (`keymapDriver`, default `none`: no buttons). */
   boardDriver: string
   videoDriver: string
   audioDriver: string
+  keymapDriver?: string
   video?: { input: string; output: string }
   audio?: { input: string; output: string }
   pins: BoardPin[]
@@ -35,6 +37,10 @@ export type FirmwareProgram = {
   mcu: string
   clockHz: number
   pins: Record<string, string>
+  /** Ports -> virtual joystick control that presses the button there (up, down, left, right, a, b, start, select). */
+  keymap?: Record<string, string>
+  /** Control -> key (`KeyboardEvent.code`) replacing its default one. */
+  keys?: Record<string, string>
   asm?: string
   hex: string
   eeprom?: string | null

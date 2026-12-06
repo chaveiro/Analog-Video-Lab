@@ -16,6 +16,7 @@ import { parseIntelHex } from '../src/avr-emulator/ihex.ts'
 import { createLabRuntime, type RuntimeProgram } from '../src/avr-emulator/labRuntime.ts'
 import type { OutputTimeline } from '../src/board-driver/outputTimeline.ts'
 import { boardWiring } from '../src/lab/wiring.ts'
+import { controlIndex } from '../src/keymap-driver/keymapDriver.ts'
 import type { CompositeVideoDriver, VideoStandardDriver } from '../src/video-driver/videoDriver.ts'
 import { compositeDriverFor, videoDriverFor } from '../src/video-driver/videoDrivers.ts'
 import { foreignSource, resampleForeign } from '../src/video-driver/foreignSource.ts'
@@ -42,17 +43,21 @@ function program(folder: string, id: string, chain: string[] = [], views: string
     id, mcu: entry.mcu, clockHz: entry.clockHz, hex: readFileSync(join(ROOT, 'firmware', folder, entry.hex), 'utf8'), eeprom,
     wiring: boardWiring(board, audioDriverNamed(board.audioDriver)?.controls), inputStages: chain.length,
     startPhase: START_PHASES[chain.length], chain, videoDriver: board.videoDriver, views,
+    ...(entry.keymap ? { keymap: Object.entries(entry.keymap as Record<string, string>).map(([port, control]) => ({ port: port[1], bit: Number(port[2]), control: controlIndex(control) })) } : {}),
   }
 }
 
-/** Chains and the frames they run before the snapshot (the Phasor demo is black for its first ~2 s). */
-const SETS: { name: string; frames: number; programs: RuntimeProgram[]; standard?: string }[] = [
+/** Chains and the frames they run before the snapshot (the Phasor demo is black for its first ~2 s); `presses`:
+ *  virtual joystick controls held from a frame on (frame -> control bits). */
+const SETS: { name: string; frames: number; programs: RuntimeProgram[]; standard?: string; presses?: Record<number, number> }[] = [
   { name: 'v41', frames: 40, programs: [program('v41-encoder+decoder', 'encoder'), program('v41-encoder+decoder', 'decoder', ['encoder'])] },
   { name: 'cv11', frames: 40, programs: [program('cv11-encoder+decoder', 'encoder'), program('cv11-encoder+decoder', 'decoder', ['encoder'])] },
   { name: 'overlay', frames: 20, programs: [program('overlay', 'overlay')] },
   { name: 'phasor', frames: 64, programs: [program('phasor', 'phasor-demo')] },
   { name: 'phasor-overlay', frames: 64, programs: [program('phasor', 'phasor-demo'), program('overlay', 'overlay', ['phasor-demo'])] },
   { name: 'avr-ntsc', frames: 12, programs: [program('avr-ntsc', 'avr-ntsc-palette')], standard: 'ntsc' },
+  // The AVR TV Game's menu, Down pressed for 4 frames: Snake is selected.
+  { name: 'avr-tv-game', frames: 70, programs: [program('avr-tv-game', 'avr-tv-game')], presses: { 60: 1 << controlIndex('down'), 64: 0 } },
 ]
 
 /** Deterministic source picture: colour bars over gradients. */
@@ -100,7 +105,11 @@ for (const set of SETS) {
   if (!composite) throw new Error(`The ${driver.name} driver has no composite signal model`)
   const pixels = set.standard ? testPicture(driver.rasterWidth, driver.rasterHeight) : palPixels
   const runtime = createLabRuntime(set.programs, driver)
-  for (let quarter = 0; quarter < set.frames * 4; quarter++) runtime.step(driver.frameCycles / 4, { pixels, encoded: null })
+  for (let quarter = 0; quarter < set.frames * 4; quarter++) {
+    const press = quarter % 4 === 0 ? set.presses?.[quarter / 4] : undefined
+    if (press !== undefined) runtime.setControls(press)
+    runtime.step(driver.frameCycles / 4, { pixels, encoded: null })
+  }
   const snapshot = runtime.snapshot()
   for (const each of set.programs) {
     const part = snapshot.boards[each.id]

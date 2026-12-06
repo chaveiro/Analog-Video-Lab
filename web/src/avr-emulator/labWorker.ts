@@ -43,6 +43,8 @@ export type LabRequest =
   | { type: 'firmware'; id: string; hex: string }
   /** Whether snapshots carry each board's CPU state (only while the CPU stats view is open). */
   | { type: 'details'; status: boolean }
+  /** Virtual joystick controls held down (keymapDriver.ts), for every board's buttons. */
+  | { type: 'controls'; controls: number }
 
 /** Firmware worker → UI. */
 export type LabReply = { type: 'snapshot'; snapshot: LabSnapshot; droppedFrames: number; running: RunState }
@@ -99,6 +101,8 @@ let firmwareWindowCycles = 0
 const renderers = new Map<string, MessagePort>()
 /** New chain waiting for the steps in flight to finish (their boards still use the old chain). */
 let pendingRewire: RuntimeProgram[] | null = null
+/** Virtual joystick controls held down: new boards get them at once. */
+let controls = 0
 
 const post = (id: string, message: BoardRequest, transfer: Transferable[] = []) => workers?.get(id)?.postMessage(message, transfer)
 /** A copy of the boards' source for one board worker, and its buffers to transfer. */
@@ -234,6 +238,7 @@ const createBoardWorker = (program: RuntimeProgram): Worker => {
   }
   const [source, transfer] = sourceBuffers(program)
   worker.postMessage({ type: 'start', config: program, driver: driverName, source } satisfies BoardRequest, transfer)
+  if (controls) worker.postMessage({ type: 'controls', controls } satisfies BoardRequest)
   return worker
 }
 
@@ -402,6 +407,10 @@ scope.onmessage = ({ data: message }) => {
     case 'details':
       withStatus = message.status
       if (withStatus) requestSnapshot(true)
+      break
+    case 'controls':
+      controls = message.controls
+      for (const program of programs) post(program.id, { type: 'controls', controls })
       break
     case 'ack':
       awaitingAck = false

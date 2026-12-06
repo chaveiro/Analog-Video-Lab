@@ -1,6 +1,6 @@
 ---
 name: avl-board-firmware
-description: "Use when adding, importing, documenting or validating a hardware board or a firmware project for the Analog Video Lab: hardware/<id>/board.json + README, firmware/<folder>/firmware.json + README, the schemas, folder rules, build tools (avra build.py, EEPROM images), reading schematics and HEX-only firmware, reconstructing sources, deciding whether the web needs a new MCU profile / board driver / video driver / audio driver, emulator timing facts firmware relies on, and headless validation (parity, timelines, TV lock, decoded PNG frames). Boards today: V41, V5, V6, CV11 (AT90S1200 + 4051), Phasor (ATmega88 DACs), AVR NTSC (ATmega16 + 74LS195 ring counter, NTSC); firmware: V41 encoder+decoder, overlay, CV11 encoder+decoder, Phasor, AVR NTSC palette."
+description: "Use when adding, importing, documenting or validating a hardware board or a firmware project for the Analog Video Lab: hardware/<id>/board.json + README, firmware/<folder>/firmware.json + README, the schemas, folder rules, build tools (avra build.py, EEPROM images), reading schematics and HEX-only firmware, reconstructing sources, deciding whether the web needs a new MCU profile / board driver / video driver / audio driver / keymap driver, emulator timing facts firmware relies on, and headless validation (parity, timelines, TV lock, decoded PNG frames). Boards today: V41, V5, V6, CV11 (AT90S1200 + 4051), Phasor (ATmega88 DACs), AVR NTSC (ATmega16 + 74LS195 ring counter, NTSC), AVR TV Game (ATmega168, two resistors, joypad); firmware: V41 encoder+decoder, overlay, CV11 encoder+decoder, Phasor, AVR NTSC palette, AVR TV Game (Tetris, Snake)."
 ---
 
 # Boards and firmware projects (Analog Video Lab)
@@ -29,12 +29,15 @@ generic profile or driver, never as a special case.
 
 | Field | Supported values (registries in `web/src`) |
 |---|---|
-| firmware.json `mcu` | `AT90S1200`, `ATmega88`, `ATmega16` (`avr-emulator/mcu.ts` profiles) |
+| firmware.json `mcu` | `AT90S1200`, `ATmega88`, `ATmega16`, `ATmega168` (`avr-emulator/mcu.ts` profiles) |
 | firmware.json `input` | `source`, `none` (board makes its own video), `tv1`..`tv5`, another program id |
 | firmware.json `output` | `tv1`..`tv5`, unique; 1–5 programs |
 | board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-avr-ntsc` (PORTA-direction luma ladder + 74LS195 ring-counter colour phases gated by DDRA, OC1A sync; generator; `levelWave`), `dac-phasor` (PORTD nibble DACs alternated by Timer1 OC1A / OC1B; generator) (`board-driver/boardDrivers.ts`) |
 | board.json `videoDriver` | `pal`, `ntsc` (NTSC-M: avr-ntsc) (`video-driver/videoDrivers.ts`; generator boards are decoded by the composite receiver); `vga` named but not implemented (loading fails with a clear error) |
 | board.json `audioDriver` | `none`, `spectralInversion-cv11`, `spectralInversion-v6`, `r2rDac-phasor` (generator) (`audio-driver/audioDrivers.ts`) |
+| board.json `keymapDriver` | `none` (default), `buttons-to-gnd` (push-to-make to GND, pins `button<Name>` dir in, pull-up = PORTx bit) (`keymap-driver/keymapDrivers.ts`) |
+| firmware.json `keymap` / `keys` | port of a board button → joystick control (`up down left right a b start select`); `keys`: control → `KeyboardEvent.code` (default arrows, KeyZ, KeyX, Enter, ShiftRight) |
+| board.json pin `ohms` | series resistor into the video output, required on the pins `resistor-sum` handles (`syncOut`, `videoOut`) |
 | board.json mux `signal` | `video`, `black`, `invertedBurst`, `invertedVideo`, `sync`, `levelDac` (+ `dac` bits / volts) (`board-driver/mux4051.ts`) |
 | board.json pin `signal` | any camelCase name, but each must be handled: emulator (`crystalIn`, `crystalOut`, `vcxoPull`), the board driver's `signals` (mux-4051: selects, `syncComparatorPlus/Minus`, `syncLine`, `whiteLevel`, observed `clamp`, `dataWindow`, `scartSwitch`, `vcxoLocked`) or the audio driver's controls |
 
@@ -50,12 +53,15 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
   interrupt extra cycles, EEPROM read stall. Peripherals the profile cannot describe yet are added to
   `avrBoard.ts` generically (keyed by the profile), not per firmware.
 - **New output stage** (how MCU pins become video) → a board driver in `board-driver/` implementing
-  `BoardDriver` (`create(wiring, mcu)` → `active`, `watchedPorts`, `watchesTimers`, `writeDelayCycles`,
+  `BoardDriver` (`create(wiring, mcu)` → `active`, `watchedPorts` (bit masks per port), `watchesTimers`, `writeDelayCycles`,
   `output(state)`, `channel()`; `signals`; `generator` if it makes the whole composite; optional `comparator` /
   `digitalInput` for board inputs, against the video driver's `levels`). It may only output board output codes
   (`OUTPUT` in `board-driver/boardOutput.ts`, incl. `levelDac` / `levelPair` / `levelWave`); a driver that depends on pin directions sets `watchedDdrs`, one that follows a slow timer pin `edgePins`.
 - **New sound circuit** → an audio driver (`controls` = board signals as bits, `createProcessor()` integrating its
   RC network exactly between control changes; `generator` if it ignores the input).
+- **New button wiring** (buttons to VCC, a matrix, a shift-register pad) → a keymap driver in `keymap-driver/`
+  (`signal(name)` for its button signals, `pinLevel(pressed, pullUp)`); the firmware maps its ports to the standard
+  joystick controls, never to keys directly (the keyboard and the planned touch joystick both press controls).
 - **New standard** → a composite one (as NTSC: `video-driver/ntsc/ntscStandard.ts` + `ntscDriver.ts`) is a
   `CompositeStandard` data file + `createCompositeDriver`; another kind (e.g. VGA, placeholder `vga/vgaDriver.ts`)
   implements `VideoStandardDriver` (VGA also needs a multi-channel board output).
@@ -80,7 +86,9 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
   TV Cabo), `cv11` (AT90S1200 + 4051 on PD2-PD4, fixed crystal, MCU-switched audio; Cabovisão), `phasor` (ATmega88
   at 4 × fsc, two PORTD nibble DACs + diode-gated followers, PORTC sound DAC; no video input), `avr-ntsc` (ATmega16 at
   4 × NTSC fsc, PORTA-direction luma ladder, 74LS195 ring-counter phases gated by PA4-PA7 (wired as built, from the
-  author's photos: the schematic draws them reversed), OC1A sync; no video input, no sound; NTSC).
+  author's photos: the schematic draws them reversed), OC1A sync; no video input, no sound; NTSC), `avr-tv-game`
+  (ATmega168 at 20 MHz, PD7 picture 450R + PB0 sync 900R into 75R: `resistor-sum`; six buttons PC0-PC5 to GND:
+  `buttons-to-gnd`; no video input, no sound; monochrome PAL).
 - Equivalent wiring: a firmware's mux select pins are accepted on another board when every mux signal of its own
   board has the same port value there (V41 firmware on V5 / V6).
 - Signal names are per circuit, not per meaning: similar names on different boards may be different controls
@@ -142,6 +150,12 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
   registers; a `TCNT1` write takes effect at the end of the 2-cycle store; OCR1A / OCR1B are double buffered (taken at
   BOTTOM), ICR1 is not. ATmega16: Timer1 compare / overflow interrupts at their cycle; SLEEP idle wakes 4 cycles
   after the interrupt (the avr-ntsc ISR is always entered from sleep: no latency jitter).
+- Timer1 CTC (mode 4) and normal mode count with compare-A / overflow interrupts (ATmega168); TCNT1 reads give the
+  count at the read cycle, so ISR jitter correction (AVR TV Game: leave CTC, read TCNT1L, 2-4 cycles on its low
+  bits, CTC again) works. A CTC TOP written below the count is not modelled.
+- Buttons: `PINx` of keymap ports reads the keymap driver (pressed / pull-up) at the read cycle; headless, press with
+  `runtime.setControls(bits)` between steps (`RuntimeProgram.keymap` from firmware.json `keymap`, control index =
+  `controlIndex(name)`).
 - Colour hue checks: decode the board's picture and compare it with the author's photos column by column; a
   mirrored set of hues (complementary colours on the V axis, U-axis hues right) means the subcarrier phases are
   wired the other way round (avr-ntsc: the schematic's QA..QD order was reversed as built).
@@ -158,7 +172,8 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
 
 - Run with Node's type stripping: a bench dir with a `node_modules` symlink to `web/node_modules`,
   `{"type":"module"}` and a resolve hook adding `.ts` to relative imports
-  (`node --import ./hooks.mjs bench.ts`); import the lab modules by absolute path.
+  (`node --import ./hooks.mjs bench.ts`); import the lab modules by absolute path. Simplest: run from `web/` with
+  `node --import ./tests/hooks.mjs /tmp/bench.ts`.
 - `createLabRuntime(programs, palDriver)` with `boardWiring(board, audioDriver.controls)`, step 400 000 cycles per
   frame, `snapshot()` → per board `timeline` (frame positions, codes, levels, `pair`, `clock`, `seam`), `audio`,
   `status`. Learn a firmware's timing from its timeline (writes per line, relative to 0H at 1.5 µs from the line
@@ -169,7 +184,9 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
   sync slice; lock loss with `rt.loadFirmware(id, hex)` (e.g. a tiny pass-through program) and back; several
   `startPhase` values; for generator boards also line / field sync spacing in the timeline and vertical lock over
   snapshots taken at many seam positions.
-- **Parity:** after any emulator / board-driver change, the 4051 boards (V41 enc → dec, CV11 enc → dec, V41 on V6)
+- **Parity:** after any emulator / board-driver change, `npm test` (web/) must stay OK: every repository chain
+  (incl. avr-ntsc on NTSC and avr-tv-game with a Down press) is hashed; only reviewed, intended changes go to
+  `npm run test:update`. The 4051 boards (V41 enc → dec, CV11 enc → dec, V41 on V6)
   must stay bit-exact over 30 frames (timelines, audio controls, CPU status, write counts) against a baseline saved
   before the change.
 - Firmware with Python tests keeps them green (`python3 firmware/v41-encoder+decoder/tests/run_tests.py quick`).

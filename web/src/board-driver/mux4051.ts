@@ -64,8 +64,8 @@ export const mux4051Driver: BoardDriver = {
     })) ?? []
     const active = select.length > 0 && select.every((bit) => bit !== null)
     const watchedPorts = new Uint8Array(ports.length)
-    for (const bit of select) if (bit) watchedPorts[bit.index] = 1
-    for (const channel of channels) for (const bit of channel.dac?.bits ?? []) if (bit) watchedPorts[bit.index] = 1
+    for (const bit of select) if (bit) watchedPorts[bit.index] |= bit.mask
+    for (const channel of channels) for (const bit of channel.dac?.bits ?? []) if (bit) watchedPorts[bit.index] |= bit.mask
     const bitHigh = (bit: { index: number; mask: number } | null) => bit !== null && (ports[bit.index] & bit.mask) !== 0
 
     const channel = () => {

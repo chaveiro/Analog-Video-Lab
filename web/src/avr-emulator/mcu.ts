@@ -34,9 +34,12 @@ export type Timer0Profile = {
 /**
  * 16-bit Timer1 output compare waveforms (OC1A / OC1B), for boards that use the timer outputs. Registers are the
  * low bytes (high byte = low + 1, written through the shared TEMP register: high byte first). The emulator models
- * the fast PWM modes (WGM 14: TOP = ICR1, 15: TOP = OCR1A) at the CPU clock; other modes leave the pins to PORTx.
- * In those modes OCR1A / OCR1B are double buffered (a write while the timer runs takes effect at BOTTOM), ICR1 is not;
- * `interrupts` (where the firmware uses them) are raised as the counter reaches the compare values and BOTTOM.
+ * the fast PWM modes (WGM 14: TOP = ICR1, 15: TOP = OCR1A) at the CPU clock, with the output waveforms; in those
+ * modes OCR1A / OCR1B are double buffered (a write while the timer runs takes effect at BOTTOM), ICR1 is not. It also
+ * counts in normal mode (WGM 0) and CTC (WGM 4: TOP = OCR1A, written at once), with no pin outputs (the pins follow
+ * PORTx); a CTC TOP set below the count is not modelled (the counter would run on to 0xFFFF first). TCNT1 reads give
+ * the count. `interrupts` (where the firmware uses them) are raised as the counter reaches the compare values and
+ * BOTTOM (overflow: not in CTC).
  */
 export type Timer1Profile = {
   tccrA: number
@@ -190,7 +193,35 @@ const ATMEGA16: McuProfile = {
   eepromReadStallCycles: 4,
 }
 
-export const MCU_PROFILES: Readonly<Record<string, McuProfile>> = { AT90S1200, ATMEGA88, ATMEGA16 }
+/**
+ * ATmega168: the ATmega88 with 8K words flash and two-word vectors (TIMER1_COMPA 0x16, TIMER1_COMPB 0x18, TIMER1_OVF
+ * 0x1A, TIMER0_COMPA 0x1C, TIMER0_OVF 0x20), Timer1 interrupts in TIMSK1 / TIFR1, sleep enable SMCR.SE (idle: the CPU
+ * halts 4 cycles on waking). Timer2 is not modelled.
+ */
+const ATMEGA168: McuProfile = {
+  ...ATMEGA88,
+  name: 'ATmega168',
+  flashWords: 8192,
+  timer0: {
+    ...ATMEGA88.timer0,
+    overflow: { vector: 0x20, mask: 0x01 },
+    ctc: { register: 0x44, mask: 0x03, value: 0x02, ocr: 0x47, compare: { vector: 0x1c, mask: 0x02 } },
+  },
+  timer1: {
+    tccrA: 0x80,
+    tccrB: 0x81,
+    tcnt: 0x84,
+    icr: 0x86,
+    ocrA: 0x88,
+    ocrB: 0x8a,
+    outputA: 'PB1',
+    outputB: 'PB2',
+    interrupts: { tifr: 0x36, timsk: 0x6f, compareA: { vector: 0x16, mask: 0x02 }, compareB: { vector: 0x18, mask: 0x04 }, overflow: { vector: 0x1a, mask: 0x01 } },
+  },
+  sleep: { register: 0x53, mask: 0x01, wakeCycles: 4 },
+}
+
+export const MCU_PROFILES: Readonly<Record<string, McuProfile>> = { AT90S1200, ATMEGA88, ATMEGA16, ATMEGA168 }
 
 export const mcuProfile = (name: string): McuProfile | undefined => MCU_PROFILES[name.toUpperCase()]
 

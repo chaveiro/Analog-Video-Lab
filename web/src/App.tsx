@@ -12,6 +12,7 @@ import { isCompositeDriver } from './video-driver/videoDriver'
 import { chainTimelines, SOURCE } from './lab/labConfig'
 import { DEFAULT_FIRMWARE, firmwareEntry } from './lab/manifests'
 import { NO_FIRMWARE, storedChain, storedFirmware, useLabRuntime } from './lab/useLabRuntime'
+import { useJoystickKeys } from './lab/useJoystickKeys'
 import { useSourceEncoder } from './lab/useSourceEncoder'
 import {
   DEFAULT_SECTION_ORDER, LINK_AUDIO, LINK_CHAIN, LINK_CLOSED, LINK_FIRMWARE, LINK_FPS, LINK_LAYOUT, LINK_MODE, LINK_OPEN, LINK_ORDER,
@@ -191,6 +192,8 @@ function App() {
   const sourceEncoder = useSourceEncoder()
   const lab = useLabRuntime({ setStatus, uiRate, cpuStats: emulatorOpen && cpuStats, sourcePixelsRef, sourceSignal, connectEncoder: sourceEncoder.connect })
   const { loaded, snapshot, running } = lab
+  // The loaded firmware's buttons, played from the keyboard (firmware.json keymap).
+  useJoystickKeys(loaded?.lab ?? null, lab.setControls)
   /** The boards' standard: the loaded firmware's; without one, the Source TV encoder's (else the default). The TV
    *  screens, the scope and the UI refresh rate use it. */
   const driverName = loaded?.lab.videoDriver ?? sourceView.encoder ?? DEFAULT_VIDEO_DRIVER

@@ -54,6 +54,18 @@
           "propertyNames": { "pattern": "^P[A-G][0-7]$" },
           "additionalProperties": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" }
         },
+        "keymap": {
+          "type": "object",
+          "description": "Ports -> the virtual joystick control that presses the board's button there (a button signal of the board's keymapDriver), e.g. \"PC0\": \"left\". Played from the keyboard: arrows, Z (a), X (b), Enter (start), right Shift (select), unless `keys` says otherwise.",
+          "propertyNames": { "pattern": "^P[A-G][0-7]$" },
+          "additionalProperties": { "enum": ["up", "down", "left", "right", "a", "b", "start", "select"] }
+        },
+        "keys": {
+          "type": "object",
+          "description": "Control -> the key that plays it instead of its default, as a KeyboardEvent.code (the physical key: KeyZ, Digit1, Space, Enter, ArrowUp, ShiftLeft, Numpad8, F2, ...).",
+          "propertyNames": { "enum": ["up", "down", "left", "right", "a", "b", "start", "select"] },
+          "additionalProperties": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$" }
+        },
         "asm": { "type": "string", "description": "Assembler source the HEX is built from (tools/build.py); omit for a firmware kept only as a HEX image." },
         "hex": { "type": "string", "description": "Flash image, Intel HEX, relative to the firmware folder; the web UI loads it from here." },
         "eeprom": {

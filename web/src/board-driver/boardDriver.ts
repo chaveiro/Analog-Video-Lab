@@ -20,6 +20,8 @@ export interface BoardDriver {
   readonly signals: Readonly<Record<string, SignalSupport>>
   /** The board makes its whole composite itself: its output never depends on its video input. */
   readonly generator: boolean
+  /** Its signals' pins need their series resistor in board.json (`ohms`, see resistorSum.ts). */
+  readonly seriesResistors?: boolean
   create(wiring: BoardWiring, mcu: BoardMcu): BoardOutput
   /** The MCU's analog comparator on board signals `plus` / `minus` (e.g. a sync slicer); null if not modelled. */
   comparator?(plus: string, minus: string, levels: VideoLevels): InputSlicer | null
@@ -59,9 +61,10 @@ export type BoardOutputState = { code: OutputCode; level: number; level2: number
 export interface BoardOutput {
   /** The board has an output at all (e.g. its mux select lines are wired); without one nothing is recorded. */
   readonly active: boolean
-  /** Per port index: 1 when a write to it may change the output. */
+  /** Per port index: the bits whose change may change the output (a write leaving them as they were is not
+   *  recorded). */
   readonly watchedPorts: Uint8Array
-  /** Per port index: 1 when a write to its DDR may change the output (pins switched between driven and hi-Z). */
+  /** Per port index: the DDR bits whose change may change the output (pins switched between driven and hi-Z). */
   readonly watchedDdrs?: Uint8Array
   /** The output follows timer waveforms: timer configuration writes may change it. */
   readonly watchesTimers: boolean

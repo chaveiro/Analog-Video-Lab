@@ -129,7 +129,7 @@ export const dacAvrNtscDriver: BoardDriver = {
     const loadBit = resolve('ringLoad')
     const active = syncBit !== null
     const watchedPorts = new Uint8Array(ports.length)
-    for (const bit of [...lumaBits, ...gateBits, syncBit, loadBit]) if (bit) watchedPorts[bit.index] = 1
+    for (const bit of [...lumaBits, ...gateBits, syncBit, loadBit]) if (bit) watchedPorts[bit.index] |= bit.mask
     /** A pin's state from its PORT and DDR bits (not wired: open). */
     const pinState = (bit: { index: number; mask: number } | null) => {
       if (!bit) return PIN_OPEN

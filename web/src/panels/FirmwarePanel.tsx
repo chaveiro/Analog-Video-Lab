@@ -1,6 +1,7 @@
 import { useMemo, useState, type CSSProperties } from 'react'
 import { sameBytes } from '../avr-emulator/avrBoard'
 import { BOARDS, FIRMWARE, firmwareEntry, type FirmwareEntry } from '../lab/manifests'
+import { JOYSTICK_CONTROLS, keyLabel } from '../keymap-driver/keymapDriver'
 import { MAX_EMULATORS, formatClock, orderWithLastLink, resolveChain, resolveLab, tvNumber, type BoardOverrides, type LabProgram, type Severity } from '../lab/labConfig'
 import type { LabRuntimeApi, LoadedFirmware } from '../lab/useLabRuntime'
 import { EepromEditor, FlashImage } from './FirmwareConfig'
@@ -50,6 +51,14 @@ function chainCheck(loaded: LoadedFirmware | null, entry: FirmwareEntry, boards:
   return { allowed: true, title: `Add ${entry.manifest.name} after ${loaded.lab.entry.manifest.name}: its source input is TV${last}, its screens come after it` }
 }
 
+/** The keys that play a program's buttons: `key control (port)`, in keymap order (a line breaks only between keys). */
+const keysList = (program: LabProgram) => {
+  const keyOf = new Map(Object.entries(program.keys).map(([code, control]) => [control, code]))
+  return program.keymap.map(({ port, bit, control }, index) => <span key={`${port}${bit}`}>
+    {`${keyLabel(keyOf.get(control) ?? '')} ${JOYSTICK_CONTROLS[control]} (P${port}${bit})${index < program.keymap.length - 1 ? ',' : ''}`}
+  </span>)
+}
+
 /** Checks of one program on its board: pins (firmware vs board vs MCU) and who handles each board signal. */
 function ProgramCard({ program, onBoardChange }: { program: LabProgram; onBoardChange: (board: string) => void }) {
   const { manifest } = program
@@ -65,6 +74,8 @@ function ProgramCard({ program, onBoardChange }: { program: LabProgram; onBoardC
       <div><dt>Board driver</dt><dd>{program.boardDriver || '—'}</dd></div>
       <div><dt>Video driver</dt><dd>{program.videoDriver || '—'}</dd></div>
       <div><dt>Audio driver</dt><dd>{program.audioDriver}</dd></div>
+      <div><dt>Keymap driver</dt><dd>{program.keymapDriver}</dd></div>
+      {program.keymap.length > 0 && <div><dt>Keys</dt><dd className="fw-keys">{keysList(program)}</dd></div>}
       <div><dt>Flash</dt><dd>{manifest.hex}</dd></div>
       <div><dt>EEPROM</dt><dd>{manifest.eeprom ?? 'erased'}</dd></div>
     </dl>

@@ -72,7 +72,7 @@ export const dacPhasorDriver: BoardDriver = {
     const enableB = resolve('videoEnableB')
     const active = [...bitsA, ...bitsB].every((bit) => bit !== null)
     const watchedPorts = new Uint8Array(ports.length)
-    for (const bit of [...bitsA, ...bitsB, enableA, enableB]) if (bit) watchedPorts[bit.index] = 1
+    for (const bit of [...bitsA, ...bitsB, enableA, enableB]) if (bit) watchedPorts[bit.index] |= bit.mask
     const bitHigh = (bit: { index: number; mask: number } | null) => bit !== null && (ports[bit.index] & bit.mask) !== 0
     /** A DAC on consecutive bits of one port (PD0-3, PD4-7) reads as a shift; otherwise bit by bit. */
     const reader = (bits: readonly ({ index: number; mask: number } | null)[]) => {

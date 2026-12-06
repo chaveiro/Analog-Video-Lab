@@ -29,6 +29,8 @@ export type LabRuntime = {
   snapshot(): LabSnapshot
   setEeprom(id: string, eeprom: Uint8Array): void
   loadFirmware(id: string, hex: string): void
+  /** Virtual joystick controls held down, for every board's buttons. */
+  setControls(controls: number): void
 }
 
 /** Every board in one thread (headless runs and tests); the app runs one worker per board (labWorker.ts). */
@@ -73,5 +75,6 @@ export function createLabRuntime(programs: readonly RuntimeProgram[], driver: Vi
     },
     setEeprom(id, eeprom) { boards.get(id)?.setEeprom(eeprom) },
     loadFirmware(id, hex) { boards.get(id)?.loadFirmware(hex) },
+    setControls(controls) { for (const each of boards.values()) each.setControls(controls) },
   }
 }

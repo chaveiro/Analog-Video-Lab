@@ -49,23 +49,28 @@ A `firmware.json` / `board.json` pair runs with no code change when it only uses
 
 | Manifest field | Supported | Registry |
 |---|---|---|
-| firmware.json `mcu` | `AT90S1200`, `ATmega88`, `ATmega16` | `avr-emulator/mcu.ts` |
+| firmware.json `mcu` | `AT90S1200`, `ATmega88`, `ATmega16`, `ATmega168` | `avr-emulator/mcu.ts` |
 | firmware.json `input` | `source` (the Source TV picture), `none` (the board makes its own video), `tv1`..`tv5` (the program driving that screen), another program's id | `lab/labConfig.ts` |
 | firmware.json `output` | `tv1`..`tv5`, one per program, 1–5 programs | `lab/labConfig.ts` |
-| board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-phasor` (PORTD nibble DACs alternated by Timer1; makes its own composite), `dac-avr-ntsc` (PORTA-direction luma ladder and ring-counter colour phases, OC1A sync; makes its own composite) | `board-driver/boardDrivers.ts` |
+| board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-phasor` (PORTD nibble DACs alternated by Timer1; makes its own composite), `dac-avr-ntsc` (PORTA-direction luma ladder and ring-counter colour phases, OC1A sync; makes its own composite), `resistor-sum` (pins through their series resistors `ohms` into 75R; makes its own composite) | `board-driver/boardDrivers.ts` |
 | board.json `videoDriver` | `pal`, `ntsc` (NTSC-M: the AVR NTSC board); `vga` is named but not implemented yet (a board naming it cannot load) | `video-driver/videoDrivers.ts` |
 | board.json `audioDriver` | `none`, `spectralInversion-cv11`, `spectralInversion-v6`, `r2rDac-phasor` (makes its own sound) | `audio-driver/audioDrivers.ts` |
+| board.json `keymapDriver` | `none` (default), `buttons-to-gnd` (push-to-make buttons to GND, signals `button<Name>`) | `keymap-driver/keymapDrivers.ts` |
+| firmware.json `keymap` / `keys` | ports of the board's buttons → joystick controls `up`, `down`, `left`, `right`, `a`, `b`, `start`, `select`; a control's key as a `KeyboardEvent.code` | `keymap-driver/keymapDriver.ts` |
 | board.json mux input `signal` | `video`, `black`, `invertedBurst`, `invertedVideo`, `sync`, `levelDac` (+ `dac`) | `board-driver/mux4051.ts` (output codes: `board-driver/boardOutput.ts`) |
-| board.json pin `signal` | any name handled by the emulator (`crystalIn`, `crystalOut`, `vcxoPull`), the board driver (mux selects, comparators, digital inputs, observed outputs) or the audio driver | `lab/signals.ts` and each driver's `signals` |
+| board.json pin `signal` | any name handled by the emulator (`crystalIn`, `crystalOut`, `vcxoPull`), the board driver (mux selects, comparators, digital inputs, observed outputs) or the audio driver, or a button of the keymap driver | `lab/signals.ts` and each driver's `signals` |
 
 The Firmware Loader panel checks every manifest against these (pins, signals and their handlers); anything unsupported is
 shown as a warning or, for an unknown MCU / driver / input, an error that blocks loading. To support something
 new, add a generic MCU profile or driver and register it (see [Board drivers](#board-drivers),
-[AVR boards](#avr-boards), [Audio drivers](#audio-drivers), [Signal model](#signal-model-composite-drivers-pal-ntsc)); the
+[AVR boards](#avr-boards), [Audio drivers](#audio-drivers), [Keymap drivers](#keymap-drivers), [Signal model](#signal-model-composite-drivers-pal-ntsc)); the
 boards and firmware of the repository and how to add one are described in
 [hardware/README.md](../hardware/README.md) and [firmware/README.md](../firmware/README.md).
 
 ## Features
+
+A firmware with buttons (firmware.json `keymap`, e.g. the AVR TV Game's joypad) is played from the keyboard as a
+virtual joystick: arrows, Z, X, Enter, right Shift by default (see [Keymap drivers](#keymap-drivers)).
 
 ### Toolbar
 
@@ -191,7 +196,7 @@ Load Firmware):
   white and the panel says
   **Select a firmware**; with one loaded it opens
   on it. Selecting one shows its description and, per program: id, input → TV screen (title), MCU, clock, the
-  chosen board's board, video and audio drivers, flash / EEPROM files, and a **Board** selector (every `hardware/*/board.json`; the firmware's own
+  chosen board's board, video, audio and keymap drivers (and the keys that play its buttons), flash / EEPROM files, and a **Board** selector (every `hardware/*/board.json`; the firmware's own
   board is marked *firmware default*). The checks follow the chosen board:
   - **Pins:** every port the firmware maps (`pins`) against the board's signal on that port and against the MCU
     profile's pins (✓ matches, ⚠ board carries another signal / not wired, ✗ the MCU has no such pin).
@@ -225,7 +230,7 @@ Load Firmware):
 
 ### MCU Emulator panel
 
-- Header: the loaded firmware, its emulators (MCU), its boards' video and audio drivers; **▶ / ⏸ <program>** per program (run /
+- Header: the loaded firmware, its emulators (MCU), its boards' video and audio drivers, the keys of its buttons; **▶ / ⏸ <program>** per program (run /
   pause, state kept; a paused board keeps driving its last mux input, so its screen and trace show that latched input
   over the whole frame), **↺ Reset** (drop every board), **▼ / ▲** (show / hide the status area, hidden by default),
   **×** (close; reopen from ☰).
@@ -541,6 +546,7 @@ sequenceDiagram
 | `encoder` | `MessagePort` | The page's source encoder's frames (`EncodedFrame`: driver, colour mode, composite); the boards get the one of the current signal and driver. |
 | `eeprom` | program id, bytes | Write into the running board's EEPROM (seen on its next EEPROM read). |
 | `firmware` | program id, Intel HEX | Reprogram flash and reset that board (EEPROM kept). |
+| `controls` | control bits (`JOYSTICK_CONTROLS` index) | The virtual joystick controls held down: every board worker gets them (boards created later too). |
 | `rewire` | programs (`RuntimeProgram[]`: the new chains) | Change the chains without a reset (TV order, a removed TV): kept boards get their new input stages, new boards start, removed ones stop. Applied between steps (after the steps in flight). |
 
 The worker answers with `snapshot` messages (`LabSnapshot`: per program id a `BoardSnapshot` – last-frame output
@@ -568,7 +574,7 @@ signal departs from the standard's tolerances, for the warning sign) when either
 | `snapshot` | `until`, `frozen` (paused), `status` (take the CPU state) | Answers with the board's state at the end of the step that reached `until` (when frozen, its latched video input over the whole frame). |
 | `rewire` | `inputStages` | The board's video input now has that many upstream stages (board, CPU and output carry on). |
 | `source` | `pixels` (raster, signal model) or `encoded` (the encoder's frame, Float32Array samples) | The board's video input source (`SourceInput`). |
-| `eeprom` / `firmware` | as from the UI | For that board. |
+| `eeprom` / `firmware` / `controls` | as from the UI | For that board (`controls`: its keymap buttons). |
 
 ### Real-time loop and back-pressure
 
@@ -602,8 +608,8 @@ flash / EEPROM images named in `firmware.json` (bundled as lazy chunks; there is
   V5 / V6; on the CV11 it drives that board's different wiring.
 - **Signals:** every board pin and mux signal must be handled by the emulator (`lab/signals.ts`: crystal, VCXO
   pull), the board driver (`signals` of the driver: mux select lines, the Phasor's DAC bits), the board's video
-  driver or its audio driver. The drivers belong to the board (board.json `boardDriver` / `videoDriver` /
-  `audioDriver`): they model its circuits, so a firmware run on another board gets that board's drivers (e.g. V41
+  driver or its audio driver, or are buttons of its keymap driver. The drivers belong to the board (board.json `boardDriver` / `videoDriver` /
+  `audioDriver` / `keymapDriver`): they model its circuits, so a firmware run on another board gets that board's drivers (e.g. V41
   firmware on a V5 / V6 plays through `spectralInversion-v6`). All boards of a firmware must share the video
   driver (one source feeds them).
 
@@ -632,26 +638,36 @@ black, peak white). `boardDrivers.ts` registers them by the board.json `boardDri
   each pin as driven high / low, pull-up or open; every OC1A edge is recorded (`edgePins`). The network (diodes as
   a diode equation) is solved once per state and cached. Its output is a `levelWave`: the four slot voltages, the
   4-cycle period and where it starts (a DC level when the ring is not shifting or no phase is on). A *generator*.
+- `resistorSum.ts` (`resistor-sum`; AVR TV Game): the pins of its signals (`syncOut`, `videoOut`), each through
+  its series resistor (board.json pin `ohms`), summed into the TV's 75R (a pin driven high 5 V, low 0 V, through
+  25R; an input with its pull-up 5 V through 35K; an open input nothing). The output is a DC level on each port /
+  DDR write. A board pin it handles without `ohms` is a warning. A *generator*.
+
+A driver's `watchedPorts` / `watchedDdrs` are bit masks: a port or DDR write that leaves every watched bit as it was
+is not recorded (the output is not even taken), and the board runtime records a plain output (code and level) only
+when it changes. The AVR TV Game writes its pixels with the whole PORTD (only bit 7 is the picture): about one write
+in ten makes an event.
 
 ### AVR boards
 
 `avr-emulator/avrBoard.ts` runs each program on an [avr8js](https://github.com/wokwi/avr8js) `CPU` with the timing
-of its MCU profile (`avr-emulator/mcu.ts`, keyed by firmware.json `mcu`: AT90S1200, ATmega88, ATmega16):
+of its MCU profile (`avr-emulator/mcu.ts`, keyed by firmware.json `mcu`: AT90S1200, ATmega88, ATmega16, ATmega168):
 
 | Feature | Model |
 |---|---|
-| Flash | Profile size (AT90S1200: 512 words, ATmega88: 4096, ATmega16: 8192); a HEX is programmed over erased flash (`0xFFFF`). |
-| SRAM | Profile size (AT90S1200: none, ATmega88 / ATmega16: 1K with the stack in it). |
-| EEPROM | Profile size (64 / 512 bytes) via `EEAR` (`EEARH` on the ATmega88 / ATmega16) / `EECR` / `EEDR`; a read stalls the CPU 4 cycles. |
+| Flash | Profile size (AT90S1200: 512 words, ATmega88: 4096, ATmega16 / ATmega168: 8192); a HEX is programmed over erased flash (`0xFFFF`). |
+| SRAM | Profile size (AT90S1200: none, ATmega88 / ATmega16 / ATmega168: 1K with the stack in it). |
+| EEPROM | Profile size (64 / 512 bytes) via `EEAR` (`EEARH` on the ATmega88 / ATmega16 / ATmega168) / `EECR` / `EEDR`; a read stalls the CPU 4 cycles. |
 | Timer0 | Counts at CK when its clock select = 1; overflow raises the overflow interrupt; in CTC mode (ATmega88 `TCCR0A` WGM = 2, ATmega16 `TCCR0` WGM01) it counts 0..`OCR0A` and raises the compare-match interrupt as it clears. A `TCNT0` write wins over the count of the writing instruction. |
-| Timer1 | ATmega88 / ATmega16: fast PWM modes 14 / 15 at CK give the OC1A / OC1B waveforms (period, high time, inversion, phase) from the registers (16-bit writes through TEMP); a `TCNT1` write sets the phase from the end of the store; an `ICR1` write keeps the count; OCR1A / OCR1B written while the PWM runs take effect at BOTTOM (double buffered). Where the profile lists them (ATmega16), the compare-A / B and overflow interrupts are raised at their cycle: the next Timer1 event (an enabled interrupt, a buffered value, an edge of a pin the board driver follows) is scheduled and handled once the CPU reaches it. No per-cycle work: board drivers read the waveform. |
+| Timer1 | ATmega88 / ATmega16 / ATmega168: fast PWM modes 14 / 15 at CK give the OC1A / OC1B waveforms (period, high time, inversion, phase) from the registers (16-bit writes through TEMP); a `TCNT1` write sets the phase from the end of the store; an `ICR1` write keeps the count; OCR1A / OCR1B written while the PWM runs take effect at BOTTOM (double buffered). Normal mode (0) and CTC (4, TOP = OCR1A written at once, the count goes on) count too, with no pin outputs; a `TCCR1B` write switching between them keeps the count, and `TCNT1` reads give it (the AVR TV Game's jitter correction). Where the profile lists them (ATmega16, ATmega168), the compare-A / B and overflow interrupts are raised at their cycle (no overflow in CTC): the next Timer1 event (an enabled interrupt, a buffered value, an edge of a pin the board driver follows) is scheduled and handled once the CPU reaches it. No per-cycle work: board drivers read the waveform. |
 | Interrupts | 4-cycle response (avr8js charges 2, 2 added); one more instruction runs after `SEI` / `RETI`. |
-| Sleep | Where the profile has it (ATmega16 `MCUCR.SE`): `SLEEP` halts the CPU (idle) while the timers run on, in steps up to the next timer event; an interrupt wakes it 4 cycles later (then the 4-cycle response). |
+| Sleep | Where the profile has it (ATmega16 `MCUCR.SE`, ATmega168 `SMCR.SE`): `SLEEP` halts the CPU (idle) while the timers run on, in steps up to the next timer event; an interrupt wakes it 4 cycles later (then the 4-cycle response). |
 | Hardware stack | AT90S1200: profile depth (3 return addresses); a 4th `RCALL` / interrupt drops the oldest (counted as overflow). |
 | Watchdog | `WDTCR` / `WDTCSR` enable + prescaler, 15 / 16 ms base timeout; a timeout resets the core (counted). |
-| Ports | Every port of the profile (AT90S1200: PORTB, PORTD; ATmega88: PORTB, PORTC, PORTD; ATmega16: PORTA–PORTD); every write is counted. A write to a port (or, if the board driver says so, a DDR) the board driver watches records the board output (the board signal on the selected mux channel and its volts for `levelDac`, the Phasor's level pair, the AVR NTSC's level wave) and the time. |
+| Ports | Every port of the profile (AT90S1200: PORTB, PORTD; ATmega88 / ATmega168: PORTB, PORTC, PORTD; ATmega16: PORTA–PORTD); every write is counted. A write to a port (or, if the board driver says so, a DDR) the board driver watches records the board output (the board signal on the selected mux channel and its volts for `levelDac`, the Phasor's level pair, the AVR NTSC's level wave) and the time. |
 | Comparator | `ACSR.ACO` = the video driver's comparator for the board signals on AIN0 / AIN1 (`syncComparatorPlus` / `Minus`: the sync slicer) on the composite at the board's video input, at the board's time. |
 | Digital inputs | `PINx` bits of input pins whose board signal the video driver models (V5 / V6 `syncLine`, `whiteLevel`). |
+| Buttons | `PINx` bits of the firmware's `keymap` ports: an input reads the button through the keymap driver (pressed or not, its pull-up = the PORTx bit); a pin made an output reads its latch. |
 | Clock | Each board keeps its own time: crystal error plus a ±40 ppm VCXO pull if the board wires `vcxoPull`, and a start phase per program (the first two from `firmware/v41-encoder+decoder/sim/harness.py`), so a downstream board really has to lock to its input. |
 
 All boards share one source time axis (the cable). Each step advances source time by exactly the requested
@@ -718,6 +734,28 @@ headless with the CV11 pair: a 1 kHz tone comes
 out of the encoder at 14.6 kHz only (the 1 kHz tone is gone) and out of the decoder at 1 kHz, −2.4 dB, flat
 within 1 dB from 300 Hz to 10 kHz (the mirror image 26 dB below it at 1 kHz); about 3–4% of a core per encoder +
 decoder path (32× oversampling cost 7%; rounding the switch times to 4× samples gave tones at 4.5 kHz ± f).
+
+### Keymap drivers
+
+A board's buttons are pressed through the lab's **virtual joystick**: the standard controls `up`, `down`, `left`,
+`right`, `a`, `b`, `start`, `select` (`JOYSTICK_CONTROLS` in `src/keymap-driver/keymapDriver.ts`, one bit each). The
+keyboard plays them now; an on-screen touch joystick (planned) will press the same controls, so neither needs to know
+the board.
+
+- **Board** (board.json `keymapDriver`, default `none`): the driver (`KeymapDriver`) says which board signals are its
+  buttons (`signal(name)`) and models how a pressed button reaches its pin (`pinLevel(pressed, pullUp)`).
+  `keymapDrivers.ts` registers them: `buttonsToGnd.ts` (`buttons-to-gnd`; AVR TV Game): push-to-make buttons from
+  the pins to GND, signals `button<Name>`: pressed reads 0, released reads the pull-up (the PORTx bit).
+- **Firmware** (firmware.json `keymap`): its ports → controls (`"PC0": "left"`); `resolveLab` checks that each port is
+  a button of the board's keymap driver. Default keys (`DEFAULT_KEYS`, as `KeyboardEvent.code`, the physical key
+  whatever the layout): arrows, `KeyZ` (a), `KeyX` (b), `Enter` (start), `ShiftRight` (select); `keys` gives another
+  (`"a": "Space"`). The Firmware Loader card and the MCU Emulator header list the keys.
+- **Keyboard** (`lab/useJoystickKeys.ts`): while a loaded program has a keymap, the page's key presses of its keys (not
+  in form fields or sliders, no Ctrl / Alt / Meta) are held as control bits and posted on each change (`controls`
+  to the firmware worker, then to every board worker); mapped keys do not scroll the page, and every key is released
+  when the page loses focus or the firmware changes.
+- **Board runtime** (`avrBoard.ts`): `PINx` reads of the keymap ports go through `pinLevel` with the controls held at
+  that moment (a pin made an output reads its latch).
 
 ## Signal model (composite drivers: PAL, NTSC)
 
@@ -922,6 +960,7 @@ web/
    │  ├─ signals.ts          signal roles; the signals the emulator handles itself
    │  ├─ useLabRuntime.ts    hook: load firmware, drive the firmware worker, snapshots
    │  ├─ useSourceEncoder.ts hook: the page's source encoder (encoderWorker.ts) and its subscribers
+   │  ├─ useJoystickKeys.ts  hook: the keyboard as the virtual joystick (keymap keys held → control bits)
    │  └─ useLabAudio.ts      hook: source audio through the audio drivers per TV screen (Web Audio graph)
    ├─ math.ts               clamp, round (display)
    ├─ uiRate.ts             UI refresh rate: the standard's field / frame rate or a fixed one
@@ -942,6 +981,7 @@ web/
    │  ├─ mux4051.ts          4051 boards: mux input names, select lines → output code / DC level, board inputs
    │  ├─ dacPhasor.ts        Phasor: PORTD nibble DACs alternated by Timer1 OC1A / OC1B
    │  ├─ dacAvrNtsc.ts       AVR NTSC: luma ladder, ring-counter colour phases gated by DDRA, OC1A sync (level waves)
+   │  ├─ resistorSum.ts      AVR TV Game: pins through their series resistors (board.json ohms) into 75R
    │  └─ boardDrivers.ts     drivers by board.json name
    ├─ audio-driver/
    │  ├─ audioDriver.ts      audio driver interface
@@ -952,8 +992,12 @@ web/
    │  ├─ audioDrivers.ts     drivers by board.json name
    │  ├─ audioStage.ts       messages / options shared by the worklet and the UI
    │  └─ audioWorklet.ts     AudioWorklet: a TV screen's audio through its path's drivers
+   ├─ keymap-driver/
+   │  ├─ keymapDriver.ts     keymap driver interface, joystick controls, default keys, key labels
+   │  ├─ buttonsToGnd.ts     push-to-make buttons to GND (AVR TV Game)
+   │  └─ keymapDrivers.ts    drivers by board.json name
    ├─ avr-emulator/
-   │  ├─ mcu.ts              MCU profiles (AT90S1200, ATmega88, ATmega16: sizes, I/O map, ports, timers, sleep, timing)
+   │  ├─ mcu.ts              MCU profiles (AT90S1200, ATmega88, ATmega16, ATmega168: sizes, I/O map, ports, timers, sleep, timing)
    │  ├─ avrBoard.ts         one board: AVR core + board driver + wiring + driver inputs, output history, snapshots
    │  ├─ eventLog.ts         output history in typed columns, frame timelines (with the output in force at the seam)
    │  ├─ labRuntime.ts       every board in one thread (headless), snapshot types
@@ -990,7 +1034,8 @@ web/
 - **Checks:** `npx tsc -b`, `npm run lint` and `npm test` must pass. Component files export only components (React fast refresh);
   shared helpers live in plain `.ts` modules.
 - **Regression test** ([tests/regression.ts](tests/regression.ts), Node ≥ 22.18, no browser): the repository's
-  firmware chains (V41 and CV11 encoder + decoder, overlay, Phasor, Phasor + overlay, AVR NTSC on the NTSC driver) run headless on their
+  firmware chains (V41 and CV11 encoder + decoder, overlay, Phasor, Phasor + overlay, AVR NTSC on the NTSC driver, the
+  AVR TV Game's menu with Down pressed on the virtual joystick) run headless on their
   board.json boards for a few frames; the boards' snapshots and everything the PAL driver makes of them (TV frames in
   every view, lock notes, scope samples, positions, board input voltages) are hashed and compared with
   `tests/regression.json`; so are the video drivers on their own, PAL and NTSC (`ntsc/` keys): line zones and
