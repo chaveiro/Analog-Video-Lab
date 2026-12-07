@@ -109,6 +109,15 @@ Load Firmware):
   - **Model** (default, dimmed): the lab's signal model of the boards' standard (the loaded firmware's, its source-side
     board's in a chain of several standards, each other board taking the picture on its own raster; PAL without
     one), with picture luminance and the standard's real subcarrier frequency (`283.75` periods per line for PAL). The scope is a sample plot of that model trace, so it can be dense: zoom to the burst and the canvas still samples the visible trace points. Its model burst is visual timing data, not studio chroma encoding.
+    **Why it is faster:** nothing is encoded or decoded. The boards' inputs read the model's voltage at any instant
+    (sync, blanking, picture luminance) straight from the source raster, and the TV screens of 4051 boards are drawn
+    from the mux timelines by copying the source pixels the mux passes (black, sync and inverted levels drawn
+    directly; colour from the RGB pixels). With an encoder, each new source frame is encoded once (about 50 ms in
+    colour, 33 ms in B&W on the development VM) and every TV screen decodes its composite with the composite receiver
+    (about 20–30 ms each). **What it leaves out:** the picture carries no real chroma (only the model burst), so there
+    is no cross-colour, dot crawl or luma / chroma bleed, no hue or saturation effect of a scrambled or inverted
+    carrier, and no TV decoder locking to a burst: use **PAL** / **NTSC** to see what a real TV shows. Model is enough
+    for the 4051 boards to lock and switch (their sync and luminance timing is right).
   - **PAL** / **NTSC**: that standard's encoder, a studio encoder (`composite/compositeEncoder.ts`, below), chosen
     on its own: the source is sampled on its raster (PAL 720×576, NTSC 720×480) and the Source TV shows that composite
     as a colour TV of the same standard decodes it (the composite receiver, in its own render worker; the player plays
@@ -125,7 +134,8 @@ Load Firmware):
 - **One TV screen per firmware program** (`tv1`..`tv5`, in screen order), titled from the program's `outputName`
   (e.g. *Encoded* / *Decoded* for the V41 or CV11 encoder + decoder, *Overlay*, *Phasor*). Each picture is rebuilt only from
   the mux switching of the boards on its signal path (from the source to that program), or, for a board that makes
-  its own signal (the Phasor), decoded from its composite by a colour PAL receiver model. It shows STANDBY
+  its own signal (the Phasor, the AVR NTSC, the AVR TV Game) and the screens after it, decoded from its composite by
+  a colour TV receiver (the screen's **Model / PAL** or **Model / NTSC** button, below). It shows STANDBY
   until the program drives a connected mux input. In **TV** view, when the receiver has no vertical lock (field sync not
   standard, e.g. the encoded signal), the picture rolls under a 10 s countdown (**Lost Sync N s**); the picture keeps
   rendering, and the warning sign (below) says how the lock stands.
@@ -143,7 +153,18 @@ Load Firmware):
   turns it on). Boards without audio (V41,
   overlay) shows no button and the Source TV is always heard (also after an audio firmware muted it).
 - Per panel: **TV / Raw** (visible picture, or all 625 lines including sync, burst and VBI, interlaced) and
-  **Color / B&W**; on a TV screen **▶ / ⏸** runs or pauses its program's MCU core alone (cyan ⏸ while it runs; the
+  **Color / B&W**; on a TV screen whose signal a board makes (a generator board on its path: Phasor, AVR NTSC, AVR TV
+  Game, and the screens it feeds), **Model / PAL** (**Model / NTSC** on an NTSC board) picks the TV receiver:
+  - **Model** (default): the digital model receiver (`composite/modelReceiver.ts`, [below](#signal-model-composite-drivers-pal-ntsc)):
+    the picture worked out from the boards' output timelines (spans of constant value, exact one-period windows), as an
+    ideal digital decoder: the same syncs, lock, burst, colour and PAL delay line, but no cross-colour, dot crawl or
+    filter ringing, and a picture without colour (no burst) as sharp as the board's switches. About 2–4 times faster
+    (e.g. AVR TV Game 6 ms instead of 20–50 ms a frame, Phasor 11–13 ms instead of 30–40 ms on the development VM).
+  - **PAL** / **NTSC** (pressed): the exact receiver (`composite/compositeReceiver.ts`): the composite sampled at 4 ×
+    fsc and decoded as a TV does (comb / notch, chroma low-pass, cross-colour): what a real TV shows.
+  Screens fed by 4051 boards only follow the Source TV's **Model / PAL / NTSC** instead (no button). Session only (in
+  a page link: `view=<program>:tv-color-exact`).
+  On a TV screen **▶ / ⏸** runs or pauses its program's MCU core alone (cyan ⏸ while it runs; the
   toolbar and the MCU Emulator panel run them all); **⛶** (or a double-click on a TV screen or bitmap source) shows it full screen, double-click again or Esc leaves; **×** closes it. A panel is never taller than
   the window below where the video row starts (the top bar, toolbar and any panel above it are measured as they
   change; at least 40% of the window): in a wide cell (e.g. a single screen in a large window) it is narrowed to fit
@@ -321,8 +342,8 @@ Load Firmware):
   - `open=<names>`: the panels shown, `firmware`, `emulator` (or `mcu`), `scope`, `source` (the Source TV and its
     controls), `documentation` (or `docs`), `about`, `all` (the first four) or `none`. Without it a firmware link
     shows only the TV screens, any other link every panel.
-  - `closed=<program id>,...` TV screens hidden with their toolbar TV button; `view=<program id>:<tv|raw>-<color|bw>,...` TV
-    views; `audio=<source|program id|none>` the panel heard; `source=<url>` the source link (left out while the Source TV is unloaded: closed, with no firmware taking the
+  - `closed=<program id>,...` TV screens hidden with their toolbar TV button; `view=<program id>:<tv|raw>-<color|bw>[-exact],...` TV
+    views (`-exact`: the exact PAL / NTSC receiver instead of Model); `audio=<source|program id|none>` the panel heard; `source=<url>` the source link (left out while the Source TV is unloaded: closed, with no firmware taking the
     source; neither is it then the heard panel; a link without it loads no source: the Source TV says NO SOURCE until
     one is picked); `layout=<sections>` the
     page panels' order (`firmware,emulator,videos,scope`); `fps=<n>` the UI refresh rate (50, 59.94 or 60: the field rate; 25, 29.97 or 30: the
@@ -421,17 +442,20 @@ Step by step:
 
 A board that makes its own signal (`input: "none"`, board driver `generator`, e.g. the Phasor) has no steps 1–5:
 its board driver records the DAC levels it outputs (`levelPair`: two levels alternated by Timer1 at the colour
-subcarrier), and its TV screen is decoded from that composite by the composite receiver (`compositeReceiver.ts`: sync
-separation, burst-locked colour, PAL delay line) instead of from the source raster. The AVR NTSC board (ATmega16,
-`dac-avr-ntsc`) does the same in NTSC: its output is a `levelWave` (the four voltages of its ring counter's states,
-one CPU cycle each).
+subcarrier), and its TV screen is decoded from that composite by a TV receiver instead of from the source raster:
+the digital model receiver (`modelReceiver.ts`, the screen's **Model**) or the exact one (`compositeReceiver.ts`, its
+**PAL** / **NTSC**), both with sync separation, burst-locked colour and the PAL delay line. The AVR NTSC board
+(ATmega16, `dac-avr-ntsc`) does the same in NTSC: its output is a `levelWave` (the four voltages of its ring
+counter's states, one CPU cycle each).
 
 ```mermaid
 flowchart TD
   PH["Phasor ATmega88<br/>flash.hex + EEPROM"] -->|"OUT PORTD · Timer1 OC1A / OC1B"| DAC["dac-phasor board driver<br/>level pairs"]
   PH -->|"OUT PORTC"| SND["r2rDac-phasor<br/>sound"]
-  DAC -->|"composite"| RX["compositeReceiver.ts<br/>sync · burst · U/V · delay line"]
-  RX --> TV["Phasor picture + trace"]
+  DAC -->|"output timeline"| MRX["modelReceiver.ts (Model)<br/>spans · one-period windows"]
+  DAC -->|"composite samples"| RX["compositeReceiver.ts (PAL)<br/>sync · burst · U/V · delay line"]
+  MRX --> TV["Phasor picture + trace"]
+  RX --> TV
 ```
 
 ## Architecture
@@ -491,7 +515,7 @@ flowchart LR
   mux switches of every board upstream of it for that span (its video input), so the boards of a chain run in
   parallel, each a step behind the board feeding it.
 - **renderWorker.ts (one per TV screen):** draws the end of its chain with the boards' video driver
-  (`drawFrame`) on an OffscreenCanvas transferred from the panel. Mux timelines reach it directly from the firmware
+  (`drawFrame`, with the screen's view: TV / raw, colour / B&W, Model / exact receiver) on an OffscreenCanvas transferred from the panel. Mux timelines reach it directly from the firmware
   worker over a `MessageChannel`, bypassing the UI thread; draws are coalesced so a late draw renders the newest
   frame, never a backlog. While its canvas is off screen (an `IntersectionObserver` in the panel sends `visible`)
   it draws nothing; back on screen it draws the latest frame at once. A picture without vertical hold rolls on in
@@ -781,7 +805,10 @@ only the standard:
 | `compositeEncoder.ts` | the standard's encoder (a studio encoder): the raster as the composite at 4 fsc |
 | `syncSeparator.ts` | the TV screens' sync separator (real-TV `receiver` ranges) and the compliance check (the standard's tolerances) |
 | `muxSync.ts`, `muxRenderer.ts` | TV screen of board chains on the source |
-| `compositeReceiver.ts` | TV screen of chains with a generator board, and of every chain on the encoded source (Source TV on PAL; decoded from the voltage) |
+| `compositeReceiver.ts` | TV screen of chains with a generator board (a screen's exact **PAL** / **NTSC** receiver), and of every chain on the encoded source (Source TV on PAL; decoded from the voltage) |
+| `modelReceiver.ts` | TV screen of chains with a generator board, digital (a screen's **Model**): from the output timelines |
+| `chainSpans.ts`, `spanWindow.ts` | the model receiver's signal: a chain's spans of constant value (mean level, subcarrier component) and exact windows over them |
+| `frameLock.ts`, `receiverCommon.ts` | shared by both receivers: fields, vertical hold and the line each screen row shows; burst gate, ACC and colour killer constants |
 | `verticalHold.ts` | the TV's vertical oscillator (picture roll), shared by both screens |
 | `compositeDriver.ts` | builds the driver from a standard |
 
@@ -853,8 +880,8 @@ EBU bars come back exact and the picture is standard (no warning sign); a 4 MHz 
 a notch decoder, as on a real PAL TV. Cost: about 50 ms a colour frame (33 ms B&W) on the development VM, once per
 source frame in the page's encoder worker (the screens decode it, about 30 ms each).
 
-**Composite receiver** (`video-driver/composite/compositeReceiver.ts`): a chain with a generator stage (a board that makes its whole
-signal, e.g. the Phasor) is decoded from the voltage, as a colour TV does, instead. The frame is sampled at 4 ×
+**Composite receiver** (`video-driver/composite/compositeReceiver.ts`, the exact receiver): a chain with a generator stage (a board that makes its whole
+signal, e.g. the Phasor) on a screen set to **PAL** / **NTSC** is decoded from the voltage, as a colour TV does, instead. The frame is sampled at 4 ×
 the subcarrier (1135 samples a line) on the board's clock (in the middle of its cycles); the shared sync separator
 finds the line syncs and the field syncs (groups of broad pulses): a field sync half a line off the
 line syncs is a second (interlaced) field, fields that all start on a line (the Phasor's 312-line fields) are shown
@@ -890,6 +917,37 @@ shows picture lines 23–310 of the fields from their field syncs and each line 
 shows the frame as recorded (B&W: the composite, colour: the decoded picture). About 15–20 ms to decode a frame and
 3 ms to draw it (cached for redraws of the same frame; a row showing the same line as the one above, as with
 line-doubled progressive fields, is copied).
+
+**Model receiver** (`video-driver/composite/modelReceiver.ts`, a generator chain's screen on **Model**, the default):
+the same TV worked out digitally from the boards' output timelines, with no sampling and only the filter a TV cannot
+do without. It shares the sync separator, the frame lock (`frameLock.ts`: fields, vertical hold, the line each row
+shows) and the burst / ACC / colour killer settings (`receiverCommon.ts`) with the exact receiver.
+
+1. **Spans** (`chainSpans.ts`): the generator's output timeline, unwrapped from the seam as above, becomes runs of
+   constant value, each with its mean level and its own subcarrier component (complex, on one time axis), then goes
+   through every board stage after it (passed, mirrored or replaced, as `stageVoltage`). By output code (`spanOf`): a
+   DC level (`levelDac`, the fixed 4051 inputs) has no component; a periodic output (`levelPair`, `levelWave`) has its
+   mean and the Fourier component of its wave at the subcarrier when its period is a whole number of subcarrier
+   periods. The subcarrier is the generator's own when its clock is a 4 × fsc one (within 0.1 %: the Phasor's
+   crystal), else the standard's.
+2. **Syncs** on the span levels, sliced as the exact receiver does, with a sync separator's integration: dips
+   below the slice shorter than 1 µs are no pulses, rises shorter than 0.5 µs do not end one.
+3. **Windows** (`spanWindow.ts`): prefix integrals of the spans (∫ level, ∫ level·e^(−jωt), ∫ component) give the
+   exact mean and subcarrier component of any window in a few operations. Per line, over the 7-period burst gate: the
+   back-porch clamp and the burst (reference, V switch, ACC, colour killer as the exact receiver; the burst length
+   for the warning sign from one-period windows).
+4. **Picture:** a frame with colour shows each pixel as the one-period window round it (luma its mean, U / V its
+   component against the reference; with PAL's V switch the delay line averages each line's U / V with the line
+   before's): a carrier made by switching DC levels faster than the subcarrier (the Phasor writes a DAC level every
+   board cycle, 4 × fsc) and one recorded as a wave read alike. A frame without colour (no burst: the AVR TV Game)
+   shows each pixel's span level, as sharp as the board's switches. Rows split at line syncs (raw view), and a
+   line's windows are kept for the next line's delay line.
+
+It is an ideal digital decoder: no cross-colour, dot crawl or filter ringing, the seam cleaner than sampled. About
+6 ms a frame for the AVR TV Game (exact: 20–50 ms), 11–15 ms for the Phasor, Phasor → overlay and AVR NTSC (exact:
+25–45 ms) on the development VM, decode included. **A new generator board** works with it when its board driver's
+output codes have a case in `chainSpans.ts` `spanOf` (the existing ones cover DC levels, level pairs and level
+waves); a new board stage code needs only its `stageVoltage`.
 
 **Adding a standard:** a composite one (as NTSC was) is a `CompositeStandard` (`<name>/<name>Standard.ts`: timing,
 levels, field sync, colour and receiver blocks; durations as `{ us, tolerance }`) and `createCompositeDriver(<standard>)`, registered in
@@ -1105,7 +1163,8 @@ site root (Docker) and under a subpath (Pages).
 - A source of another standard than the boards' restarts its frame with each of theirs (their frame of samples is
   resampled from one encoded frame): continuous in a real cable. The receivers are single-standard (a PAL TV does
   not lock to NTSC; no multi-standard sets).
-  Boards that generate their own composite (the Phasor) are decoded from their real subcarrier.
+  Boards that generate their own composite (the Phasor) are decoded from their real subcarrier (the exact receiver)
+  or from their outputs' spans (the model receiver, an ideal digital decoder).
 - NTSC colour uses U / V with one bandwidth instead of I / Q (Q's 0.5 MHz is not modelled).
 - One 625-line frame models fields 1 and 2; the 4-field burst blanking cycle is not repeated.
 - On slow machines the firmware runs below real time (see dropped CPU cycles); playback of heavy HD streams competes

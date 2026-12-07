@@ -1,21 +1,24 @@
 import { lastGeneratorStage, type OutputChain } from '../../board-driver/outputTimeline'
 import { round } from '../../math'
-import type { ColorMode, CompositeVideoDriver, DisplayMode, FrameContext, ReceiverLock, SourceInput } from '../videoDriver'
+import type { ColorMode, CompositeVideoDriver, DisplayMode, FrameContext, ReceiverLock, SourceInput, TvDecoding } from '../videoDriver'
 import { createCompositeRaster } from './compositeRaster'
 import { createCompositeReceiver, type ReceiverHead } from './compositeReceiver'
 import { createCompositeSignal } from './compositeSignal'
 import type { CompositeStandard } from './compositeStandard'
 import { createCompositeTiming } from './compositeTiming'
+import { createFrameLock, type RowLines } from './frameLock'
+import { createModelReceiver } from './modelReceiver'
 import { createMuxRenderer } from './muxRenderer'
 import { createMuxSync } from './muxSync'
 import { createSyncSeparator } from './syncSeparator'
 import { createVerticalHold } from './verticalHold'
 
 /**
- * Video driver of a composite standard: the signal model (scope, board inputs) and the two TV screens: board chains
- * on the source (`muxRenderer`), and the composite receiver for chains with a board that generates its whole signal
- * (from its last generator stage on) and for the source made by the standard's encoder. Both screens lock with one
- * sync separator and vertical oscillator.
+ * Video driver of a composite standard: the signal model (scope, board inputs) and the TV screens: board chains on
+ * the source (`muxRenderer`); chains with a board that generates its whole signal (from its last generator stage on),
+ * by the digital model receiver (`modelReceiver`) or the sampled composite receiver (`compositeReceiver`) as the
+ * screen's decoding says; and the source made by the standard's encoder (the composite receiver). All screens lock
+ * with one sync separator and vertical oscillator; the two receivers share the frame lock (`frameLock`).
  */
 export function createCompositeDriver(standard: CompositeStandard): CompositeVideoDriver {
   const timing = createCompositeTiming(standard)
@@ -24,9 +27,12 @@ export function createCompositeDriver(standard: CompositeStandard): CompositeVid
   const separator = createSyncSeparator(timing)
   const verticalRoll = createVerticalHold(timing.lines)
   const drawMuxFrame = createMuxRenderer(timing, raster, signal, createMuxSync(timing, separator), verticalRoll)
-  const receiver = createCompositeReceiver(timing, separator)
+  const frameLock = createFrameLock(timing, separator)
+  const receiver = createCompositeReceiver(timing, separator, frameLock)
+  const modelReceiver = createModelReceiver(timing, separator, frameLock)
 
-  function drawFrame(ctx: FrameContext, chain: OutputChain, source: SourceInput, displayMode: DisplayMode, colorMode: ColorMode, key: string): ReceiverLock | null {
+  function drawFrame(ctx: FrameContext, chain: OutputChain, source: SourceInput, displayMode: DisplayMode, colorMode: ColorMode, key: string,
+    decoding: TvDecoding = 'exact'): ReceiverLock | null {
     const generator = lastGeneratorStage(chain)
     let head: ReceiverHead
     if (generator >= 0) head = { generator }
@@ -35,10 +41,13 @@ export function createCompositeDriver(standard: CompositeStandard): CompositeVid
     else return drawMuxFrame(ctx, chain, source.pixels, displayMode, colorMode, key)
     // Without vertical lock the TV view shows the frame's lines rolling, as for the mux chains.
     let roll: number | null = null
-    const lock = receiver.drawFrame(ctx, chain, head, displayMode, colorMode, key, {
+    const rows: RowLines = {
       raw: raster.rawRows,
       unlockedTv: (row) => raster.rawRows[(raster.tvRawIndex[row] + (roll ??= verticalRoll(key, false))) % timing.lines],
-    })
+    }
+    const lock = 'generator' in head && decoding === 'model'
+      ? modelReceiver.drawFrame(ctx, chain, head.generator, displayMode, colorMode, key, rows)
+      : receiver.drawFrame(ctx, chain, head, displayMode, colorMode, key, rows)
     if (lock?.vertical) verticalRoll(key, true)
     return lock
   }

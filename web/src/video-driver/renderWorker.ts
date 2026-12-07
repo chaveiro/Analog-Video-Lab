@@ -2,7 +2,7 @@ import { EMPTY_TIMELINE, type OutputTimeline } from '../board-driver/outputTimel
 import type { EncodedFrame } from './encoderWorker'
 import { compositeDriverFor, videoDriverFor } from './videoDrivers'
 import { encodedFrameFor, rasterFor } from './foreignSource'
-import type { ColorMode, DisplayMode, SourceInput, SourceSignal } from './videoDriver'
+import type { ColorMode, DisplayMode, SourceInput, SourceSignal, TvDecoding } from './videoDriver'
 
 /**
  * Renders one TV screen (the output of one firmware program, or the Source TV) on an OffscreenCanvas, off the UI
@@ -25,6 +25,8 @@ export type RenderView = {
   chain: string[]
   displayMode: DisplayMode
   colorMode: ColorMode
+  /** A chain whose signal a board generates: the digital model receiver or the standard's exact one. */
+  decoding: TvDecoding
   /** How the source's composite is made (the Source TV decodes the standard encoder's). */
   signal: SourceSignal
 }
@@ -156,7 +158,7 @@ const scheduleDraw = () => {
     if (!source) return
     const standard = view.driver
     const chain = view.chain.map((id) => views?.[id]?.[standard] ?? timelines?.[id] ?? EMPTY_TIMELINE)
-    const lock = videoDriverFor(view.driver).drawFrame(context, chain, source, view.displayMode, view.colorMode, view.screen)
+    const lock = videoDriverFor(view.driver).drawFrame(context, chain, source, view.displayMode, view.colorMode, view.screen, view.decoding)
     frames++
     reportLock({ type: 'lock', vertical: lock?.vertical ?? null, notes: lock?.notes ?? [] })
     clearTimeout(rollTimer)

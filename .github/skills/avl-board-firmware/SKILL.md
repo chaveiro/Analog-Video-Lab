@@ -33,7 +33,7 @@ generic profile or driver, never as a special case.
 | firmware.json `input` | `source`, `none` (board makes its own video), `tv1`..`tv5`, another program id |
 | firmware.json `output` | `tv1`..`tv5`, unique; 1–5 programs |
 | board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-avr-ntsc` (PORTA-direction luma ladder + 74LS195 ring-counter colour phases gated by DDRA, OC1A sync; generator; `levelWave`), `dac-phasor` (PORTD nibble DACs alternated by Timer1 OC1A / OC1B; generator) (`board-driver/boardDrivers.ts`) |
-| board.json `videoDriver` | `pal`, `ntsc` (NTSC-M: avr-ntsc) (`video-driver/videoDrivers.ts`; generator boards are decoded by the composite receiver); `vga` named but not implemented (loading fails with a clear error) |
+| board.json `videoDriver` | `pal`, `ntsc` (NTSC-M: avr-ntsc) (`video-driver/videoDrivers.ts`; generator boards are decoded by the model receiver (screen default **Model**; its output codes need a case in `composite/chainSpans.ts` `spanOf`) or the exact composite receiver (**PAL** / **NTSC**)); `vga` named but not implemented (loading fails with a clear error) |
 | board.json `audioDriver` | `none`, `spectralInversion-cv11`, `spectralInversion-v6`, `r2rDac-phasor` (generator) (`audio-driver/audioDrivers.ts`) |
 | board.json `keymapDriver` | `none` (default), `buttons-to-gnd` (push-to-make to GND, pins `button<Name>` dir in, pull-up = PORTx bit) (`keymap-driver/keymapDrivers.ts`) |
 | firmware.json `keymap` / `keys` | port of a board button → joystick control (`up down left right a b start select`); `keys`: control → `KeyboardEvent.code` (default arrows, KeyZ, KeyX, Enter, ShiftRight) |

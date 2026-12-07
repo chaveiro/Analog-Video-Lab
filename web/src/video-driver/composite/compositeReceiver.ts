@@ -1,8 +1,10 @@
 import { MAX_WAVE_SLOTS, OUTPUT, fixedVoltage, isFixedOutput, levelPairAt, levelWaveAt, stageVoltage } from '../../board-driver/boardOutput'
 import { switchIndexAt, type OutputChain, type OutputTimeline } from '../../board-driver/outputTimeline'
 import { clamp } from '../../math'
-import type { ColorMode, DisplayMode, FrameContext, LineZone, LineZoneSpan, ReceiverLock } from '../videoDriver'
+import type { ColorMode, DisplayMode, FrameContext, ReceiverLock } from '../videoDriver'
 import { GRID_COS as C, GRID_SIN as S, type CompositeTiming } from './compositeTiming'
+import type { FrameLock, RowLines } from './frameLock'
+import { ACC_RANGE, MEASURE_EVERY_LINES, MIN_BURST, MIN_BURST_LINES, burstWindow } from './receiverCommon'
 import { median, type FieldSync, type SyncPulse, type SyncSeparator } from './syncSeparator'
 
 /**
@@ -31,9 +33,6 @@ import { median, type FieldSync, type SyncPulse, type SyncSeparator } from './sy
  * Emulator-only: a model of an ideal decoder, not of a particular TV.
  */
 
-/** Raw view: the line drawn on each screen row; TV view without vertical lock: the line each row shows. */
-export type RowLines = { raw: readonly number[]; unlockedTv: (row: number) => number }
-
 /** Where the decoded composite starts: the chain's last generator stage (then the stages after it), or a frame of the
  *  standard encoder's source composite on the 4 fsc grid (then every stage of the chain). */
 export type ReceiverHead = { readonly generator: number } | { readonly encoded: Float32Array }
@@ -47,21 +46,10 @@ const BURST_SAMPLES = 28
 /** U / V low-pass at half rate (every other sample): [1 4 6 4 1] / 16, then linear interpolation. With the one-period
  *  demodulation about 1 MHz (−3 dB), a TV's U / V bandwidth; computing U / V on every sample would only add work. */
 const CHROMA_SCALE = 1 / 16
-/** Colour killer: weaker bursts (volts) or fewer lines with burst. */
-const MIN_BURST = 0.02
-const MIN_BURST_LINES = 50
-const ACC_RANGE = [0.25, 4] as const
-/** A field sync group starting this soon after the frame's seam may be the tail of one cut by it. */
-const SEAM_GROUP_LINES = 4
 /** A repeating frame (the encoded source) is decoded from this many lines after a field sync's first broad pulse: in
  *  the vertical blanking interval of either field (after the post-equalizing pulses, before the picture, a quarter
  *  line off any line sync; PAL line 10, NTSC line 13), so its ends split no sync group and no picture line. */
 const ENCODED_START_LINES = 9.25
-/** Line timing check: the burst length is measured on every this many lines with burst, searched this long after
- *  the line sync's trailing edge (also where a burst the gate misses is searched for), at most to where the
- *  standard's picture starts (PAL 5.8 µs after the sync, NTSC 4.7 µs: its picture's colour is no burst). */
-const MEASURE_EVERY_LINES = 24
-const BURST_SEARCH_US = 5
 /** Lines whose gate misses the burst are searched only if the frame has colour at the gates, or if a probe of every
  *  this many of them finds a burst (a burst displaced on whole blocks of lines, e.g. early line syncs). */
 const SEARCH_PROBE = 8
@@ -121,23 +109,18 @@ type Decoded = {
   notes: string[]
 }
 
-export function createCompositeReceiver(timing: CompositeTiming, separator: SyncSeparator) {
+export function createCompositeReceiver(timing: CompositeTiming, separator: SyncSeparator, lock: FrameLock) {
   const { standard, lineCycles, frameCycles, ticksPerUs: cyclesPerUs, hSyncUs, active } = timing
   const { syncSlice } = timing.levels
   const { levels } = standard
   const { alternatingV } = standard.colour
   const { rV, gU, gV, bU } = standard.colour.matrix
-  const [pictureFirstLine, pictureLastLine] = standard.fields[0]
-  /** Line the field sync's broad pulses start on (a found field sync's `start`): PAL 1, NTSC 4 (after 3 H of
-   *  equalizing pulses). Picture lines are counted from it. */
-  const fieldSyncLine = standard.fieldSyncSequence[0][0]
+  const { pictureFirstLine, pictureLastLine, fieldSyncLine } = lock
   const { samplesPerLine } = timing
   const nominalPeriod = lineCycles / samplesPerLine
-  const zone = (name: LineZone) => timing.lineZones.find((span) => span.zone === name) as LineZoneSpan
-  /** Middle of the standard's burst, µs after the line sync's trailing edge. */
-  const burstMiddleUs = ((zone('color-burst').start + zone('color-burst').end) / 2 - zone('sync-tip').end) * timing.lineUs
-  /** Burst search window after the sync's trailing edge: `BURST_SEARCH_US`, within the back porch. */
-  const burstSearchUs = Math.min(BURST_SEARCH_US, (active.start - zone('sync-tip').end) * timing.lineUs)
+  /** Middle of the standard's burst, µs after the line sync's trailing edge; the burst search window after it (also
+   *  where a burst the gate misses is searched for), within the back porch. */
+  const { middleUs: burstMiddleUs, searchUs: burstSearchUs } = burstWindow(timing)
   const cache = new Map<string, Decoded>()
 
   /**
@@ -380,8 +363,8 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
     // An encoded frame repeats: when a sync group may be split by its ends, it is decoded again from the vertical
     // blanking after a field sync (the rotation is kept for the next frames).
     decoded.seam = 'encoded' in head || chain[head.generator].seam === undefined ? -1 : 0
-    const afterSeam = (position: number) => decoded.seam >= 0 ? (((position - decoded.seam) % decoded.count) + decoded.count) % decoded.count : Infinity
-    const fieldsOf = (pulses: SyncPulse[]) => separator.fieldSyncs(pulses, samplesPerLine, (start) => afterSeam(start) >= SEAM_GROUP_LINES * samplesPerLine)
+    const span = () => ({ count: decoded.count, period: decoded.period, seam: decoded.seam, repeating: encoded !== null })
+    const fieldsOf = (pulses: SyncPulse[]) => lock.fieldsOf(span(), pulses)
     sample(chain, head, decoded)
     let { pulses, starts, syncEnds } = separateSyncs(decoded)
     decoded.fields = fieldsOf(pulses)
@@ -406,34 +389,12 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
     for (let index = 0; index < lineCount; index++) lineStarts[index] = starts[index]
     decoded.lineCount = lineCount
 
-    // Vertical hold: field syncs at field spacing (two fields on either side of the seam are not compared).
-    const fields = decoded.fields
-    const spacings = fields.flatMap((field, index) => {
-      if (index === 0) return []
-      const previous = fields[index - 1].start
-      return afterSeam(field.start) < field.start - previous ? [] : [(field.start - previous) / samplesPerLine]
-    })
-    decoded.vertical = fields.length > 0 && spacings.every(separator.fieldSpacingHolds)
-
-    // Fields shown: the frame is a circular buffer, so a field whose picture runs past its end (the seam) mixes two
-    // moments (and breaks the delay line there): fields clear of it come first. An encoded frame repeats: no field is
-    // cut, a picture running past the end goes on at the start. Interlaced: the first and the second field;
-    // progressive (fields of one kind): the same field on both rows (line doubling).
+    // Vertical hold and the fields shown (the shared frame lock).
+    const { spacings, vertical, even, odd, cut } = lock.holdFields(span(), decoded.fields)
+    decoded.vertical = vertical
+    decoded.even = even
+    decoded.odd = odd
     const linesToSamples = lineCycles / period
-    const pictureSpan = (pictureLastLine - fieldSyncLine + 1) * linesToSamples
-    const cut = (field: Field) => !encoded && (decoded.seam < 0 ? field.start + pictureSpan >= count : field.start + pictureSpan > count)
-    const clear = (list: Field[]) => [...list].sort((a, b) => Number(cut(a)) - Number(cut(b)))
-    const firstFields = clear(fields.filter((field) => !field.second))
-    const secondFields = clear(fields.filter((field) => field.second))
-    const fieldOf = (second: boolean) => {
-      if (!decoded.vertical) return undefined
-      if (second && secondFields.length) return secondFields[0]
-      if (!second && firstFields.length) return firstFields[0]
-      return (firstFields.length ? firstFields : secondFields)[0]
-    }
-    decoded.even = fieldOf(false)
-    decoded.odd = fieldOf(true)
-
     // Sample ranges to decode luma and chroma over: the picture lines of the shown fields (from one line before, for
     // the delay line), or the whole frame.
     const shown = [...new Set([decoded.even, decoded.odd])].filter((field): field is Field => field !== undefined)
@@ -570,7 +531,7 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
       }
     }
     // Durations are measured in whole samples: within a sample period of a tolerance is not reported.
-    decoded.notes = separator.compliance(pulses, fields, spacings,
+    decoded.notes = separator.compliance(pulses, decoded.fields, spacings,
       burstSamples.length ? { 'color-burst': median(burstSamples) / usToSamples(1) } : {}, period / cyclesPerUs)
     const clamps = Array.from(lineClamps.subarray(0, lineCount)).sort((a, b) => a - b)
     decoded.clampLevel = clamps.length ? clamps[clamps.length >> 1] : levels.blanking
@@ -673,29 +634,6 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
     return decoded
   }
 
-  /** Index of the H-sync line nearest sample position `at` within `range` samples, or -1. */
-  function nearestLine(decoded: Decoded, at: number, range: number): number {
-    const { lineStarts, lineCount } = decoded
-    let low = 0
-    let high = lineCount
-    while (low < high) {
-      const middle = (low + high) >> 1
-      if (lineStarts[middle] < at) low = middle + 1
-      else high = middle
-    }
-    let best = -1
-    let distance = range
-    for (const index of [low - 1, low]) {
-      if (index < 0 || index >= lineCount) continue
-      const gap = Math.abs(lineStarts[index] - at)
-      if (gap <= distance) {
-        best = index
-        distance = gap
-      }
-    }
-    return best
-  }
-
   /**
    * Draw a chain from its head (`ReceiverHead`). TV view: fields from their field syncs, lines from their line syncs
    * (H flywheel where one is missing), the active part of the line; raw view: the frame as it is, every line. Returns
@@ -716,13 +654,8 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
     const out = new Int32Array(image.data.buffer, image.data.byteOffset, width * height)
     const tv = displayMode === 'tv'
     const color = colorMode === 'color'
-    const { count, period, first, voltage, luma, chromaU, chromaV, lineStarts, lineClamps } = decoded
+    const { count, period, voltage, luma, chromaU, chromaV, lineClamps } = decoded
     const samplesPerUs = cyclesPerUs / period
-    /** Sample position of frame time `time` (cycles), whatever the frame's seam. */
-    const positionOf = (time: number) => ((((time - first) % frameCycles) + frameCycles) % frameCycles) / period
-    const pictureLines = pictureLastLine - pictureFirstLine + 1
-    const rowCount = tv ? 2 * pictureLines : rows.raw.length
-    const screenRow = (row: number) => Math.floor((row / rowCount) * height)
     const uStart = tv ? active.start : 0
     const uSpan = tv ? active.end - active.start : 1
     const fullScale = levels.peakWhite - levels.syncTip
@@ -739,46 +672,20 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
     const signal = !tv && !color ? voltage : luma
     /** Picture black above the clamped back porch: the standard's set-up (NTSC 7.5 IRE; PAL none). */
     const setup = levels.black - levels.blanking
-    const evenField = decoded.even
-    const oddField = decoded.odd
-    const capture = separator.captureUs * samplesPerUs
-    // Without vertical hold the line oscillator still locks: any line sync within half a line.
-    const freeCapture = (lineCycles / period) / 2
     /** Last drawn row: line start, clamp level and screen row (a row showing the same line is a copy of it). */
     let drawnStart = NaN
     let drawnBlack = NaN
     let drawnY = -1
 
-    for (let row = 0; row < rowCount; row++) {
-      const y0 = screenRow(row)
-      const y1 = Math.min(height, Math.max(y0 + 1, screenRow(row + 1)))
-      if (row + 1 < rowCount && screenRow(row + 1) === y0 && Math.min(height, Math.max(y0 + 1, screenRow(row + 2))) >= y1) continue
+    lock.forEachRow({ ...decoded, repeating: decoded.encoded !== null }, rows, tv, height, (y0, y1, base, line) => {
       const rowStart = y0 * width
-      // Line start (sample position of 0H, or of the line start in raw view) and its clamp level.
-      let base: number
-      let black = tv ? decoded.clampLevel + setup : levels.syncTip
-      if (tv) {
-        let predicted: number
-        const field = row & 1 ? oddField : evenField
-        if (field) {
-          const line = pictureFirstLine + (row >> 1)
-          predicted = field.start + (line - fieldSyncLine + (field.second ? 0.5 : 0)) * (lineCycles / period)
-          // A repeating (encoded) frame: the field's later lines go on at its start.
-          if (decoded.encoded && predicted >= count) predicted -= count
-        } else {
-          predicted = positionOf((rows.unlockedTv(row) - 1) * lineCycles + hSyncUs * cyclesPerUs)
-        }
-        const nearest = nearestLine(decoded, predicted, field ? capture : freeCapture)
-        base = nearest >= 0 ? lineStarts[nearest] : predicted
-        if (nearest >= 0) black = lineClamps[nearest] + setup
-      } else {
-        base = positionOf((rows.raw[row] - 1) * lineCycles)
-      }
+      // Clamp level: the line's back porch (TV view), the frame's without a line; the sync tip (raw view).
+      const black = !tv ? levels.syncTip : line >= 0 ? lineClamps[line] + setup : decoded.clampLevel + setup
       const start = Math.round(base)
       // Line-doubled (progressive) fields: both rows show the same line.
       if (start === drawnStart && black === drawnBlack) {
         for (let y = y0; y < y1; y++) out.copyWithin(y * width, drawnY * width, (drawnY + 1) * width)
-        continue
+        return
       }
       drawnStart = start
       drawnBlack = black
@@ -804,7 +711,7 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
         out[rowStart + x] = 0xff000000 | (b << 16) | (g << 8) | r
       }
       for (let y = y0 + 1; y < y1; y++) out.copyWithin(y * width, y0 * width, (y0 + 1) * width)
-    }
+    })
     ctx.putImageData(image, 0, 0)
     return tv ? { vertical: decoded.vertical, notes: decoded.notes } : null
   }

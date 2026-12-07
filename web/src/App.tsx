@@ -9,7 +9,7 @@ import { DEFAULT_UI_RATE, uiRateFps, uiRateOf, type UiRate } from './uiRate'
 import { foreignSource } from './video-driver/foreignSource'
 import { DEFAULT_VIDEO_DRIVER, videoDriverFor } from './video-driver/videoDrivers'
 import { isCompositeDriver } from './video-driver/videoDriver'
-import { chainTimelines, SOURCE } from './lab/labConfig'
+import { chainTimelines, generatedPath, SOURCE } from './lab/labConfig'
 import { DEFAULT_FIRMWARE, firmwareEntry } from './lab/manifests'
 import { NO_FIRMWARE, storedChain, storedFirmware, useLabRuntime } from './lab/useLabRuntime'
 import { useJoystickKeys } from './lab/useJoystickKeys'
@@ -38,7 +38,7 @@ const SECTION_DRAG_TYPE = 'application/x-pal-lab-section'
 const TV_DRAG_TYPE = 'application/x-avl-tv'
 /** Scope trace colours of the TV screens, in screen order (the source trace is white). */
 const TRACE_COLORS = ['#50e3c2', '#ff8c42', '#c792ea', '#ffd166', '#7aa2f7']
-const DEFAULT_VIEW: PanelView = { displayMode: 'tv', colorMode: 'color' }
+const DEFAULT_VIEW: PanelView = { displayMode: 'tv', colorMode: 'color', decoding: 'model' }
 /** tv1..tvN -> 1..N, for screen order. */
 const tvNumber = (output: string) => Number(output.slice(2)) || 0
 
@@ -788,7 +788,7 @@ function App() {
         const screenDriverName = program.videoDriver || driverName
         const screenDriver = videoDriverFor(screenDriverName)
         return <VideoPanel key={program.id} title={program.title} driver={screenDriver} driverName={screenDriverName}
-          screen={{ id: program.id, chain: [...program.chain, program.id], output: program.output }} valid={snapshot?.boards[program.id]?.valid ?? false}
+          screen={{ id: program.id, chain: [...program.chain, program.id], output: program.output }} generated={generatedPath(loaded?.lab, program)} valid={snapshot?.boards[program.id]?.valid ?? false}
           firmware={`${firmwareEntry(program.folder)?.manifest.name ?? program.folder} · ${program.name} on ${program.board?.name ?? program.boardId}`}
           idleHint={`Run ${program.name}${upstream.length ? ` (fed by ${upstream.join(' → ')})` : ''} to show its ${program.output.toUpperCase()} output`}
           sourceUrl={sourceUrl} sourceLabel={sourceLabel} pixels={sourcePixels} sourceView={sourceView}

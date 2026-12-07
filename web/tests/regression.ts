@@ -117,13 +117,16 @@ for (const set of SETS) {
     result[`${prefix}/board`] = digest(JSON.stringify([timelineDigest(part.timeline), part.audio && [[...part.audio.at], [...part.audio.values]],
       part.writes, part.cycles, part.valid, part.status]))
     const chain = [...each.chain, each.id].map((id) => snapshot.boards[id].timeline)
+    // Every view, by both receivers of a signal a board generates (the model one keyed ' model'; other chains
+    // ignore the decoding).
+    for (const decoding of ['exact', 'model'] as const)
     for (const displayMode of ['tv', 'raw'] as const) for (const colorMode of ['color', 'bw'] as const) for (const [w, h] of [[driver.rasterWidth, driver.rasterHeight], [400, 300]]) {
       seed = 1
       clock = 0
       const target = canvas(w, h)
       // Twice: the second frame reuses the receivers' caches and state.
-      const locks = [0, 1].map(() => JSON.stringify(driver.drawFrame(target.context, chain, { pixels, encoded: null }, displayMode, colorMode, prefix)))
-      result[`${prefix}/frame ${displayMode} ${colorMode} ${w}`] = `${digest(target.pixels())} ${locks.join(' ')}`
+      const locks = [0, 1].map(() => JSON.stringify(driver.drawFrame(target.context, chain, { pixels, encoded: null }, displayMode, colorMode, prefix, decoding)))
+      result[`${prefix}/frame ${displayMode} ${colorMode} ${w}${decoding === 'model' ? ' model' : ''}`] = `${digest(target.pixels())} ${locks.join(' ')}`
     }
     // The same chain on the standard encoder's source: the encoded frame through its stages, decoded.
     seed = 1
@@ -145,11 +148,13 @@ for (const set of SETS) {
   for (const each of set.programs) {
     const prefix = `${set.name}/${each.id}`
     const chain = [...each.chain, each.id].map((id) => midFrame.boards[id].timeline)
-    seed = 1
-    clock = 0
-    const target = canvas(driver.rasterWidth, driver.rasterHeight)
-    const lock = JSON.stringify(driver.drawFrame(target.context, chain, { pixels, encoded: null }, 'tv', 'color', `${prefix}-mid`))
-    result[`${prefix}/frame tv color 720 mid-frame snapshot`] = `${digest(target.pixels())} ${timelineDigest(midFrame.boards[each.id].timeline)} ${lock}`
+    for (const decoding of ['exact', 'model'] as const) {
+      seed = 1
+      clock = 0
+      const target = canvas(driver.rasterWidth, driver.rasterHeight)
+      const lock = JSON.stringify(driver.drawFrame(target.context, chain, { pixels, encoded: null }, 'tv', 'color', `${prefix}-mid`, decoding))
+      result[`${prefix}/frame tv color 720 mid-frame snapshot${decoding === 'model' ? ' model' : ''}`] = `${digest(target.pixels())} ${timelineDigest(midFrame.boards[each.id].timeline)} ${lock}`
+    }
   }
 }
 
@@ -238,11 +243,13 @@ driverChecks(videoDriverFor('ntsc'), 'ntsc/')
     result[`mixed/${each.id}/board`] = digest(JSON.stringify([timelineDigest(part.timeline), views, part.writes, part.cycles, part.valid, part.status]))
     const screen = videoDriverFor(each.videoDriver)
     const chain = [...each.chain, each.id].map((id) => snapshot.boards[id].views?.[each.videoDriver ?? ''] ?? snapshot.boards[id].timeline)
-    seed = 1
-    clock = 0
-    const target = canvas(screen.rasterWidth, screen.rasterHeight)
-    const lock = JSON.stringify(screen.drawFrame(target.context, chain, { pixels: null, encoded: null }, 'tv', 'color', `mixed-${each.id}`))
-    result[`mixed/${each.id}/frame tv color`] = `${digest(target.pixels())} ${lock}`
+    for (const decoding of ['exact', 'model'] as const) {
+      seed = 1
+      clock = 0
+      const target = canvas(screen.rasterWidth, screen.rasterHeight)
+      const lock = JSON.stringify(screen.drawFrame(target.context, chain, { pixels: null, encoded: null }, 'tv', 'color', `mixed-${each.id}`, decoding))
+      result[`mixed/${each.id}/frame tv color${decoding === 'model' ? ' model' : ''}`] = `${digest(target.pixels())} ${lock}`
+    }
   }
 }
 

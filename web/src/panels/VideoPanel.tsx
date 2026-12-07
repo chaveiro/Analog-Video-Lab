@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react'
 import type { ConnectEncoder } from '../lab/useSourceEncoder'
 import type { RenderMessage, RenderReply } from '../video-driver/renderWorker'
-import type { SourceSignal, VideoStandardDriver } from '../video-driver/videoDriver'
+import type { SourceSignal, TvDecoding, VideoStandardDriver } from '../video-driver/videoDriver'
 import { COMPOSITE_STANDARDS, videoDriverFor } from '../video-driver/videoDrivers'
 import { isImageUrl } from '../videoSource'
 import { PlayPauseIcon, SourceIcon, TvIcon, WarningIcon } from './icons'
 import { PanelBar } from './PanelHeading'
 import { sourceSignalOf, type SourceView } from './sourceView'
 
-export type PanelView = { displayMode: 'raw' | 'tv'; colorMode: 'bw' | 'color' }
+/** A TV screen's view: raw signal or TV picture, colour or black and white, and how a signal a board generates is
+ *  decoded (the digital model receiver or the standard's exact, sampled one). */
+export type PanelView = { displayMode: 'raw' | 'tv'; colorMode: 'bw' | 'color'; decoding: TvDecoding }
 
 /** Gives the firmware worker the port it uses to push output timelines to a screen's render worker. */
 export type ConnectRenderer = (screen: string, port: MessagePort) => void
@@ -19,7 +21,7 @@ export type TvScreen = { id: string; chain: string[]; output: string }
 /** The Source TV as a screen of the render worker: the source alone (no program on its path). */
 const SOURCE_SCREEN: TvScreen = { id: 'source', chain: [], output: 'source' }
 /** The Source TV fed by the standard's encoder: its TV picture, in colour (a black and white signal shows as such). */
-const SOURCE_TV_VIEW: PanelView = { displayMode: 'tv', colorMode: 'color' }
+const SOURCE_TV_VIEW: PanelView = { displayMode: 'tv', colorMode: 'color', decoding: 'exact' }
 
 /** Display shape of a screen, as a widescreen TV switches it: the raster (PAL 720×576, NTSC 720×480) is shown stretched
  *  to it (4:3, or 16:9 for an anamorphic picture). */
@@ -62,22 +64,28 @@ function SourceVideo({ onVideo, onSize, hidden }: { onVideo: (video: HTMLVideoEl
   return <video ref={onVideo} hidden={hidden} playsInline controls autoPlay loop onLoadedMetadata={(event) => onSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight })} />
 }
 
-/** Compact per-panel view toggles: raw signal ↔ TV picture, the screen shape, B&W ↔ colour. Each button shows the
- *  current mode. */
-function PanelViewToggles({ title, view, driver, onChange, aspect, onAspect }: {
+/** Compact per-panel view toggles: raw signal ↔ TV picture, the screen shape, B&W ↔ colour and, on a screen whose
+ *  signal a board generates, Model ↔ the standard's receiver. Each button shows the current mode. */
+function PanelViewToggles({ title, view, driver, generated, onChange, aspect, onAspect }: {
   title: string
   view: PanelView
   driver: VideoStandardDriver
+  generated: boolean
   onChange: (view: PanelView) => void
   aspect: ScreenAspect
   onAspect: (aspect: ScreenAspect) => void
 }) {
   const raw = view.displayMode === 'raw'
   const color = view.colorMode === 'color'
+  const model = view.decoding === 'model'
   return <div className="panel-view" role="group" aria-label={`${title} view`}>
     <button title={raw ? `Raw ${driver.name} signal (all lines) — click for TV picture` : 'TV picture (visible lines) — click for raw signal'} onClick={() => onChange({ ...view, displayMode: raw ? 'tv' : 'raw' })}>{raw ? 'Raw' : 'TV'}</button>
     <AspectButton aspect={aspect} onChange={onAspect} />
     <button title={color ? 'Colour — click for black and white' : 'Black and white — click for colour'} onClick={() => onChange({ ...view, colorMode: color ? 'bw' : 'color' })}>{color ? 'Color' : 'B&W'}</button>
+    {generated && <button aria-pressed={!model} title={model
+      ? `Model receiver: the picture worked out from the boards' outputs (an ideal digital decoder: no cross-colour, no filter ringing; fast) — click for the exact ${driver.name} receiver`
+      : `Exact ${driver.name} receiver: the composite sampled and decoded as a TV does (filters, cross-colour; slower) — click for the model receiver`}
+      onClick={() => onChange({ ...view, decoding: model ? 'exact' : 'model' })}>{model ? 'Model' : driver.name}</button>}
   </div>
 }
 
@@ -180,7 +188,7 @@ const NO_SIGNAL_DELAY_MS = 10000
  * picture rolls under a countdown (`onSync`: the panel's warning sign turns orange, then red when it runs out; the
  * picture keeps rendering, so a lock shows at once).
  */
-function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, colorMode, signal, onConnect, onEncoder, onFps, onNotes, onSync }: {
+function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, colorMode, decoding, signal, onConnect, onEncoder, onFps, onNotes, onSync }: {
   screen: TvScreen
   title: string
   driver: VideoStandardDriver
@@ -188,6 +196,7 @@ function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, 
   pixels: Uint8ClampedArray | null
   displayMode: 'raw' | 'tv'
   colorMode: 'bw' | 'color'
+  decoding: TvDecoding
   /** How the source's composite is made. */
   signal: SourceSignal
   /** Firmware outputs: hands the firmware worker the port for this screen's timelines. */
@@ -280,8 +289,8 @@ function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, 
 
   const chainKey = screen.chain.join(' ')
   useEffect(() => {
-    post({ type: 'view', driver: driverName, screen: screen.id, chain: chainKey ? chainKey.split(' ') : [], displayMode, colorMode, signal })
-  }, [driverName, screen.id, chainKey, displayMode, colorMode, signal])
+    post({ type: 'view', driver: driverName, screen: screen.id, chain: chainKey ? chainKey.split(' ') : [], displayMode, colorMode, decoding, signal })
+  }, [driverName, screen.id, chainKey, displayMode, colorMode, decoding, signal])
 
   // Countdown clock while the vertical lock is lost (until it runs out).
   const remaining = lostSince === null ? null : Math.max(0, NO_SIGNAL_DELAY_MS - (now - lostSince))
@@ -308,6 +317,7 @@ export function VideoPanel({
   driver,
   driverName,
   screen,
+  generated = false,
   firmware,
   valid = false,
   idleHint,
@@ -341,6 +351,9 @@ export function VideoPanel({
   driverName: string
   /** TV screens only; without it the panel is the Source TV. */
   screen?: TvScreen
+  /** TV screens: a board on the screen's path generates its whole signal (the screen has a Model / exact receiver
+   *  button). */
+  generated?: boolean
   /** TV screens: the program's firmware and board, shown under the screen. */
   firmware?: string
   /** The program drives a valid mux output (TV screens). */
@@ -438,7 +451,7 @@ export function VideoPanel({
     </>} tools={<>
       {!selecting && <>
         {level && <button className={`panel-warning ${level}`} aria-label={`${title}: ${warningSummary(sync, notes, driver)}`} title={`${warningSummary(sync, notes, driver)} — click for details`} onClick={() => setNotesOpen(true)}><WarningIcon /></button>}
-        {view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} onChange={onViewChange} aspect={aspect} onAspect={setAspect} />}
+        {view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} generated={generated} onChange={onViewChange} aspect={aspect} onAspect={setAspect} />}
         {onSourceViewChange && <SourceViewToggles view={sourceView} driver={driver} onChange={onSourceViewChange} aspect={aspect} onAspect={setAspect} />}
         {audio && <AudioToggle title={title} audio={audio} />}
         {run && <RunButton title={title} run={run} />}
@@ -453,7 +466,7 @@ export function VideoPanel({
         {sourceMenu?.content}
       </div>}
       {encodedSource && <ScreenCanvas screen={SOURCE_SCREEN} title={title} driver={driver} driverName={driverName} pixels={pixels}
-        displayMode={SOURCE_TV_VIEW.displayMode} colorMode={SOURCE_TV_VIEW.colorMode} signal={signal} onEncoder={onConnectEncoder} onFps={setScreenFps} onNotes={setNotes} onSync={setSync} />}
+        displayMode={SOURCE_TV_VIEW.displayMode} colorMode={SOURCE_TV_VIEW.colorMode} decoding={SOURCE_TV_VIEW.decoding} signal={signal} onEncoder={onConnectEncoder} onFps={setScreenFps} onNotes={setNotes} onSync={setSync} />}
       {isOriginal && stillUrl
         ? <div className="bitmap-source" hidden={encodedSource}><img src={stillUrl} alt={sourceLabel} onLoad={(event) => onMediaSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} /></div>
         : isOriginal && sourceUrl && onSourceVideo
@@ -462,7 +475,7 @@ export function VideoPanel({
             ? <div className="no-signal"><b>NO SOURCE</b><span>Open the source menu to pick a preset, enter a link or open a video</span></div>
             : valid && screen && view && onConnectRenderer
             ? <ScreenCanvas screen={screen} title={title} driver={driver} driverName={driverName} pixels={pixels} displayMode={view.displayMode} colorMode={view.colorMode}
-              signal={signal} onConnect={onConnectRenderer} onEncoder={onConnectEncoder} onFps={setScreenFps} onNotes={setNotes} onSync={setSync} />
+              decoding={view.decoding} signal={signal} onConnect={onConnectRenderer} onEncoder={onConnectEncoder} onFps={setScreenFps} onNotes={setNotes} onSync={setSync} />
             : <div className="no-signal"><b>STANDBY</b><span>{idleHint}</span></div>}
 
       {(isOriginal || valid) && rasterCursor && <RasterCursor point={rasterCursor} ratio={ASPECT_RATIO[aspect]} />}

@@ -499,6 +499,17 @@ export const labKeys = (lab: LabConfig): Map<string, number> =>
 export const labStandards = (lab: LabConfig): string[] =>
   [...new Set([lab.videoDriver, ...lab.programs.map((program) => program.videoDriver)].filter(Boolean))]
 
+/** A board on the path to a program's screen generates its whole signal (its board driver's `generator`: the
+ *  Phasor, the AVR NTSC, the AVR TV Game): the screen decodes it with a TV receiver, digital model or exact (its view's
+ *  `decoding`). */
+export function generatedPath(lab: LabConfig | undefined, program: Pick<LabProgram, 'chain' | 'id'>): boolean {
+  const byId = new Map(lab?.programs.map((each) => [each.id, each]))
+  return [...program.chain, program.id].some((id) => {
+    const each = byId.get(id)
+    return each ? boardDriverNamed(each.boardDriver)?.generator === true : false
+  })
+}
+
 /** Mux timelines from the source to a program's output (its TV screen), on standard `standard`'s time axis (each
  *  board's own timeline, or its view on that axis when the board is of another standard). */
 export function chainTimelines(snapshot: LabSnapshot | null, program: Pick<LabProgram, 'chain' | 'id'>, standard: string): OutputChain {

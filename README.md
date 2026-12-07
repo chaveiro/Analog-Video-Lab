@@ -32,6 +32,16 @@ appears in the lab with no code change:
   DAC levels of a board that makes its own signal, such as the Phasor, decoded like a colour TV), never from the
   source picture. Each panel can show the TV picture or the raw signal (all 625 lines), in colour or B&W, and can be
   shown full screen or closed; the toolbar's TV buttons (Source TV on the left, TV1, TV2, … on the right) show or hide them.
+- **Source signal (Source TV button Model / PAL / NTSC):** **Model** (default) is the lab's fast signal model:
+  sync and picture luminance straight from the source picture, nothing encoded or decoded, enough for the boards to
+  lock and switch. **PAL** / **NTSC** run a real studio encoder and decode every TV screen as a colour TV does (real
+  chroma, cross-colour, burst lock), at a much higher CPU cost
+  ([details](web/README.md#video-panels)).
+- **TV receiver (screen button Model / PAL or Model / NTSC):** a screen whose signal a board makes itself (Phasor,
+  AVR NTSC, AVR TV Game, and the screens they feed) decodes it with the fast digital **Model** receiver by default
+  (worked out from the boards' outputs: same syncs, lock and colours, no cross-colour, several times faster), or
+  with the exact **PAL** / **NTSC** receiver that samples and filters the composite as a TV does
+  ([details](web/README.md#video-panels)).
 - **Sources:** video links, live HLS (`.m3u8`) streams, M3U playlists, test cards still images, local video files (converted in the browser with FFmpeg WASM),
   http(s). Presets come from
   `web/public/config/sources.json`; the first entry is the default picture.

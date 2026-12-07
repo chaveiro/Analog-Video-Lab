@@ -18,6 +18,10 @@ import type { OutputChain } from '../board-driver/outputTimeline'
 
 export type DisplayMode = 'raw' | 'tv'
 export type ColorMode = 'bw' | 'color'
+/** How a TV screen decodes a signal a board generates (a chain with a generator stage): `model`, the digital model
+ *  (syncs read from the boards' outputs, each span one exact colour: fast, no analog artefacts), or `exact`, the
+ *  standard's sampled composite receiver (what a real TV shows, artefacts included). Other chains ignore it. */
+export type TvDecoding = 'model' | 'exact'
 /** 2D context a frame is drawn on: a page canvas or an OffscreenCanvas in a render worker. */
 export type FrameContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
@@ -88,6 +92,7 @@ export interface VideoStandardDriver {
    * Renders the end of a firmware chain as a video frame. `key` names the screen (receiver state such as the
    * vertical roll is kept per key). A source made by the standard's encoder (`source.encoded`, sent by the page's
    * source encoder) is decoded from that composite, through the chain's stages, as a TV fed by the encoder shows it.
+   * A chain whose signal a board generates is decoded as `decoding` says (default `exact`).
    * Returns the TV receiver's lock state (TV view), or null where no receiver is modelled (raw view).
    */
   drawFrame(
@@ -97,6 +102,7 @@ export interface VideoStandardDriver {
     displayMode: DisplayMode,
     colorMode: ColorMode,
     key: string,
+    decoding?: TvDecoding,
   ): ReceiverLock | null
 }
 

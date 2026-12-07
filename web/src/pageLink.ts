@@ -17,7 +17,8 @@ import type { PanelView } from './panels/VideoPanel'
  *   `none`. Without it a firmware link shows only its TV screens, any other link every panel.
  * - `closed=<program id>,...`: TV screens hidden with their toolbar TV button.
  * - `source=<url>`: the source link (a preset or a typed link; local files cannot be shared).
- * - `view=<program id>:<tv|raw>-<color|bw>,...`: TV views other than TV / Color.
+ * - `view=<program id>:<tv|raw>-<color|bw>[-exact],...`: TV views other than TV / Color / Model (`-exact`: a signal
+ *   a board generates decoded by the standard's exact receiver).
  * - `audio=<source|program id|none>`: the panel heard.
  * - `layout=<section>,...`: the order of the page panels (firmware, emulator, videos, scope).
  * - `fps=<n>`: the UI refresh rate (50 / 59.94 / 60: the standard's field rate, 25 / 29.97 / 30: its frame rate, or
@@ -65,9 +66,9 @@ export const LINK_CLOSED = new Set(list('closed') ?? [])
 export const LINK_SOURCE = params.get('source') || null
 export const LINK_VIEWS: Record<string, PanelView> = Object.fromEntries((list('view') ?? []).flatMap((item) => {
   const [id, view] = item.split(':')
-  const [displayMode, colorMode] = (view ?? '').split('-')
+  const [displayMode, colorMode, decoding] = (view ?? '').split('-')
   return id && (displayMode === 'tv' || displayMode === 'raw') && (colorMode === 'color' || colorMode === 'bw')
-    ? [[id, { displayMode, colorMode } satisfies PanelView]] : []
+    ? [[id, { displayMode, colorMode, decoding: decoding === 'exact' ? 'exact' : 'model' } satisfies PanelView]] : []
 }))
 export const LINK_AUDIO = params.get('audio') || null
 const layout = (list('layout') ?? []).filter((section): section is SectionId => SECTIONS.has(section))
@@ -95,8 +96,10 @@ export function pageLink(setup: {
   out.set('open', setup.open.length ? setup.open.join(',') : 'none')
   if (setup.closed.length) out.set('closed', setup.closed.join(','))
   if (setup.source && !setup.source.startsWith('blob:')) out.set('source', setup.source)
-  const views = Object.entries(setup.views).filter(([, view]) => view.displayMode !== 'tv' || view.colorMode !== 'color')
-  if (views.length) out.set('view', views.map(([id, view]) => `${id}:${view.displayMode}-${view.colorMode}`).join(','))
+  const views = Object.entries(setup.views).filter(([, view]) => view.displayMode !== 'tv' || view.colorMode !== 'color' || view.decoding !== 'model')
+  if (views.length) {
+    out.set('view', views.map(([id, view]) => `${id}:${view.displayMode}-${view.colorMode}${view.decoding === 'exact' ? '-exact' : ''}`).join(','))
+  }
   if (setup.audio) out.set('audio', setup.audio)
   out.set('layout', setup.layout.join(','))
   // Commas and colons stay readable; folder names keep their '+' escaped (%2B), as the parameters need.
