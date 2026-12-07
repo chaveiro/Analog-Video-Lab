@@ -49,6 +49,8 @@ export type BoardConfig = {
   views?: readonly string[]
   /** Ports the virtual joystick presses (firmware.json `keymap` on the board's buttons, see keymapDriver.ts). */
   keymap?: readonly KeymapPin[]
+  /** A board downstream reads its output switches (`takeWrites`); default true. Without one, none are collected. */
+  feeds?: boolean
 }
 
 export type PortState = { name: string; value: number; ddr: number }
@@ -110,8 +112,9 @@ export type Board = {
   run(until: number, length: number): void
   /** Append mux switches (in time order) of upstream stage `stage` (0 = next to the source). */
   feedInput(stage: number, writes: OutputWrites): void
-  /** Rewired into another chain: `stages` boards upstream now (their switches follow); the board runs on as it is. */
-  setInputStages(stages: number): void
+  /** Rewired into another chain: `stages` boards upstream now (their switches follow); the board runs on as it is.
+   *  `feeds`: a board downstream reads its switches. */
+  setInputStages(stages: number, feeds?: boolean): void
   /** This board's mux switches since the last call, for the boards downstream. */
   takeWrites(): OutputWrites
   /**
@@ -554,6 +557,8 @@ export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Boa
   let outCycles: number[] = []
   let outCodes: number[] = []
   let outLevels: number[] = []
+  /** A board downstream reads the switches (otherwise they are not collected). */
+  let feeds = config.feeds ?? true
   /** Source time of the last output recorded (a timer edge found after an instruction never goes before it). */
   let lastRecord = -Infinity
   /** The last plain output recorded (code, level), or -1 after a level pair / wave. */
@@ -572,22 +577,30 @@ export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Boa
       : output.writeDelayCycles === 0 ? st.time : st.time + output.writeDelayCycles * st.clockScale
     if (time < lastRecord) time = lastRecord
     lastRecord = time
-    outCycles.push(time)
     if (code === OUTPUT.levelPair) {
       const { level2, duty } = outputState
       // Period and its start on the source time axis (`origin` is a CPU cycle; this instruction started at st.time).
       events.push(time, code, level, level2, outputState.period * st.clockScale, duty, st.time + (outputState.origin - cpu.cycles) * st.clockScale)
-      outCodes.push(OUTPUT.levelDac)
-      outLevels.push(level * duty + level2 * (1 - duty))
+      if (feeds) {
+        outCycles.push(time)
+        outCodes.push(OUTPUT.levelDac)
+        outLevels.push(level * duty + level2 * (1 - duty))
+      }
     } else if (code === OUTPUT.levelWave) {
       const origin = st.time + (outputState.origin - st.timeCycle) * st.clockScale
       events.pushWave(time, level, outputState.period * st.clockScale, origin, outputState.slots, outputState.wave)
-      outCodes.push(OUTPUT.levelDac)
-      outLevels.push(level)
+      if (feeds) {
+        outCycles.push(time)
+        outCodes.push(OUTPUT.levelDac)
+        outLevels.push(level)
+      }
     } else {
       events.push(time, code, level)
-      outCodes.push(code)
-      outLevels.push(level)
+      if (feeds) {
+        outCycles.push(time)
+        outCodes.push(code)
+        outLevels.push(level)
+      }
     }
   }
 
@@ -920,7 +933,14 @@ export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Boa
       while (st.time < until) stepInstruction(st)
     },
     feedInput(stage, writes) { input.feed(stage, writes, toOwn) },
-    setInputStages(stages) { input.rewire(stages) },
+    setInputStages(stages, feedsNow) {
+      input.rewire(stages)
+      if (feedsNow === undefined || feedsNow === feeds) return
+      feeds = feedsNow
+      outCycles = []
+      outCodes = []
+      outLevels = []
+    },
     takeWrites() {
       const writes = { cycles: Float64Array.from(outCycles, (cycle) => cycle / toOwn), codes: Uint8Array.from(outCodes), levels: Float32Array.from(outLevels) }
       outCycles = []

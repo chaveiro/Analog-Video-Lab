@@ -571,10 +571,10 @@ signal departs from the standard's tolerances, for the warning sign) when either
 
 | Message (labWorker → boardWorker) | Payload | Effect |
 |---|---|---|
-| `start` | `BoardConfig`, video driver name, source (`pixels` raster or `encoded` frame buffers) | Create the board. |
+| `start` | `BoardConfig` (with `feeds`: a board downstream reads its output switches; without one none are collected), video driver name, source (`pixels` raster or `encoded` frame buffers) | Create the board. |
 | `step` | step number, `until`, `length`, `run`, one `OutputWrites` per upstream board (typed arrays, transferred) | Feed the inputs, run to `until` if `run`; answers `stepped` with its own output switches. |
 | `snapshot` | `until`, `frozen` (paused), `status` (take the CPU state) | Answers with the board's state at the end of the step that reached `until` (when frozen, its latched video input over the whole frame). |
-| `rewire` | `inputStages` | The board's video input now has that many upstream stages (board, CPU and output carry on). |
+| `rewire` | `inputStages`, `feeds` | The board's video input now has that many upstream stages, and whether a board downstream reads its switches (board, CPU and output carry on). |
 | `source` | `pixels` (raster, signal model) or `encoded` (the encoder's frame, Float32Array samples) | The board's video input source (`SourceInput`). |
 | `eeprom` / `firmware` / `controls` | as from the UI | For that board (`controls`: its keymap buttons). |
 
@@ -882,7 +882,7 @@ own end, where a repeated frame's subcarrier jumps (NTSC half a cycle, PAL three
 decoded from the second field's sync, one field's chroma inverted (the frame's mean burst is the reference). Luma has a fixed gain from the clamp (no
 AGC on the sync depth: a TV's composite input does not rescale the picture). The frame's mean burst is the subcarrier
 reference (−U), each line's burst gives its V switch, ACC scales chroma to the nominal burst. Luma is a
-[½ 1 1 1 ½] / 4 notch (zeros at fsc and 2fsc); chroma (composite − luma) is demodulated on the 4-sample grid,
+[½ 1 1 1 ½] / 4 notch (zeros at fsc and 2fsc), worked out once per frame and shared with the sync separator; chroma (composite − luma) is demodulated on the 4-sample grid,
 averaged over one subcarrier period, low-passed to about 1 MHz like a TV's U / V (computed every other sample, a
 [1 4 6 4 1] / 16 filter and linear interpolation: without it, luma edges showed as single-pixel rainbow fringes), and
 the PAL delay line averages each line with the one before. The TV view

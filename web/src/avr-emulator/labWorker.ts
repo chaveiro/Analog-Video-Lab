@@ -226,8 +226,11 @@ const onBoardMessage = (id: string, reply: BoardReply) => {
   }
 }
 
+/** A board downstream of `id` in `all` reads its output switches (otherwise the board collects none). */
+const feeds = (all: readonly RuntimeProgram[], id: string) => all.some((program) => program.chain.includes(id))
+
 /** A board worker for `program`, belonging to the current generation. */
-const createBoardWorker = (program: RuntimeProgram): Worker => {
+const createBoardWorker = (program: RuntimeProgram, all: readonly RuntimeProgram[]): Worker => {
   const current = generation
   const worker = new Worker(new URL('./boardWorker.ts', import.meta.url), { type: 'module' })
   worker.onmessage = ({ data }: MessageEvent<BoardReply>) => { if (current === generation) onBoardMessage(program.id, data) }
@@ -237,14 +240,14 @@ const createBoardWorker = (program: RuntimeProgram): Worker => {
     if (current === generation) scope.postMessage({ type: 'error', message: `${program.id}: ${event.message || 'board worker failure'}` } satisfies LabReply)
   }
   const [source, transfer] = sourceBuffers(program)
-  worker.postMessage({ type: 'start', config: program, driver: driverName, source } satisfies BoardRequest, transfer)
+  worker.postMessage({ type: 'start', config: { ...program, feeds: feeds(all, program.id) }, driver: driverName, source } satisfies BoardRequest, transfer)
   if (controls) worker.postMessage({ type: 'controls', controls } satisfies BoardRequest)
   return worker
 }
 
 const startRuntime = () => {
   ++generation
-  workers = new Map(programs.map((program) => [program.id, createBoardWorker(program)]))
+  workers = new Map(programs.map((program) => [program.id, createBoardWorker(program, programs)]))
   sourceTime = 0
   steps.clear()
   nextStep = 0
@@ -265,8 +268,8 @@ const rewire = (next: RuntimeProgram[]) => {
     const kept = new Map<string, Worker>()
     for (const program of next) {
       const worker = workers.get(program.id)
-      if (worker) worker.postMessage({ type: 'rewire', inputStages: program.inputStages } satisfies BoardRequest)
-      kept.set(program.id, worker ?? createBoardWorker(program))
+      if (worker) worker.postMessage({ type: 'rewire', inputStages: program.inputStages, feeds: feeds(next, program.id) } satisfies BoardRequest)
+      kept.set(program.id, worker ?? createBoardWorker(program, next))
     }
     for (const [id, worker] of workers) {
       if (kept.has(id)) continue

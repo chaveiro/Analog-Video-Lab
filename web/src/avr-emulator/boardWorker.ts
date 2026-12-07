@@ -25,7 +25,7 @@ export type BoardRequest =
   /** Virtual joystick controls held down (the board's keymap buttons). */
   | { type: 'controls'; controls: number }
   /** Rewired into another chain: `inputStages` boards upstream now; the board runs on with its state. */
-  | { type: 'rewire'; inputStages: number }
+  | { type: 'rewire'; inputStages: number; feeds: boolean }
   /** Feed `inputs` (one per upstream stage), then run to source time `until` (if `run`); `length` = cycles of this step. */
   | { type: 'step'; step: number; until: number; length: number; run: boolean; inputs: OutputWrites[] }
   /** State at the end of the step that reached `until`. */
@@ -59,7 +59,7 @@ scope.onmessage = ({ data: message }) => {
   else if (message.type === 'eeprom') board.setEeprom(new Uint8Array(message.eeprom))
   else if (message.type === 'firmware') board.loadFirmware(message.hex)
   else if (message.type === 'controls') board.setControls(message.controls)
-  else if (message.type === 'rewire') board.setInputStages(message.inputStages)
+  else if (message.type === 'rewire') board.setInputStages(message.inputStages, message.feeds)
   else if (message.type === 'step') {
     message.inputs.forEach((writes, stage) => board?.feedInput(stage, writes))
     if (message.run) board.run(message.until, message.length)

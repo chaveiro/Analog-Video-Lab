@@ -35,7 +35,9 @@ export type LabRuntime = {
 
 /** Every board in one thread (headless runs and tests); the app runs one worker per board (labWorker.ts). */
 export function createLabRuntime(programs: readonly RuntimeProgram[], driver: VideoStandardDriver): LabRuntime {
-  const boards = new Map<string, Board>(programs.map((program) => [program.id, createBoard(program, driver)]))
+  // A board none reads from collects no output switches.
+  const feeds = (id: string) => programs.some((program) => program.chain.includes(id))
+  const boards = new Map<string, Board>(programs.map((program) => [program.id, createBoard({ ...program, feeds: feeds(program.id) }, driver)]))
   const board = (id: string) => boards.get(id) as Board
   const allRunning: RunState = Object.fromEntries(programs.map((program) => [program.id, true]))
 

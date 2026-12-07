@@ -100,6 +100,9 @@ type Decoded = {
   chromaV: Float32Array
   /** Scratch: chroma times the sample grid's sin + cos. */
   signed: Float32Array
+  /** The composite through the luma notch (the chroma trap), at full precision: worked out once per frame for the
+   *  sync separator and the luma (the two samples at each end: the composite). */
+  notch: Float64Array
   /** H-sync lines: 0H (sample position), clamp level, in time order. */
   lineStarts: Float64Array
   lineClamps: Float32Array
@@ -244,6 +247,7 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
       decoded.chromaU = new Float32Array(count)
       decoded.chromaV = new Float32Array(count)
     }
+    if (decoded.notch.length < count) decoded.notch = new Float64Array(count)
     decoded.count = count
   }
 
@@ -301,23 +305,27 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
    *  (with their trailing edges, where the burst gate opens after). A board that keeps its colour carrier on through
    *  the sync (the avr-ntsc's burst) has sync tips above the standard's. */
   function separateSyncs(decoded: Decoded) {
-    const { count, period, voltage } = decoded
+    const { count, period, voltage, notch } = decoded
     const pulses: SyncPulse[] = []
     const starts: number[] = []
     const syncEnds: number[] = []
     const samplesToUs = period / cyclesPerUs
-    const trapped = (n: number) => n < 2 || n >= count - 2 ? voltage[n]
-      : LUMA_EDGE * (voltage[n - 2] + voltage[n + 2]) + LUMA_MIDDLE * (voltage[n - 1] + voltage[n] + voltage[n + 1])
+    // The luma notch, once for the whole frame (the luma reuses it).
+    for (let n = 0; n < Math.min(2, count); n++) notch[n] = voltage[n]
+    for (let n = 2; n < count - 2; n++) {
+      notch[n] = LUMA_EDGE * (voltage[n - 2] + voltage[n + 2]) + LUMA_MIDDLE * (voltage[n - 1] + voltage[n] + voltage[n + 1])
+    }
+    for (let n = Math.max(2, count - 2); n < count; n++) notch[n] = voltage[n]
     let tip = Infinity
     // The tip over the filtered samples only: the unfiltered ones at the buffer's ends (where the snapshot's seam
     // falls) may be a carrier trough on the sync (avr-ntsc), which set a lower slice and moved every line start.
-    for (let n = 2; n < count - 2; n++) tip = Math.min(tip, trapped(n))
-    if (tip === Infinity) for (let n = 0; n < count; n++) tip = Math.min(tip, trapped(n))
+    for (let n = 2; n < count - 2; n++) if (notch[n] < tip) tip = notch[n]
+    if (tip === Infinity) for (let n = 0; n < count; n++) if (notch[n] < tip) tip = notch[n]
     const slice = Math.max(syncSlice, tip + (syncSlice - levels.syncTip))
     let lowFrom = -1
-    let previous = trapped(0)
+    let previous = notch[0]
     for (let n = 1; n < count; n++) {
-      const value = trapped(n)
+      const value = notch[n]
       const low = value < slice
       if (low && previous >= slice) lowFrom = n
       else if (!low && lowFrom >= 0 && previous < slice) {
@@ -359,7 +367,7 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
     const decoded: Decoded = cached ?? {
       chain, encoded, rotation: 0, count: 0, period: nominalPeriod, first: 0,
       voltage: new Float32Array(0), luma: new Float32Array(0), chromaU: new Float32Array(0), chromaV: new Float32Array(0),
-      signed: new Float32Array(0),
+      signed: new Float32Array(0), notch: new Float64Array(0),
       lineStarts: new Float64Array(0), lineClamps: new Float32Array(0), lineCount: 0, clampLevel: levels.blanking,
       fields: [], even: undefined, odd: undefined, full: false, seam: -1, vertical: false, notes: [],
     }
@@ -453,12 +461,12 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
     // Luma notch (the two samples at each end keep the composite), and chroma (composite − luma) times the sample
     // grid's sin + cos: on the 4-sample grid only one of them is non-zero (sin on odd samples, cos on even ones).
     if (decoded.signed.length < count) decoded.signed = new Float32Array(count)
-    const { signed } = decoded
+    const { signed, notch } = decoded
     luma.set(voltage.subarray(0, Math.min(2, count)))
     for (const [from, to] of ranges) {
       signed.fill(0, from, to)
       for (let n = Math.max(2, from); n < Math.min(count - 2, to); n++) {
-        const value = LUMA_EDGE * (voltage[n - 2] + voltage[n + 2]) + LUMA_MIDDLE * (voltage[n - 1] + voltage[n] + voltage[n + 1])
+        const value = notch[n]
         luma[n] = value
         signed[n] = (n & 2 ? value - voltage[n] : voltage[n] - value)
       }
