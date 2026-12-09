@@ -4,7 +4,7 @@ import { clamp } from '../../math'
 import type { ColorMode, DisplayMode, FrameContext, ReceiverLock } from '../videoDriver'
 import { GRID_COS as C, GRID_SIN as S, type CompositeTiming } from './compositeTiming'
 import type { FrameLock, RowLines } from './frameLock'
-import { ACC_RANGE, MEASURE_EVERY_LINES, MIN_BURST, MIN_BURST_LINES, burstWindow } from './receiverCommon'
+import { ACC_RANGE, MEASURE_EVERY_LINES, MIN_BURST, MIN_BURST_LINES, burstWindow, medianOf } from './receiverCommon'
 import { median, type FieldSync, type SyncPulse, type SyncSeparator } from './syncSeparator'
 
 /**
@@ -56,6 +56,8 @@ const SEARCH_PROBE = 8
 /** Back porch samples farther than this (volts) from the blanking level the sync tip implies (the standard's sync
  *  depth above it) are no porch level and no burst (e.g. a board's pulse there): the clamp and the burst gate skip them. */
 const PORCH_RANGE_V = 0.25
+/** Harmonics of a level pair worked out at most (a pair slower than the video bandwidth / this keeps only these). */
+const MAX_PAIR_HARMONICS = 16
 
 /**
  * Burst length (samples) between `from` and `to`: samples whose subcarrier amplitude over one period (n..n+3) is above
@@ -121,6 +123,16 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
   /** Middle of the standard's burst, µs after the line sync's trailing edge; the burst search window after it (also
    *  where a burst the gate misses is searched for), within the back porch. */
   const { middleUs: burstMiddleUs, searchUs: burstSearchUs } = burstWindow(timing)
+  /** Source cycles per period of the highest frequency the TV's video input passes (the standard's video bandwidth,
+   *  its encoder's luma passband): a level pair's harmonics above it are cut. */
+  const bandCycles = cyclesPerUs / standard.encoder.lumaMHz
+  /** Per harmonic of the level pair being sampled: its cos / sin weights, e^(jθ) and its rotation per sample. */
+  const harmonicCos = new Float64Array(MAX_PAIR_HARMONICS + 1)
+  const harmonicSin = new Float64Array(MAX_PAIR_HARMONICS + 1)
+  const harmonicRe = new Float64Array(MAX_PAIR_HARMONICS + 1)
+  const harmonicIm = new Float64Array(MAX_PAIR_HARMONICS + 1)
+  const rotationRe = new Float64Array(MAX_PAIR_HARMONICS + 1)
+  const rotationIm = new Float64Array(MAX_PAIR_HARMONICS + 1)
   const cache = new Map<string, Decoded>()
 
   /**
@@ -186,15 +198,41 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
           const duty = pair.duties[current]
           const high = switchLevels[current]
           const low = pair.levels[current]
-          // The pair's phase (fraction of its period, as `levelPairAt`) advances by a fixed step per sample (the
-          // samples sit mid-cycle, far from the level changes, so the additions' rounding cannot move one).
+          // The pair as the TV's video input passes it: its mean and its harmonics up to the video bandwidth (a square
+          // wave at fsc: a sine). For a high part over [0, duty) of each period, harmonic k adds spread · (sin(a) cos θ
+          // + (1 − cos a) sin θ) / (πk), a = 2πk · duty, θ = 2πk · phase. Point samples of the square wave would alias its
+          // 3rd harmonic onto the subcarrier, by an amount that depends on where its edges fall between the samples
+          // (the Phasor's gate edges are a fraction of a cycle off its clock): the colours scintillated.
+          const spread = high - low
+          const harmonics = Math.min(MAX_PAIR_HARMONICS, Math.floor(cycle / bandCycles))
           const step = period / cycle
           let phase = (t0 + (n - n0) * period - origin) / cycle
           phase -= Math.floor(phase)
+          for (let k = 1; k <= harmonics; k++) {
+            const a = 2 * Math.PI * k * duty
+            const theta = 2 * Math.PI * k * phase
+            // On the samples as the DAC steps around it are (each the level held over its sample period): divided by the
+            // hold's response at the harmonic (sinc), so a pair and the steps carry their subcarrier alike.
+            const hold = Math.PI * k * step
+            const scale = spread * hold / (Math.sin(hold) * Math.PI * k)
+            harmonicCos[k] = scale * Math.sin(a)
+            harmonicSin[k] = scale * (1 - Math.cos(a))
+            harmonicRe[k] = Math.cos(theta)
+            harmonicIm[k] = Math.sin(theta)
+            rotationRe[k] = Math.cos(2 * Math.PI * k * step)
+            rotationIm[k] = Math.sin(2 * Math.PI * k * step)
+          }
+          const mean = low + spread * duty
           for (; n < stop; n++) {
-            voltage[n] = phase < duty ? high : low
-            phase += step
-            if (phase >= 1) phase -= Math.floor(phase)
+            let value = mean
+            for (let k = 1; k <= harmonics; k++) {
+              const re = harmonicRe[k]
+              const im = harmonicIm[k]
+              value += harmonicCos[k] * re + harmonicSin[k] * im
+              harmonicRe[k] = re * rotationRe[k] - im * rotationIm[k]
+              harmonicIm[k] = re * rotationIm[k] + im * rotationRe[k]
+            }
+            voltage[n] = value
           }
         } else if (code === OUTPUT.levelWave && wave) {
           const cycle = wave.periods[current]
@@ -448,17 +486,26 @@ export function createCompositeReceiver(timing: CompositeTiming, separator: Sync
     const burstSearch = Math.round(usToSamples(burstSearchUs))
     /** Level and burst vector of the window of `BURST_SAMPLES` from `from`, over its samples within
      *  `PORCH_RANGE_V` of `porch` (a pulse a board puts in the back porch is no porch level and no burst); `porch`
-     *  itself when too few are. */
+     *  itself when too few are. The level is the median of the window's one-period means: a burst that ends (or
+     *  starts) inside the gate leaves a part of a cycle there, which moved the mean by a few mV, line by line with the
+     *  burst's phase (the Phasor's early burst: black rows of 0 and 1 in a 4-line pattern). */
     const gate = { level: 0, q: 0, i: 0 }
+    const periodMeans = new Float64Array(BURST_SAMPLES / 4)
     const readGate = (from: number, porch: number) => {
-      let sum = 0
       let kept = 0
-      for (let n = from; n < from + BURST_SAMPLES; n++) {
-        if (Math.abs(voltage[n] - porch) > PORCH_RANGE_V) continue
-        sum += voltage[n]
-        kept++
+      let periods = 0
+      for (let start = from; start < from + BURST_SAMPLES; start += 4) {
+        let sum = 0
+        let inPeriod = 0
+        for (let n = start; n < start + 4; n++) {
+          if (Math.abs(voltage[n] - porch) > PORCH_RANGE_V) continue
+          sum += voltage[n]
+          inPeriod++
+        }
+        kept += inPeriod
+        if (inPeriod >= 2) periodMeans[periods++] = sum / inPeriod
       }
-      const level = kept * 2 >= BURST_SAMPLES ? sum / kept : porch
+      const level = kept * 2 >= BURST_SAMPLES && periods > 0 ? medianOf(periodMeans, periods) : porch
       let q = 0
       let i = 0
       for (let n = from; n < from + BURST_SAMPLES; n++) {

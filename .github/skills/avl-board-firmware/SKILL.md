@@ -176,7 +176,8 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
   `node --import ./tests/hooks.mjs /tmp/bench.ts`.
 - `createLabRuntime(programs, palDriver)` with `boardWiring(board, audioDriver.controls)`, step 400 000 cycles per
   frame, `snapshot()` → per board `timeline` (frame positions, codes, levels, `pair`, `clock`, `seam`), `audio`,
-  `status`. Learn a firmware's timing from its timeline (writes per line, relative to 0H at 1.5 µs from the line
+  `status` (`clock.origin` = the clock grid at the snapshot's end; the app's board workers snapshot behind their own
+  time: reproduce app-only effects with `createBoard` + `snapshot(labAt)`). Learn a firmware's timing from its timeline (writes per line, relative to 0H at 1.5 µs from the line
   start) instead of counting cycles.
 - Pictures: `palDriver.drawFrame` on a stub 2D context (`createImageData` / `putImageData`) returns `{vertical}`;
   write the pixels as PPM and convert with ffmpeg to PNG, then view them (contact sheets with `xstack`).

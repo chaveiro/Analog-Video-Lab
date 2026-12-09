@@ -656,7 +656,9 @@ black, peak white). `boardDrivers.ts` registers them by the board.json `boardDri
   `vcxoLocked`.
 - `dacPhasor.ts` (`dac-phasor`; Phasor): two 4-bit R-2R DACs on PORTD into diode-gated emitter followers, Timer1
   OC1A / OC1B picking one every two cycles: a `levelPair` (the two levels, the timer period and duty, where a
-  period starts), or a DC level when both DACs agree. A *generator*: its output never depends on a video input.
+  period starts), or a DC level when both DACs agree. The gate edges lead the DAC steps by 3/8 of a cycle (read from
+  captures of the real board: [hardware/phasor/README.md](../hardware/phasor/README.md)). A *generator*: its output
+  never depends on a video input.
 - `dacAvrNtsc.ts` (`dac-avr-ntsc`; AVR NTSC): a 4-bit R-2R luma ladder (330R) on PA0–PA3, four 74LS195 ring-counter
   outputs (3.58 MHz, 90° apart, shifting at the CPU clock from the cycle `ringLoad` went high) through 560R and a
   diode each, gated by PA4–PA7 (driven low: blocked; an input: through), and OC1A through 1K, summed into the TV's
@@ -889,7 +891,16 @@ line-doubled. The snapshot is a circular buffer: the samples are taken in time o
 data) to the seam again (the newest), one per board clock cycle, so the 4-sample subcarrier grid runs unbroken
 through the frame, and a field cut by the seam (at either end) is avoided. A board whose clock is not near 4 × fsc
 (the AVR TV Game's 20 MHz) is sampled on the nominal grid fixed in the frame, the same for every snapshot (anchored
-where each snapshot ended, the picture moved up to a sample sideways from one snapshot to the next). The sync
+where each snapshot ended, the picture moved up to a sample sideways from one snapshot to the next). The board's
+clock grid (`clock.origin`) is the one at the snapshot's end: a board worker answers a snapshot for an earlier
+step than it has run to, and the grid of its own time, a frame wrap later, was a fraction of a cycle off (a frame
+is no whole number of Phasor cycles): the colours were sampled off their cycles and the hues jumped from one
+snapshot to the next. A level pair is sampled as the TV's video input passes it: its mean and its harmonics up to the
+standard's video bandwidth (the Phasor's carrier: a sine at fsc), each divided by the sample hold's response at it,
+so a pair carries its colour as the DAC steps around it do (the Phasor's burst is DAC steps). Point samples placed
+the Phasor's gate edges (3/8 of a cycle off its clock) on the nearest sample, and samples averaged over their
+period let the square wave's 3rd harmonic alias onto the subcarrier: either way the colours were off the model
+receiver's. The sync
 separator's tip is the minimum of the filtered samples only (the unfiltered ones at the buffer's ends could be a
 carrier trough on the avr-ntsc's sync, which lowered the slice and moved every line start by two samples in some
 snapshots). In the TV view the luma and chroma are
@@ -897,7 +908,10 @@ worked out only on the picture lines of the field(s) shown (half the frame for t
 raw view decodes every line. Per line: clamp and burst vector over a burst gate of 7 cycles (28 samples) that
 opens after the line sync's trailing edge, centred on the standard's burst, as a TV's burst gate does: the
 Phasor's burst comes early and is 10 cycles long, so a fixed, longer window (the earlier 0H + 4.7 µs, 64
-samples) read it 40 % too weak and ACC over-saturated the picture 1.75×. The clamp and the gate use only the back
+samples) read it 40 % too weak and ACC over-saturated the picture 1.75×. The clamp is the median of the gate's
+seven one-period means: the Phasor's early burst ends inside the gate, and the part of a cycle left there moved
+the plain mean by a few mV, line by line with the burst's phase (PAL's 283.75 cycles a line: black rows of 0 and 1
+in a 4-line pattern); the model receiver clamps the same way. The clamp and the gate use only the back
 porch samples within 0.25 V of the black level the line's sync tip implies (the V41 decoder puts 1.0 V and 0 V
 pulses in the back porch of some lines: averaged in, they darkened every other line); a burst the gate misses (the
 V41 decoder's syncs come 2.4 µs early) is searched for over 5 µs after the sync, when the frame has colour at the
@@ -914,9 +928,12 @@ averaged over one subcarrier period, low-passed to about 1 MHz like a TV's U / V
 [1 4 6 4 1] / 16 filter and linear interpolation: without it, luma edges showed as single-pixel rainbow fringes), and
 the PAL delay line averages each line with the one before. The TV view
 shows picture lines 23–310 of the fields from their field syncs and each line from its line sync; the raw view
-shows the frame as recorded (B&W: the composite, colour: the decoded picture). About 15–20 ms to decode a frame and
-3 ms to draw it (cached for redraws of the same frame; a row showing the same line as the one above, as with
-line-doubled progressive fields, is copied).
+shows the frame as recorded (B&W: the composite, colour: the decoded picture). About 20–30 ms to decode and draw a
+Phasor frame on the development VM (cached for redraws of the same frame; a row showing the same line as the one
+above, as with line-doubled progressive fields, is copied): the decode is a few passes over the frame's 709 000
+samples (the board's waveform, the luma notch and the sync slicer, luma and chroma of the shown lines), then the
+per-line chroma and about 9 ms for the pixels. The emulation itself (about 34 ms a Phasor frame, in its own
+worker) is what limits the frame rate.
 
 **Model receiver** (`video-driver/composite/modelReceiver.ts`, a generator chain's screen on **Model**, the default):
 the same TV worked out digitally from the boards' output timelines, with no sampling and only the filter a TV cannot
@@ -1172,7 +1189,7 @@ site root (Docker) and under a subpath (Pages).
 - Browsers hide frames of background tabs: the scope and sampling pause while the tab is not visible.
 - **Computer requirements:** full PAL, AVR and canvas work is CPU-intensive. Use a modern 8-core-or-better
   desktop/laptop, preferably 16 GB RAM, on AC power and in a modern Chromium-based browser with hardware acceleration
-  enabled and Web Workers / OffscreenCanvas available. A real-world Intel Core i9-9900 (8 cores / 16 threads) is not
+  enabled and Web Workers / OffscreenCanvas available. A real-world Intel Core i5-9600K (6 cores / 6 threads) is not
   enough to run the Phasor at full 25 fps with the system used for testing; it reports dropped CPU cycles. Close
   hidden panels and lower the UI refresh rate if needed, but the UI FPS setting does not change CPU-frame
   requirements.

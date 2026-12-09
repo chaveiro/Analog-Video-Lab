@@ -27,6 +27,18 @@ const DIODE_DROP = 0.6
 /** Longest timer period the driver lays out cycle by cycle. */
 const MAX_PERIOD = 64
 const DAC_BITS = 4
+/**
+ * The Timer1 gate edges lead the DAC levels by part of a CPU cycle (the diodes are driven straight from the OC1A /
+ * OC1B pins, the levels go through the R-2R ladders and the base networks). Edge for edge, the timer's square wave
+ * would sit half a cycle from the burst (one-cycle DAC steps, centred mid-cycle): its carrier on the TV's U axis, and
+ * every colour the firmware makes by swapping the two levels line by line (V on the TV) would cancel in the delay
+ * line: the pink heart and the orange text of the greetings scene came out grey and olive. A lead turns the carrier
+ * towards the burst phases (half a cycle: 45°, on them, as the firmware's design needs: U + V, −U − V on one line;
+ * U − V, −U + V on the next). Read from captures of a real board, not measured: 3/8 of a cycle (34°, 21 ns) gives
+ * their magenta-pink heart and blue-violet blobs (half a cycle: a crimson heart and red-violet blobs; a quarter:
+ * blue-violet blobs but a greyish heart).
+ */
+const GATE_LEAD_CYCLES = 0.375
 
 /** Base node voltage for DAC code `n`. */
 const nodeVolts = (n: number) =>
@@ -155,7 +167,7 @@ export const dacPhasorDriver: BoardDriver = {
         out.level2 = slots[second % period]
         out.period = period
         out.duty = (second - first) / period
-        out.origin = wave.origin + first
+        out.origin = wave.origin + first - GATE_LEAD_CYCLES
       },
       channel: () => null,
     }

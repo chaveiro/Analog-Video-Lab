@@ -16,6 +16,12 @@ export const ACC_RANGE = [0.25, 4] as const
 export const MEASURE_EVERY_LINES = 24
 export const BURST_SEARCH_US = 5
 
+/** Median of `values[0..count)` (sorted in place; a few values: a burst gate's periods). */
+export function medianOf(values: Float64Array, count: number): number {
+  const used = values.subarray(0, count).sort()
+  return count & 1 ? used[count >> 1] : (used[count / 2 - 1] + used[count / 2]) / 2
+}
+
 /** Where a receiver looks for the burst, after a line sync's trailing edge (µs): the middle of the standard's burst,
  *  and the end of the search window (`BURST_SEARCH_US`, within the back porch: where the standard's picture starts). */
 export function burstWindow(timing: CompositeTiming): { middleUs: number; searchUs: number } {

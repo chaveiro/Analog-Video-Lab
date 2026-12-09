@@ -4,7 +4,7 @@ import type { ColorMode, DisplayMode, FrameContext, ReceiverLock } from '../vide
 import { createChainSpans, emptySpans, type ChainSpans } from './chainSpans'
 import type { CompositeTiming } from './compositeTiming'
 import type { FieldLock, FrameLock, FrameSpan, RowLines } from './frameLock'
-import { ACC_RANGE, MEASURE_EVERY_LINES, MIN_BURST, MIN_BURST_LINES, burstWindow } from './receiverCommon'
+import { ACC_RANGE, MEASURE_EVERY_LINES, MIN_BURST, MIN_BURST_LINES, burstWindow, medianOf } from './receiverCommon'
 import { createSpanWindow, type SpanIntegrals, type WindowValue } from './spanWindow'
 import { median, type SyncPulse, type SyncSeparator } from './syncSeparator'
 
@@ -134,6 +134,7 @@ export function createModelReceiver(timing: CompositeTiming, separator: SyncSepa
     const burstIm = new Float64Array(lineCount)
     const value: WindowValue = { level: 0, re: 0, im: 0 }
     const halfGate = (GATE_PERIODS / 2) * decoded.spans.subcarrier
+    const periodLevels = new Float64Array(GATE_PERIODS)
     let refRe = 0
     let refIm = 0
     let amplitude = 0
@@ -141,8 +142,15 @@ export function createModelReceiver(timing: CompositeTiming, separator: SyncSepa
     const lengths: number[] = []
     for (let line = 0; line < lineCount; line++) {
       const gate = lineEnds[line] + burst.middleUs * cyclesPerUs
+      // Clamp: the median of the gate's one-period means (as the sampled receiver: a burst ending inside the gate
+      // leaves part of a cycle there).
+      for (let period = 0; period < GATE_PERIODS; period++) {
+        const from = gate - halfGate + period * decoded.spans.subcarrier
+        spanWindow.windowValue(integrals, from, from + decoded.spans.subcarrier, value)
+        periodLevels[period] = value.level
+      }
+      decoded.clamps[line] = medianOf(periodLevels, GATE_PERIODS)
       spanWindow.windowValue(integrals, gate - halfGate, gate + halfGate, value)
-      decoded.clamps[line] = value.level
       burstRe[line] = value.re
       burstIm[line] = value.im
       const size = Math.hypot(value.re, value.im)

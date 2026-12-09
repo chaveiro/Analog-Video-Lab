@@ -970,7 +970,12 @@ export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Boa
           : scale === 1 ? events.timeline(at, frame) : scaleTimeline(events.timeline(at, frame / scale), scale)
         if (boardDriver.generator) {
           timeline.generator = true
-          timeline.clock = { period: st.clockScale * scale, origin: ((st.time * scale % frame) + frame) % frame }
+          // The clock grid at the frame's end (`at`, a step the board may have run past): taken at the board's own time
+          // instead, a frame wrap between the two put it a fraction of a cycle off the frame's cycles (the frame is not
+          // a whole number of them), and the exact receiver sampled the colours off their cycles (the hues shifted from
+          // one snapshot to the next).
+          const gridAt = st.time - Math.floor((st.time - at) / st.clockScale) * st.clockScale
+          timeline.clock = { period: st.clockScale * scale, origin: ((gridAt * scale % frame) + frame) % frame }
           timeline.seam = ((at * scale % frame) + frame) % frame
         }
         return timeline
