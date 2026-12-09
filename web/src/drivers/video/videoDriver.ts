@@ -8,13 +8,13 @@
  * the TV screens and the boards' inputs talk only to a driver; a board.json picks it by name (`videoDriver`, the
  * registry in `videoDrivers.ts`). Composite standards (PAL, NTSC) are data for `composite/compositeDriver.ts`.
  *
- * The driver never sees MCU ports: board drivers turn port writes into output codes (`board-driver/boardOutput.ts`),
- * recorded as output timelines (`board-driver/outputTimeline.ts`), and make the board inputs (comparators) from the
+ * The driver never sees MCU ports: board drivers turn port writes into output codes (`drivers/board/boardOutput.ts`),
+ * recorded as output timelines (`drivers/board/outputTimeline.ts`), and make the board inputs (comparators) from the
  * voltage a composite driver gives at the board's video input (`composite.inputVoltageAtCycle`) against its `levels`.
  */
 
-import type { OutputCode, VideoLevels } from '../board-driver/boardOutput'
-import type { OutputChain } from '../board-driver/outputTimeline'
+import type { OutputCode, VideoLevels } from '../board/boardOutput'
+import type { OutputChain } from '../board/outputTimeline'
 
 export type DisplayMode = 'raw' | 'tv'
 export type ColorMode = 'bw' | 'color'

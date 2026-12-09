@@ -1,12 +1,12 @@
 import type { BoardReply, BoardRequest, SourceBuffers } from './boardWorker'
-import type { BoardSnapshot, OutputWrites } from './avrBoard'
+import type { BoardSnapshot, OutputWrites } from '../emulator/avrBoard'
 import type { LabSnapshot, RunState, RuntimeProgram } from './labRuntime'
-import type { RenderTimelinesMessage } from '../video-driver/renderWorker'
-import type { EncodedFrame } from '../video-driver/encoderWorker'
-import type { OutputTimeline } from '../board-driver/outputTimeline'
-import { NO_SOURCE, type SourceInput, type SourceSignal } from '../video-driver/videoDriver'
-import { DEFAULT_VIDEO_DRIVER, videoDriverFor } from '../video-driver/videoDrivers'
-import { sourceOn } from '../video-driver/foreignSource'
+import type { RenderTimelinesMessage } from './renderWorker'
+import type { EncodedFrame } from './encoderWorker'
+import type { OutputTimeline } from '../drivers/board/outputTimeline'
+import { NO_SOURCE, type SourceInput, type SourceSignal } from '../drivers/video/videoDriver'
+import { DEFAULT_VIDEO_DRIVER, videoDriverFor } from '../drivers/video/videoDrivers'
+import { sourceOn } from '../drivers/video/foreignSource'
 
 /**
  * Firmware worker: the real-time loop and the signal path between the boards of the loaded firmware. Every

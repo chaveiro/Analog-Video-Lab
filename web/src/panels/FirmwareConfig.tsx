@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { sameBytes } from '../avr-emulator/avrBoard'
-import { createEepromHex } from '../avr-emulator/ihex'
-import { eepromFromHex } from '../lab/useLabRuntime'
+import { eepromFromHex, sameBytes } from '../emulator/eeprom'
+import { createEepromHex } from '../emulator/ihex'
 import type { LabProgram } from '../lab/labConfig'
 
 /** Bytes per EEPROM row, widest first: the editor uses the widest that fits its width (4 only where 8 do not fit,

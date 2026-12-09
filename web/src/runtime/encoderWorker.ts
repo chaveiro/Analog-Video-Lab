@@ -1,5 +1,5 @@
-import { videoDriverFor } from './videoDrivers'
-import type { ColorMode } from './videoDriver'
+import { videoDriverFor } from '../drivers/video/videoDrivers'
+import type { ColorMode } from '../drivers/video/videoDriver'
 
 /**
  * The page's source encoder: encodes each source frame once with the standard's encoder (`composite.encode`, tens of

@@ -1,5 +1,5 @@
-import { lastGeneratorStage, type OutputChain } from '../../board-driver/outputTimeline'
-import { round } from '../../math'
+import { lastGeneratorStage, type OutputChain } from '../../board/outputTimeline'
+import { round } from '../../../core/math'
 import type { ColorMode, CompositeVideoDriver, DisplayMode, FrameContext, ReceiverLock, SourceInput, TvDecoding } from '../videoDriver'
 import { createCompositeRaster } from './compositeRaster'
 import { createCompositeReceiver, type ReceiverHead } from './compositeReceiver'

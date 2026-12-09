@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { erasedEeprom } from '../avr-emulator/avrBoard'
-import { parseEepromHex } from '../avr-emulator/ihex'
-import type { LabSnapshot, RunState } from '../avr-emulator/labRuntime'
-import type { LabReply, LabRequest } from '../avr-emulator/labWorker'
-import type { SourceSignal } from '../video-driver/videoDriver'
-import { videoDriverFor } from '../video-driver/videoDrivers'
-import { uiRateFps, type UiRate } from '../uiRate'
+import { eepromFromHex, erasedEeprom } from '../emulator/eeprom'
+import type { LabSnapshot, RunState } from '../runtime/labRuntime'
+import type { LabReply, LabRequest } from '../runtime/labWorker'
+import type { SourceSignal } from '../drivers/video/videoDriver'
+import { videoDriverFor } from '../drivers/video/videoDrivers'
+import { uiRateFps, type UiRate } from './uiRate'
 import { firmwareEntry, readFirmwareFile } from './manifests'
-import { arrangeChain, chainEntry, orderWithLastLink, resolveLab, runtimePrograms, tvNumber, type BoardOverrides, type ChainLink, type LabConfig, type LabProgram } from './labConfig'
+import { resolveLab, runtimePrograms, tvNumber, type BoardOverrides, type ChainLink, type LabConfig, type LabProgram } from './labConfig'
+import { arrangeChain, chainEntry, orderWithLastLink } from './firmwareChain'
+import { NO_FIRMWARE, type FirmwareStore } from './firmwareStore'
 import type { ConnectEncoder } from './useSourceEncoder'
-import { LINK_MODE } from '../pageLink'
 
 /**
  * The loaded firmware and its emulators, for the UI: loads a firmware folder (its flash and EEPROM images, from the
@@ -31,50 +31,10 @@ export type LoadedFirmware = {
   eeprom: Record<string, Uint8Array<ArrayBuffer>>
 }
 
-/** The firmware chosen last (and the firmware chained after it, and its TV screens as moved or closed), remembered in
- *  this browser; `NO_FIRMWARE` once its last TV screen unloaded it (the page then opens without firmware). */
-const STORAGE_KEY = 'analog-video-lab:firmware'
-export type StoredFirmware = { folder: string; boards: BoardOverrides; chain: ChainLink[]; order: string[] | null }
-export const NO_FIRMWARE = 'none'
-
-export function storedFirmware(): StoredFirmware | typeof NO_FIRMWARE | null {
-  if (LINK_MODE) return null
-  try {
-    const value = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Partial<StoredFirmware> | null
-    if (value?.folder === NO_FIRMWARE) return NO_FIRMWARE
-    if (!value || typeof value.folder !== 'string') return null
-    const chain = Array.isArray(value.chain) ? value.chain.filter((link) => typeof link?.folder === 'string').map((link) => ({ folder: link.folder, boards: link.boards ?? {} })) : []
-    const order = Array.isArray(value.order) && value.order.every((id) => typeof id === 'string') ? value.order : null
-    return { folder: value.folder, boards: value.boards ?? {}, chain, order }
-  } catch {
-    return null
-  }
-}
-
-/** The stored firmware as a chain: the folder first, then the chained ones. */
-export const storedChain = (stored: StoredFirmware): ChainLink[] => [{ folder: stored.folder, boards: stored.boards }, ...stored.chain]
-
-function storeFirmware(value: StoredFirmware | typeof NO_FIRMWARE) {
-  // A page opened from a link leaves this browser's memory alone.
-  if (LINK_MODE) return
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(value === NO_FIRMWARE ? { folder: NO_FIRMWARE } : value)) } catch { /* storage unavailable */ }
-}
-
-/** Remember a chain of firmware folders and its TV order. */
-const storeChain = (links: readonly ChainLink[], order: string[] | null) =>
-  storeFirmware({ folder: links[0].folder, boards: links[0].boards, chain: links.slice(1), order })
-
-/** EEPROM image text -> bytes of an EEPROM of `size` (missing bytes stay erased). */
-export function eepromFromHex(text: string, size: number): Uint8Array<ArrayBuffer> {
-  const bytes = erasedEeprom(size)
-  bytes.set(parseEepromHex(text, size))
-  return bytes
-}
-
 /** The firmware worker's subscription to the page's source encoder. */
 const ENCODER_SUBSCRIBER = 'firmware'
 
-export function useLabRuntime({ setStatus, uiRate, cpuStats, sourcePixelsRef, sourceSignal, connectEncoder }: {
+export function useLabRuntime({ setStatus, uiRate, cpuStats, sourcePixelsRef, sourceSignal, connectEncoder, store }: {
   setStatus: (message: string) => void
   /** UI refresh rate (snapshots), on the loaded firmware's standard. */
   uiRate: UiRate
@@ -86,6 +46,8 @@ export function useLabRuntime({ setStatus, uiRate, cpuStats, sourcePixelsRef, so
   sourceSignal: SourceSignal
   /** Subscribes the firmware worker to the page's source encoder (the boards' encoded source). */
   connectEncoder: ConnectEncoder
+  /** Where the firmware chosen last is remembered (a page link's store remembers nothing). */
+  store: FirmwareStore
 }) {
   const [loaded, setLoadedState] = useState<LoadedFirmware | null>(null)
   const uiFps = uiRateFps(uiRate, videoDriverFor(loaded?.lab.videoDriver))
@@ -126,7 +88,7 @@ export function useLabRuntime({ setStatus, uiRate, cpuStats, sourcePixelsRef, so
       setStatus('No firmware loaded')
       return null
     }
-    const worker = new Worker(new URL('../avr-emulator/labWorker.ts', import.meta.url), { type: 'module' })
+    const worker = new Worker(new URL('../runtime/labWorker.ts', import.meta.url), { type: 'module' })
     workerRef.current = worker
     worker.onerror = (event) => {
       if (workerRef.current !== worker) return
@@ -265,7 +227,7 @@ export function useLabRuntime({ setStatus, uiRate, cpuStats, sourcePixelsRef, so
         hexSource: { ...current.hexSource, ...images.hexSource },
         eeprom: { ...current.eeprom, ...images.eeprom },
       })
-      storeChain(links, order)
+      store.writeChain(links, order)
       setStatus(`${firmwareEntry(folder)?.manifest.name ?? folder} chained: ${chainText(lab)}`)
       return true
     } catch (error) {
@@ -286,7 +248,7 @@ export function useLabRuntime({ setStatus, uiRate, cpuStats, sourcePixelsRef, so
       return
     }
     rewire({ ...current, lab, order })
-    storeChain(current.links, order)
+    store.writeChain(current.links, order)
     setStatus(done(lab))
   }
 
@@ -302,7 +264,7 @@ export function useLabRuntime({ setStatus, uiRate, cpuStats, sourcePixelsRef, so
     if (current.lab.programs.length <= 1) {
       stopWorker()
       setLoaded(() => null)
-      storeFirmware(NO_FIRMWARE)
+      store.write(NO_FIRMWARE)
       setStatus(`${program.name} (${program.board?.name ?? program.boardId}) unloaded: no firmware loaded (also when the page opens again) · load one from the Firmware Loader`)
       return
     }
@@ -325,7 +287,7 @@ export function useLabRuntime({ setStatus, uiRate, cpuStats, sourcePixelsRef, so
       const images = await readImages(lab.programs)
       stopWorker()
       setLoaded(() => ({ lab, links, order, ...images }))
-      if (remember) storeChain(links, order)
+      if (remember) store.writeChain(links, order)
       const boards = [...new Set(lab.programs.map((program) => program.board?.name ?? program.boardId))].join(', ')
       setStatus(`${name} loaded on ${boards}${lab.warnings ? ` · ${lab.warnings} warning${lab.warnings > 1 ? 's' : ''}` : ''}`)
       if (startAfter) start()

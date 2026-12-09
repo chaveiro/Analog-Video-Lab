@@ -1,4 +1,4 @@
-import { parsePortPin } from '../avr-emulator/mcu'
+import { parsePortPin } from '../../core/ports'
 import { OUTPUT } from './boardOutput'
 import type { BoardDriver, BoardOutput, PinWave } from './boardDriver'
 

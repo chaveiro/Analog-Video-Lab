@@ -72,7 +72,7 @@ it runs the released image.
 
 ## In the lab
 
-- **MCU:** the emulator's ATmega16 profile (`web/src/avr-emulator/mcu.ts`): 8K words flash, 1K SRAM, 512-byte
+- **MCU:** the emulator's ATmega16 profile (`web/src/emulator/mcu.ts`): 8K words flash, 1K SRAM, 512-byte
   EEPROM, ports A–D, Timer1 fast PWM with double-buffered OCR1A / OCR1B, its compare and overflow interrupts
   (TIMSK / TIFR shared with Timer0), and SLEEP idle (the CPU halts, the timers run on, an interrupt wakes it 4
   cycles later). Timer2 is not modelled (unused).

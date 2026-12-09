@@ -91,7 +91,7 @@ firmware writes one sample per video line (15.625 kHz).
 
 `board.json` names the drivers that model these circuits:
 
-- `boardDriver`: `dac-phasor` (`web/src/board-driver/dacPhasor.ts`): the two DACs, the diode-gated followers and
+- `boardDriver`: `dac-phasor` (`web/src/drivers/board/dacPhasor.ts`): the two DACs, the diode-gated followers and
   the Timer1 waveforms → a board output of two levels alternated every half subcarrier period (a *level pair*).
   The board generates its whole composite: it takes no video input. The diodes switch straight from the timer pins
   while the levels go through the ladders and the base networks, so the gate edges are modelled 3/8 of a CPU cycle
@@ -101,7 +101,7 @@ firmware writes one sample per video line (15.625 kHz).
 - `videoDriver`: `pal`: a TV screen fed by a board that generates its own composite is decoded by a TV receiver
   (sync separation, burst-locked colour demodulation, PAL delay line), not from the source picture: the digital
   model receiver (the screen's **Model**, default) or the exact sampled one (**PAL**).
-- `audioDriver`: `r2rDac-phasor` (`web/src/audio-driver/r2rDac-phasor.ts`): the sound DAC and its coupling
+- `audioDriver`: `r2rDac-phasor` (`web/src/drivers/audio/r2rDac-phasor.ts`): the sound DAC and its coupling
   capacitor (into an assumed 10K line input); the board makes its own sound, so no source is needed.
 
 ## Files

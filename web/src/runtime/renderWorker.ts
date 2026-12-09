@@ -1,8 +1,8 @@
-import { EMPTY_TIMELINE, type OutputTimeline } from '../board-driver/outputTimeline'
+import { EMPTY_TIMELINE, type OutputTimeline } from '../drivers/board/outputTimeline'
 import type { EncodedFrame } from './encoderWorker'
-import { compositeDriverFor, videoDriverFor } from './videoDrivers'
-import { encodedFrameFor, rasterFor } from './foreignSource'
-import type { ColorMode, DisplayMode, SourceInput, SourceSignal, TvDecoding } from './videoDriver'
+import { compositeDriverFor, videoDriverFor } from '../drivers/video/videoDrivers'
+import { encodedFrameFor, rasterFor } from '../drivers/video/foreignSource'
+import type { ColorMode, DisplayMode, SourceInput, SourceSignal, TvDecoding } from '../drivers/video/videoDriver'
 
 /**
  * Renders one TV screen (the output of one firmware program, or the Source TV) on an OffscreenCanvas, off the UI

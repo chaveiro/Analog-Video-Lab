@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { EncoderRequest } from '../video-driver/encoderWorker'
-import type { ColorMode } from '../video-driver/videoDriver'
+import type { EncoderRequest } from '../runtime/encoderWorker'
+import type { ColorMode } from '../drivers/video/videoDriver'
 
 /** Subscribes a port to the page's source encoder under `id` (it gets every encoded frame; a new port replaces the
  *  id's previous one), or unsubscribes `id` (null). */
@@ -13,7 +13,7 @@ function createSourceEncoder() {
   let waiting: { driver: string; pixels: Uint8ClampedArray | null; colorMode: ColorMode } | null = null
   const post = (request: EncoderRequest, transfer: Transferable[] = []) => {
     if (!worker) {
-      worker = new Worker(new URL('../video-driver/encoderWorker.ts', import.meta.url), { type: 'module' })
+      worker = new Worker(new URL('../runtime/encoderWorker.ts', import.meta.url), { type: 'module' })
       // The only reply: `EncoderDone`.
       worker.onmessage = () => {
         busy = false

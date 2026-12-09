@@ -49,7 +49,7 @@ From the author's notes and the sources (`src/video.S`, `src/main.S`):
 
 ## In the lab
 
-- **MCU:** the emulator's ATmega88 profile (`web/src/avr-emulator/mcu.ts`): 4K words flash, 1K SRAM, 512-byte
+- **MCU:** the emulator's ATmega88 profile (`web/src/emulator/mcu.ts`): 4K words flash, 1K SRAM, 512-byte
   EEPROM, Timer0 CTC with the compare-match interrupt (vector 14), Timer1 fast PWM outputs worked out from its
   registers (no per-cycle work), GPIOR registers, interrupt response 4 cycles.
 - **Board:** `dac-phasor` turns PORTD and the Timer1 waveforms into the video output: one *level pair* (two DAC

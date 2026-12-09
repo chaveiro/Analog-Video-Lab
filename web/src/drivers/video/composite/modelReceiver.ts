@@ -1,5 +1,5 @@
-import type { OutputChain } from '../../board-driver/outputTimeline'
-import { clamp } from '../../math'
+import type { OutputChain } from '../../board/outputTimeline'
+import { clamp } from '../../../core/math'
 import type { ColorMode, DisplayMode, FrameContext, ReceiverLock } from '../videoDriver'
 import { createChainSpans, emptySpans, type ChainSpans } from './chainSpans'
 import type { CompositeTiming } from './compositeTiming'

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react'
 import type { ConnectEncoder } from '../lab/useSourceEncoder'
-import type { RenderMessage, RenderReply } from '../video-driver/renderWorker'
-import type { SourceSignal, TvDecoding, VideoStandardDriver } from '../video-driver/videoDriver'
-import { COMPOSITE_STANDARDS, videoDriverFor } from '../video-driver/videoDrivers'
-import { isImageUrl } from '../videoSource'
+import type { RenderMessage, RenderReply } from '../runtime/renderWorker'
+import type { SourceSignal, TvDecoding, VideoStandardDriver } from '../drivers/video/videoDriver'
+import { COMPOSITE_STANDARDS, videoDriverFor } from '../drivers/video/videoDrivers'
+import { isImageUrl } from '../source/videoSource'
 import { PlayPauseIcon, SourceIcon, TvIcon, WarningIcon } from './icons'
 import { PanelBar } from './PanelHeading'
 import { sourceSignalOf, type SourceView } from './sourceView'
@@ -227,7 +227,7 @@ function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, 
     canvas.height = driver.rasterHeight
     canvas.setAttribute('aria-label', `${title} ${driver.name} picture`)
     host.appendChild(canvas)
-    const worker = new Worker(new URL('../video-driver/renderWorker.ts', import.meta.url), { type: 'module' })
+    const worker = new Worker(new URL('../runtime/renderWorker.ts', import.meta.url), { type: 'module' })
     /** The notes last reported, joined: the panel re-renders only when they change, not on every frame. */
     let notesKey = ''
     /** Vertical lock lost (the panel re-renders only when that changes; the countdown has its own clock). */

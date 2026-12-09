@@ -1,5 +1,5 @@
-import type { SignalSupport } from '../lab/signals'
-import type { BoardWiring, PortBit } from '../lab/wiring'
+import type { SignalSupport } from '../../core/signals'
+import type { BoardWiring, PortBit } from './boardWiring'
 import { MAX_WAVE_SLOTS, type OutputCode, type VideoLevels } from './boardOutput'
 
 /**

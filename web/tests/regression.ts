@@ -10,16 +10,17 @@
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { audioDriverNamed } from '../src/audio-driver/audioDrivers.ts'
-import { mcuProfile } from '../src/avr-emulator/mcu.ts'
-import { parseIntelHex } from '../src/avr-emulator/ihex.ts'
-import { createLabRuntime, type RuntimeProgram } from '../src/avr-emulator/labRuntime.ts'
-import type { OutputTimeline } from '../src/board-driver/outputTimeline.ts'
+import { audioDriverNamed } from '../src/drivers/audio/audioDrivers.ts'
+import { mcuProfile } from '../src/emulator/mcu.ts'
+import { parseIntelHex } from '../src/emulator/ihex.ts'
+import { createBoard } from '../src/emulator/avrBoard.ts'
+import { createLabRuntime, type RuntimeProgram } from '../src/runtime/labRuntime.ts'
+import type { OutputTimeline } from '../src/drivers/board/outputTimeline.ts'
 import { boardWiring } from '../src/lab/wiring.ts'
-import { controlIndex } from '../src/keymap-driver/keymapDriver.ts'
-import type { CompositeVideoDriver, VideoStandardDriver } from '../src/video-driver/videoDriver.ts'
-import { compositeDriverFor, videoDriverFor } from '../src/video-driver/videoDrivers.ts'
-import { foreignSource, resampleForeign } from '../src/video-driver/foreignSource.ts'
+import { controlIndex } from '../src/drivers/keymap/keymapDriver.ts'
+import type { CompositeVideoDriver, VideoStandardDriver } from '../src/drivers/video/videoDriver.ts'
+import { compositeDriverFor, videoDriverFor } from '../src/drivers/video/videoDrivers.ts'
+import { foreignSource, resampleForeign } from '../src/drivers/video/foreignSource.ts'
 
 const ROOT = join(import.meta.dirname, '..', '..')
 const BASELINE = join(import.meta.dirname, 'regression.json')
@@ -251,6 +252,55 @@ driverChecks(videoDriverFor('ntsc'), 'ntsc/')
       result[`mixed/${each.id}/frame tv color${decoding === 'model' ? ' model' : ''}`] = `${digest(target.pixels())} ${lock}`
     }
   }
+}
+
+// The Phasor demo in colour (its first colour scene, 13 s in), on a snapshot taken at the board's time and on one taken
+// three quarter frames behind it, a frame wrap between them (as the app's board workers answer, behind the board):
+// - the colour clock a snapshot reports is the board's own grid: the clock edge it gives (the first at or after the
+//   frame's end) lies a whole number of clock periods from the other snapshot's (taken from the board's time across a
+//   frame wrap, it was a fraction of a period off, and the PAL receiver's hues jumped from snapshot to snapshot);
+// - both receivers show the same picture (band-limited level pairs, hold compensation, median clamp).
+{
+  const COLOUR_FRAMES = 325
+  const MAX_MEAN_DIFFERENCE = 3
+  const phasor = program('phasor', 'phasor-demo')
+  const board = createBoard({ ...phasor, feeds: false }, driver)
+  board.setSource({ pixels: null, encoded: null })
+  const frame = driver.frameCycles
+  const quarter = frame / 4
+  const ends: number[] = []
+  for (let step = 1; step <= COLOUR_FRAMES * 4; step++) {
+    board.run(step * quarter, quarter)
+    board.trim()
+    ends.push(step * quarter)
+  }
+  const edges: number[] = []
+  let period = 0
+  for (const [name, at] of [['now', undefined], ['behind', ends[ends.length - 4]]] as const) {
+    const { time, timeline } = board.snapshot(at, false, false)
+    const { clock: colour, seam } = timeline
+    if (!colour || seam === undefined) throw new Error(`phasor-colour/${name}: no colour clock or seam in the snapshot`)
+    // The board runs on the lab's standard: its time axis is the lab's.
+    const lead = (((colour.origin - seam) % frame) + frame) % frame
+    if (lead >= colour.period * (1 + 1e-9)) throw new Error(`phasor-colour/${name}: the clock edge is ${(lead / colour.period).toFixed(4)} periods after the frame's end`)
+    edges.push(time + lead)
+    period = colour.period
+    const pictures = (['exact', 'model'] as const).map((decoding) => {
+      seed = 1
+      clock = 0
+      const target = canvas(driver.rasterWidth, driver.rasterHeight)
+      const lock = JSON.stringify(driver.drawFrame(target.context, [timeline], { pixels: null, encoded: null }, 'tv', 'color', `phasor-colour-${name}`, decoding))
+      result[`phasor-colour/${name}/frame tv color 720${decoding === 'model' ? ' model' : ''}`] = `${digest(target.pixels())} ${timelineDigest(timeline)} ${lock}`
+      return target.pixels()
+    })
+    let difference = 0
+    for (let index = 0; index < pictures[0].length; index++) if (index % 4 !== 3) difference += Math.abs(pictures[0][index] - pictures[1][index])
+    const mean = difference / (pictures[0].length * 0.75)
+    if (!(mean < MAX_MEAN_DIFFERENCE)) throw new Error(`phasor-colour/${name}: the exact and model receivers differ by ${mean.toFixed(2)} per channel on average`)
+    console.log(`phasor-colour/${name}: exact vs model ${mean.toFixed(2)} per channel`)
+  }
+  const periods = (edges[0] - edges[1]) / period
+  if (Math.abs(periods - Math.round(periods)) > 1e-4) throw new Error(`phasor-colour: the snapshots' clock grids are ${periods.toFixed(4)} periods apart, not a whole number`)
 }
 
 /** A source of another standard (the Source TV's encoder) at `to`'s boards: the resampled frame they and the TV

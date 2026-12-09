@@ -94,7 +94,7 @@ colour carrier rides on the sync and the whole blanking, which the TV's chroma t
 
 `board.json` names the drivers that model these circuits:
 
-- `boardDriver`: `dac-avr-ntsc` (`web/src/board-driver/dacAvrNtsc.ts`): the luma ladder, the sync resistor and the
+- `boardDriver`: `dac-avr-ntsc` (`web/src/drivers/board/dacAvrNtsc.ts`): the luma ladder, the sync resistor and the
   four diode-gated ring phases, solved as a network (AVR pins 5 V / 0 V through 25R, pull-ups 35K, 74LS195 outputs
   3.4 V, 1N4148 as a diode equation) for each state of the PORTA / DDRA bits, OC1A and the ring. Its output is a
   *level wave*: the four voltages of the ring's states, one CPU cycle each from the cycle PD7 went high (a DC level

@@ -1,5 +1,5 @@
-import { MAX_WAVE_SLOTS, OUTPUT, fixedVoltage, isFixedOutput, stageVoltage, type OutputCode, type StageLevels } from '../../board-driver/boardOutput'
-import { switchIndexAt, type OutputChain, type OutputTimeline } from '../../board-driver/outputTimeline'
+import { MAX_WAVE_SLOTS, OUTPUT, fixedVoltage, isFixedOutput, stageVoltage, type OutputCode, type StageLevels } from '../../board/boardOutput'
+import { switchIndexAt, type OutputChain, type OutputTimeline } from '../../board/outputTimeline'
 
 /**
  * A chain's generated signal as spans: the signal of the chain's last generator stage (a board that makes its whole

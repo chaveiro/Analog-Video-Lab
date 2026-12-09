@@ -1,5 +1,5 @@
-import { MAX_WAVE_SLOTS, OUTPUT, type OutputCode } from '../board-driver/boardOutput'
-import type { OutputTimeline } from '../board-driver/outputTimeline'
+import { MAX_WAVE_SLOTS, OUTPUT, type OutputCode } from '../drivers/board/boardOutput'
+import type { OutputTimeline } from '../drivers/board/outputTimeline'
 
 /**
  * A board's output switches on the source time axis, in growable typed columns (a generator board such as the

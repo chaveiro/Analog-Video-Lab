@@ -1,4 +1,4 @@
-import type { ColorMode, SourceSignal } from '../video-driver/videoDriver'
+import type { ColorMode, SourceSignal } from '../drivers/video/videoDriver'
 
 /** The Source TV's signal toggles: the standard whose encoder makes the source (`encoder`, a video driver name such as
  *  'pal' or 'ntsc', chosen on its own: the boards get that signal whatever their standard), or null for the signal

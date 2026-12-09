@@ -1,4 +1,4 @@
-import { clamp } from '../../math'
+import { clamp } from '../../../core/math'
 
 /** Vertical hold lost: the picture rolls at a random speed in this range (raw rows per second). */
 const ROLL_SPEED_ROWS_PER_S = [500, 3000] as const

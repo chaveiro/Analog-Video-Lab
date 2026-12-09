@@ -72,8 +72,8 @@ appears in the lab with no code change:
 - **Documentation and About** (☰ menu): this README, the lab, firmware and hardware notes of the repository,
   readable in the app in a chapter tree; About shows the credits (also opened by clicking the top-left logo).
 - The board output stage, the video standard, the audio path and the buttons are replaceable drivers
-  (`web/src/board-driver/`, `web/src/video-driver/` with `pal/palStandard.ts`, `web/src/audio-driver/`,
-  `web/src/keymap-driver/`), named by each board
+  (`web/src/drivers/board/`, `web/src/drivers/video/` with `pal/palStandard.ts`, `web/src/drivers/audio/`,
+  `web/src/drivers/keymap/`), named by each board
   (`board.json`: board `mux-4051`, `dac-phasor`, `dac-avr-ntsc` or `resistor-sum`; video `pal`, or `ntsc` on the AVR NTSC board; audio `spectralInversion-cv11` on the CV11,
   `spectralInversion-v6` on the V5 / V6, `r2rDac-phasor` on the Phasor; keymap `buttons-to-gnd` on the AVR TV Game,
   whose buttons the keyboard plays as a virtual joystick), and the MCU models are profiles

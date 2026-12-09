@@ -1,6 +1,6 @@
-import { AUDIO_DRIVERS } from './audioDrivers'
-import type { AudioProcessor } from './audioDriver'
-import { AUDIO_CHAIN_PROCESSOR, AUDIO_HISTORY_FRAMES, type AudioChainMessage, type AudioChainOptions } from './audioStage'
+import { AUDIO_DRIVERS } from '../drivers/audio/audioDrivers'
+import type { AudioProcessor } from '../drivers/audio/audioDriver'
+import { AUDIO_CHAIN_PROCESSOR, AUDIO_HISTORY_FRAMES, type AudioChainMessage, type AudioChainOptions } from '../drivers/audio/audioStage'
 
 /**
  * A TV screen's sound, in the AudioWorklet thread: the source audio through every program on the screen's path

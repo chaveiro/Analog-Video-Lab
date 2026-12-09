@@ -1,4 +1,4 @@
-import type { VideoLevels } from '../../board-driver/boardOutput'
+import type { VideoLevels } from '../../board/boardOutput'
 import type { LineClass, LineZone, LineZoneSpan } from '../videoDriver'
 import { inRanges, lineInSequence, rangeEnd, type CompositeStandard, type Duration, type LineRange } from './compositeStandard'
 

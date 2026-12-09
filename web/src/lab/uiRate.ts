@@ -1,4 +1,4 @@
-import type { VideoStandardDriver } from './video-driver/videoDriver'
+import type { VideoStandardDriver } from '../drivers/video/videoDriver'
 
 /** UI refresh rate: the standard's field or frame rate (PAL 50 / 25, NTSC 59.94 / 29.97), or a fixed rate. */
 export type UiRate = 'field' | 'frame' | 15 | 10 | 5 | 1

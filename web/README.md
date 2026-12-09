@@ -49,15 +49,15 @@ A `firmware.json` / `board.json` pair runs with no code change when it only uses
 
 | Manifest field | Supported | Registry |
 |---|---|---|
-| firmware.json `mcu` | `AT90S1200`, `ATmega88`, `ATmega16`, `ATmega168` | `avr-emulator/mcu.ts` |
+| firmware.json `mcu` | `AT90S1200`, `ATmega88`, `ATmega16`, `ATmega168` | `emulator/mcu.ts` |
 | firmware.json `input` | `source` (the Source TV picture), `none` (the board makes its own video), `tv1`..`tv5` (the program driving that screen), another program's id | `lab/labConfig.ts` |
 | firmware.json `output` | `tv1`..`tv5`, one per program, 1–5 programs | `lab/labConfig.ts` |
-| board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-phasor` (PORTD nibble DACs alternated by Timer1; makes its own composite), `dac-avr-ntsc` (PORTA-direction luma ladder and ring-counter colour phases, OC1A sync; makes its own composite), `resistor-sum` (pins through their series resistors `ohms` into 75R; makes its own composite) | `board-driver/boardDrivers.ts` |
-| board.json `videoDriver` | `pal`, `ntsc` (NTSC-M: the AVR NTSC board); `vga` is named but not implemented yet (a board naming it cannot load) | `video-driver/videoDrivers.ts` |
-| board.json `audioDriver` | `none`, `spectralInversion-cv11`, `spectralInversion-v6`, `r2rDac-phasor` (makes its own sound) | `audio-driver/audioDrivers.ts` |
-| board.json `keymapDriver` | `none` (default), `buttons-to-gnd` (push-to-make buttons to GND, signals `button<Name>`) | `keymap-driver/keymapDrivers.ts` |
-| firmware.json `keymap` / `keys` | ports of the board's buttons → joystick controls `up`, `down`, `left`, `right`, `a`, `b`, `start`, `select`; a control's key as a `KeyboardEvent.code` | `keymap-driver/keymapDriver.ts` |
-| board.json mux input `signal` | `video`, `black`, `invertedBurst`, `invertedVideo`, `sync`, `levelDac` (+ `dac`) | `board-driver/mux4051.ts` (output codes: `board-driver/boardOutput.ts`) |
+| board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-phasor` (PORTD nibble DACs alternated by Timer1; makes its own composite), `dac-avr-ntsc` (PORTA-direction luma ladder and ring-counter colour phases, OC1A sync; makes its own composite), `resistor-sum` (pins through their series resistors `ohms` into 75R; makes its own composite) | `drivers/board/boardDrivers.ts` |
+| board.json `videoDriver` | `pal`, `ntsc` (NTSC-M: the AVR NTSC board); `vga` is named but not implemented yet (a board naming it cannot load) | `drivers/video/videoDrivers.ts` |
+| board.json `audioDriver` | `none`, `spectralInversion-cv11`, `spectralInversion-v6`, `r2rDac-phasor` (makes its own sound) | `drivers/audio/audioDrivers.ts` |
+| board.json `keymapDriver` | `none` (default), `buttons-to-gnd` (push-to-make buttons to GND, signals `button<Name>`) | `drivers/keymap/keymapDrivers.ts` |
+| firmware.json `keymap` / `keys` | ports of the board's buttons → joystick controls `up`, `down`, `left`, `right`, `a`, `b`, `start`, `select`; a control's key as a `KeyboardEvent.code` | `drivers/keymap/keymapDriver.ts` |
+| board.json mux input `signal` | `video`, `black`, `invertedBurst`, `invertedVideo`, `sync`, `levelDac` (+ `dac`) | `drivers/board/mux4051.ts` (output codes: `drivers/board/boardOutput.ts`) |
 | board.json pin `signal` | any name handled by the emulator (`crystalIn`, `crystalOut`, `vcxoPull`), the board driver (mux selects, comparators, digital inputs, observed outputs) or the audio driver, or a button of the keymap driver | `lab/signals.ts` and each driver's `signals` |
 
 The Firmware Loader panel checks every manifest against these (pins, signals and their handlers); anything unsupported is
@@ -126,7 +126,7 @@ Load Firmware):
     (the encoded frame through every board's output stages, inverting paths mirroring the subcarrier with the picture,
     into the composite receiver, as a TV on the decoder's output shows it), and the scope plots its plain samples
     (aliasing shows when zoomed out). Another standard than the boards' (NTSC into a PAL board) reaches them as the
-    other encoder's samples at the same times on their own time base (`video-driver/foreignSource.ts`): their firmware
+    other encoder's samples at the same times on their own time base (`drivers/video/foreignSource.ts`): their firmware
     and TVs see what a single-standard set would (no lock, the picture rolls). Without a firmware the boards'
     standard (TV screens, scope, UI refresh rate) follows the encoder picked. **Color / B&W** (left of it while an
     encoder is on) makes a colour or a black and white signal (Y' only, no burst: the TV's colour killer). A playing video source also has an
@@ -185,7 +185,7 @@ Load Firmware):
   remembered in this browser with the firmware (a reload keeps it) and **☰ Copy link** keeps it in `order=`. The Source TV's × hides it (and unloads it when
   no firmware takes the source).
 - **TV** behaves like a receiver, with a real TV's tolerances (one sync separator for every TV screen,
-  `video-driver/composite/syncSeparator.ts`; the numbers are the standard's `receiver` block): line syncs 3.5–6.5 µs,
+  `drivers/video/composite/syncSeparator.ts`; the numbers are the standard's `receiver` block): line syncs 3.5–6.5 µs,
   any sync-level pulse of 20 µs or more counts as a broad pulse (the vertical integrator), field syncs (groups of broad
   pulses) 310–315 lines apart hold the picture, interlaced or progressive; a constant line-phase offset is accepted.
   Without that (e.g. the V41 encoded signal, which has no field sync, or the CV11 encoded signal, whose extra
@@ -327,7 +327,7 @@ Load Firmware):
   kept), else the first preset, when the page opens, and **Auto-start emulators** starts
   the loaded firmware's emulators when the page opens. Both are on by default and remembered the same way
   (`analog-video-lab:auto-load`, `analog-video-lab:auto-start`; the last link: `analog-video-lab:source`).
-- **Page links** (`web/src/pageLink.ts`): the set-up after the `#` of the address, read when the page opens (edit
+- **Page links** (`web/src/app/pageLink.ts`): the set-up after the `#` of the address, read when the page opens (edit
   it, then reload). A page opened with any of these parameters is in *link mode*: it reads nothing of this browser's
   memory and stores nothing (what the link does not say takes the app's defaults), so a later visit without them
   is as before. **☰ Copy link** puts the current set-up on the clipboard as such a link (a local video file cannot
@@ -615,6 +615,134 @@ signal departs from the standard's tolerances, for the warning sign) when either
 - Snapshots are sent at the UI refresh rate and only after the UI acknowledged the previous one. Typed arrays
   are transferred to the UI and copied to the render ports; there are no per-event objects in messages.
 
+### Loading a firmware: call flow
+
+The code has no classes: each part is a factory (`createX` returning an object of functions, e.g. `createBoard` →
+`Board`, `createCompositeDriver` → `CompositeVideoDriver`), a React hook (`useX`) or a worker module, and every
+driver family has a registry looked up by the name a manifest gives. A load resolves and checks the manifests on the
+main thread; the emulators and the screens only start when the firmware runs.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant FP as FirmwarePanel / App (page link, stored firmware)
+  participant RT as useLabRuntime (lab/)
+  participant LC as labConfig (lab/)
+  participant MF as manifests (lab/)
+  participant REG as driver registries
+  participant LW as labWorker (runtime/)
+  participant BW as boardWorker × programs
+  participant VP as VideoPanel ScreenCanvas
+  participant RW as renderWorker × screens
+  FP->>RT: loadFirmware(folder, boards) / chainFirmware / loadChain(links)
+  RT->>LC: resolveLinks → chainEntry(links) → arrangeChain(entry, order)
+  LC->>MF: firmwareEntry(folder), BOARDS (firmware.json / board.json, glob at build time)
+  RT->>LC: resolveLab(entry, overrides) → LabConfig { programs: LabProgram[], issues }
+  LC->>REG: mcuProfile, boardDriverNamed, videoDriverNamed, audioDriverNamed, keymapDriverNamed
+  LC->>LC: boardWiring(board) → BoardWiring · checkPins, checkSignals, checkKeymap → issues
+  RT->>MF: readImages → readFirmwareFile (flash .hex, EEPROM .hex, lazy)
+  RT-->>FP: LoadedFirmware (lab, hex, eeprom) · status line
+  FP->>RT: start()
+  RT->>LW: new Worker · configure(videoDriver, runtimePrograms(lab, hex, eeprom)) · fps · source · encoder port
+  RT->>LW: start
+  LW->>BW: new Worker per program · start(BoardConfig, driver name, source)
+  BW->>REG: createBoard: videoDriverFor, mcuProfile, boardDriverNamed(...).create(wiring, mcu), keymapDriverNamed
+  loop real-time loop (see above)
+    LW->>BW: step / snapshot
+    BW-->>LW: stepped (OutputWrites) / snapshot (BoardSnapshot)
+  end
+  VP->>RW: new Worker · canvas · view (driver, chain, display, colour, decoding)
+  VP->>RT: connectRenderer(screen, port) → labWorker renderer
+  LW->>RW: timelines (per program id)
+  RW->>REG: videoDriverFor(view.driver).drawFrame(...)
+  Note over RW,REG: composite driver: mux chains → muxRenderer · generator chains → modelReceiver (Model) or compositeReceiver (PAL / NTSC) · encoded source → compositeReceiver
+```
+
+Which driver each manifest field selects, who looks it up, and where it runs:
+
+```mermaid
+flowchart LR
+  FW["firmware.json program<br/>mcu · clockHz · board · pins · keymap"] --> MCU["mcuProfile (emulator/mcu.ts)"]
+  FW --> BJ["board.json<br/>boardDriver · videoDriver · audioDriver · keymapDriver · pins · mux"]
+  BJ --> BD["boardDriverNamed (drivers/board/boardDrivers.ts)<br/>mux-4051 · dac-phasor · dac-avr-ntsc · resistor-sum"]
+  BJ --> VD["videoDriverFor (drivers/video/videoDrivers.ts)<br/>pal · ntsc (vga planned)"]
+  BJ --> AD["audioDriverNamed (drivers/audio/audioDrivers.ts)<br/>spectralInversion-cv11 / -v6 · r2rDac-phasor"]
+  BJ --> KD["keymapDriverNamed (drivers/keymap/keymapDrivers.ts)<br/>buttons-to-gnd"]
+  BJ --> WR["boardWiring (lab/wiring.ts) → BoardWiring"]
+  MCU --> CHECK["resolveLab checks (main thread)"]
+  BD --> CHECK
+  VD --> CHECK
+  AD --> CHECK
+  KD --> CHECK
+  MCU --> BOARD["createBoard (boardWorker)"]
+  BD --> BOARD
+  WR --> BOARD
+  KD --> BOARD
+  VD --> BOARD
+  VD --> SCREEN["drawFrame (renderWorker) · signalAt (ScopePanel) · encode (encoderWorker)"]
+  AD --> AUDIO["useLabAudio → audioWorklet createProcessor()"]
+```
+
+A new driver of any family is one module and one registry entry; `resolveLab` reports a name no registry knows as
+an error before anything runs.
+
+### Running: every driver at work
+
+Once the firmware runs, each driver family is called from where its data is: the board, keymap and video-input parts
+inside the board workers, every emulated cycle; the video driver's screens in the render workers and the scope on the
+main thread, on each snapshot; the audio drivers in the AudioWorklet, on each audio block.
+
+```mermaid
+flowchart TB
+  subgraph MAIN["Main thread"]
+    JOY["useJoystickKeys<br/>keys held → control bits"]
+    SRC["useSourceMedia<br/>source frames (RGBA)"]
+    ENC["useSourceEncoder → encoderWorker<br/>composite.encode (PAL / NTSC source)"]
+    SCOPE["ScopePanel<br/>composite.signalAt(chain, line, u)"]
+    AUD["useLabAudio<br/>AudioWorkletNode per screen"]
+  end
+  subgraph LW["labWorker (runtime/)"]
+    LOOP["real-time loop: step · snapshot"]
+  end
+  subgraph BW["boardWorker × programs"]
+    CPU["createBoard · AVR core (mcuProfile timing)"]
+    OUT["BoardOutput.output(state)<br/>board driver: code, level, pair, wave"]
+    IN["board inputs: boardDriver.comparator / digitalInput (InputSlicer)<br/>on composite.inputVoltageAtCycle(source, time, upstream stages)"]
+    KEYS["keymapDriver.pinLevel(pressed, port bit)<br/>buttons read by the firmware"]
+    LOG["EventLog → OutputTimeline · audio controls"]
+  end
+  subgraph RW["renderWorker × screens"]
+    DRAW["videoDriver.drawFrame(chain, source, view)<br/>muxRenderer · modelReceiver · compositeReceiver"]
+  end
+  subgraph AW["audioWorklet × screens"]
+    PROC["AudioDriver.createProcessor().step(...)<br/>per board on the screen's path"]
+  end
+  SRC -->|"source (model raster)"| LOOP
+  ENC -->|"encoded frame port"| LOOP
+  JOY -->|"controls"| LOOP
+  LOOP -->|"step (until, upstream OutputWrites) · source · controls"| CPU
+  CPU -->|"port / DDR / timer writes"| OUT
+  IN -->|"comparator bits, digital pins"| CPU
+  KEYS -->|"pin levels"| CPU
+  OUT --> LOG
+  LOG -->|"stepped (OutputWrites) · snapshot (BoardSnapshot)"| LOOP
+  LOOP -->|"timelines (MessagePort)"| DRAW
+  LOOP -->|"LabSnapshot"| SCOPE
+  LOOP -->|"LabSnapshot (audio controls)"| AUD
+  AUD -->|"controls · source audio"| PROC
+```
+
+| Driver family | Called by | When | Calls (contract) |
+|---|---|---|---|
+| MCU profile (`emulator/mcu.ts`) | `createBoard` | once per board, then every instruction | sizes, I/O map, timer / interrupt / sleep timing |
+| Board driver (`drivers/board/`) | `createBoard` (board worker) | `create(wiring, mcu)` once; `output(state)` on every watched port, DDR or timer change; `comparator` / `digitalInput` slicers on every read of an input pin | `BoardOutput` {`active`, `watchedPorts`, `watchedDdrs`, `watchesTimers`, `edgePins`, `writeDelayCycles`, `output`, `channel`}; `InputSlicer` |
+| Keymap driver (`drivers/keymap/`) | `createBoard` | every read of a keymap port (the controls come from `useJoystickKeys` → `lab.setControls` → `controls` messages) | `pinLevel(pressed, driven)`, `signal(name)` |
+| Video driver (`drivers/video/`) | board worker (`inputVoltageAtCycle`: the voltage at the board's video input), render worker (`drawFrame`), scope (`signalAt`, positions), encoder worker (`encode`) | every input read; every snapshot (screens, scope); every source frame (encoder) | `VideoStandardDriver` + `CompositeSignalModel` |
+| Audio driver (`drivers/audio/`) | `runtime/audioWorklet.ts` (one chain per TV screen, its path's boards in order) | every audio block, on the boards' recorded audio controls (`BoardSnapshot.audio`) | `createProcessor()` → `AudioProcessor.step(from, to, duration, ends, bits, count, out)` |
+
+The board worker records only what the drivers make of the CPU (output switches, audio control changes), never
+pixels or samples: the screens, the scope and the sound are worked out from those timelines where they are shown.
+
 ## Firmware emulation
 
 ### Firmware, boards and the signal path
@@ -641,7 +769,7 @@ flash / EEPROM images named in `firmware.json` (bundled as lazy chunks; there is
 
 ### Board drivers
 
-`src/board-driver/boardDriver.ts` defines `BoardDriver`: the board's video circuitry between the MCU and the video
+`src/drivers/board/boardDriver.ts` defines `BoardDriver`: the board's video circuitry between the MCU and the video
 driver. `create(wiring, mcu)` gets the board wiring and what it may read of the MCU (port latches, timer output
 waveforms) and returns the output at any instant as a board output code and level (`OUTPUT` in `boardOutput.ts`, the
 board vocabulary the video driver reads; `outputTimeline.ts` holds the recorded timelines and their lookups); the
@@ -678,8 +806,8 @@ in ten makes an event.
 
 ### AVR boards
 
-`avr-emulator/avrBoard.ts` runs each program on an [avr8js](https://github.com/wokwi/avr8js) `CPU` with the timing
-of its MCU profile (`avr-emulator/mcu.ts`, keyed by firmware.json `mcu`: AT90S1200, ATmega88, ATmega16, ATmega168):
+`emulator/avrBoard.ts` runs each program on an [avr8js](https://github.com/wokwi/avr8js) `CPU` with the timing
+of its MCU profile (`emulator/mcu.ts`, keyed by firmware.json `mcu`: AT90S1200, ATmega88, ATmega16, ATmega168):
 
 | Feature | Model |
 |---|---|
@@ -701,8 +829,8 @@ of its MCU profile (`avr-emulator/mcu.ts`, keyed by firmware.json `mcu`: AT90S12
 All boards share one source time axis (the cable). Each step advances source time by exactly the requested
 cycles and runs each running board until its own clock reaches it. A board replays the mux switches of every board
 upstream of it up to its own time (plus one cycle of mux settling), so its comparator sees the source through those
-stages. The app runs one board worker per program; `createLabRuntime` (`avr-emulator/labRuntime.ts`) runs them all in
-one thread (headless runs). Output history (`avr-emulator/eventLog.ts`: typed columns, no per-event objects; a
+stages. The app runs one board worker per program; `createLabRuntime` (`runtime/labRuntime.ts`) runs them all in
+one thread (headless runs). Output history (`emulator/eventLog.ts`: typed columns, no per-event objects; a
 Phasor frame has tens of thousands of switches) is kept for four frames; a snapshot takes every board at the end of
 the same step. A generator board's snapshot timeline also carries its CPU clock (period and phase on the source
 axis), `generator: true` and the frame position where the snapshot ends (the frame is a circular buffer); a board
@@ -714,7 +842,7 @@ decoder); the last one loaded is remembered. See the [firmware index](../firmwar
 
 ### Audio drivers
 
-`src/audio-driver/audioDriver.ts` defines `AudioDriver`: the board signals it reads (`controls`), the signals it
+`src/drivers/audio/audioDriver.ts` defines `AudioDriver`: the board signals it reads (`controls`), the signals it
 handles (validation) and `createProcessor()` → `step(from, to, duration, ends, bits, count, out)`: one step with
 the input running linearly from `from` to `to` and the control changes at their exact times (segment `k` holds
 `bits[k]` up to fraction `ends[k]` of the step); it writes the output at the end of the step and its mean. The
@@ -745,7 +873,7 @@ the other stages' switching: the worklet queues them as a stream in emulated tim
 frames of audio controls, so the stream has no holes between snapshots) and plays it about three frames behind the
 newest one, at the emulator's measured average speed (an emulator slower than real time plays the music a little
 slower and lower, steadily, instead of repeating or cutting it). The Source TV gets a gain on the
-player; every TV screen gets one AudioWorklet node (`audio-driver/audioWorklet.ts`, loaded with `?worker&url`)
+player; every TV screen gets one AudioWorklet node (`runtime/audioWorklet.ts`, loaded with `?worker&url`)
 that runs the source audio through each program on the screen's path, then a gain. Each snapshot sends every
 stage its board's controls (`off` while the board does not run: silence; `through` for a board without audio
 controls). A chain runs only while its screen is heard (with ☰ Sound on) or the scope shows audio; otherwise it
@@ -766,7 +894,7 @@ decoder path (32× oversampling cost 7%; rounding the switch times to 4× sample
 ### Keymap drivers
 
 A board's buttons are pressed through the lab's **virtual joystick**: the standard controls `up`, `down`, `left`,
-`right`, `a`, `b`, `start`, `select` (`JOYSTICK_CONTROLS` in `src/keymap-driver/keymapDriver.ts`, one bit each). The
+`right`, `a`, `b`, `start`, `select` (`JOYSTICK_CONTROLS` in `src/drivers/keymap/keymapDriver.ts`, one bit each). The
 keyboard plays them now; an on-screen touch joystick (planned) will press the same controls, so neither needs to know
 the board.
 
@@ -787,15 +915,15 @@ the board.
 
 ## Signal model (composite drivers: PAL, NTSC)
 
-A video driver implements `VideoStandardDriver` ([src/video-driver/videoDriver.ts](src/video-driver/videoDriver.ts)):
+A video driver implements `VideoStandardDriver` ([src/drivers/video/videoDriver.ts](src/drivers/video/videoDriver.ts)):
 time base, raster, positions and `drawFrame` for every standard, plus `composite` (levels, line zones, `signalAt`,
 `inputVoltageAtCycle`, `encode`) for composite ones – the scope and the boards' video inputs need it, so a driver
 without it has no scope and no video-derived board inputs. The source's composite is a `SourceSignal`: `model` (the
 signal model) or the encoder's `color` / `bw`; the boards get a `SourceInput` (the raster, or an encoded frame).
-[src/video-driver/videoDrivers.ts](src/video-driver/videoDrivers.ts) registers them by the name a board.json gives in
+[src/drivers/video/videoDrivers.ts](src/drivers/video/videoDrivers.ts) registers them by the name a board.json gives in
 `videoDriver`. Composite standards are data: every PAL number lives in
-[src/video-driver/pal/palStandard.ts](src/video-driver/pal/palStandard.ts) (a `CompositeStandard`), and
-`pal/palDriver.ts` is `createCompositeDriver(PAL)`. The composite machinery in `src/video-driver/composite/` reads
+[src/drivers/video/pal/palStandard.ts](src/drivers/video/pal/palStandard.ts) (a `CompositeStandard`), and
+`pal/palDriver.ts` is `createCompositeDriver(PAL)`. The composite machinery in `src/drivers/video/composite/` reads
 only the standard:
 
 | Module | Role |
@@ -837,7 +965,7 @@ VGA (RGB + H / V sync) needs a board output with several channels, its own rende
 | Receiver (real TV) | line syncs 3.5–6.5 µs, equalizing 1.5–3.5 µs, broad ≥ 20 µs, field syncs 310–315 lines apart, line syncs followed within 8 µs |
 | Tolerances (warning sign only; each with its duration in `palStandard.ts`) | line sync 4.7 ± 0.2 µs, equalizing 2.35 ± 0.1 µs, broad 27.3 ± 0.1 µs; front porch 1.2–1.52 µs, burst 2.02–2.48 µs, active line 52–52.3 µs (medians of every 24th picture line: the mux model from the chain's switch codes, the composite receiver the burst only, from the subcarrier amplitude; a measured duration within its tolerance give or take the measurement's resolution (the receiver's sample period) is not reported); 5 + 5 + 5 equalizing / broad / equalizing pulses per field sync (from the sequences), interlaced 312.5-line fields |
 
-Board output codes (`board-driver/boardOutput.ts`; board.json `mux.inputs[].signal` names, mapped by `mux4051.ts`,
+Board output codes (`drivers/board/boardOutput.ts`; board.json `mux.inputs[].signal` names, mapped by `mux4051.ts`,
 are the ids stored in output timelines; board level, shared by all video drivers).
 The board wiring maps every channel to one, so the select port and codes are the board's business (X0–X7 are the
 4051 inputs, not the SCART connector X1):
@@ -861,7 +989,7 @@ TV's colour reference half a turn, so chroma is decoded inverted (complementary 
 both give normal hues on an inverted luma. A correctly decoded chain shows the source's colours unchanged. The signal
 model does not carry the real 4.43 MHz subcarrier (it would alias on the canvases); the standard's encoder does.
 
-**Encoder** (`video-driver/composite/compositeEncoder.ts`, the Source TV's **PAL** / **NTSC**): a studio encoder after BT.1700
+**Encoder** (`drivers/video/composite/compositeEncoder.ts`, the Source TV's **PAL** / **NTSC**): a studio encoder after BT.1700
 Part B, Table 1, sampled at 4 fsc (1135 samples a line, 17.734375 MHz; sample *n* of a frame at (*n* + ½) sample
 periods):
 
@@ -882,7 +1010,7 @@ EBU bars come back exact and the picture is standard (no warning sign); a 4 MHz 
 a notch decoder, as on a real PAL TV. Cost: about 50 ms a colour frame (33 ms B&W) on the development VM, once per
 source frame in the page's encoder worker (the screens decode it, about 30 ms each).
 
-**Composite receiver** (`video-driver/composite/compositeReceiver.ts`, the exact receiver): a chain with a generator stage (a board that makes its whole
+**Composite receiver** (`drivers/video/composite/compositeReceiver.ts`, the exact receiver): a chain with a generator stage (a board that makes its whole
 signal, e.g. the Phasor) on a screen set to **PAL** / **NTSC** is decoded from the voltage, as a colour TV does, instead. The frame is sampled at 4 ×
 the subcarrier (1135 samples a line) on the board's clock (in the middle of its cycles); the shared sync separator
 finds the line syncs and the field syncs (groups of broad pulses): a field sync half a line off the
@@ -935,7 +1063,7 @@ samples (the board's waveform, the luma notch and the sync slicer, luma and chro
 per-line chroma and about 9 ms for the pixels. The emulation itself (about 34 ms a Phasor frame, in its own
 worker) is what limits the frame rate.
 
-**Model receiver** (`video-driver/composite/modelReceiver.ts`, a generator chain's screen on **Model**, the default):
+**Model receiver** (`drivers/video/composite/modelReceiver.ts`, a generator chain's screen on **Model**, the default):
 the same TV worked out digitally from the boards' output timelines, with no sampling and only the filter a TV cannot
 do without. It shares the sync separator, the frame lock (`frameLock.ts`: fields, vertical hold, the line each row
 shows) and the burst / ACC / colour killer settings (`receiverCommon.ts`) with the exact receiver.
@@ -968,7 +1096,7 @@ waves); a new board stage code needs only its `stageVoltage`.
 
 **Adding a standard:** a composite one (as NTSC was) is a `CompositeStandard` (`<name>/<name>Standard.ts`: timing,
 levels, field sync, colour and receiver blocks; durations as `{ us, tolerance }`) and `createCompositeDriver(<standard>)`, registered in
-`video-driver/videoDrivers.ts` under the name a board.json uses; another kind of signal implements
+`drivers/video/videoDrivers.ts` under the name a board.json uses; another kind of signal implements
 `VideoStandardDriver`. The panels, scope, workers and board runtime only talk to the driver.
 
 ## Sources and configuration
@@ -999,7 +1127,7 @@ Served from `public/`, so it can be edited (or mounted in Docker) without a rebu
 
 | Kind | Handling |
 |---|---|
-| Still image (`.png` `.jpg` `.gif` `.webp` `.bmp` `.svg`) | Drawn once into the raster ([sourceRaster.ts](src/sourceRaster.ts)) and repeated every frame. |
+| Still image (`.png` `.jpg` `.gif` `.webp` `.bmp` `.svg`) | Drawn once into the raster ([sourceRaster.ts](src/source/sourceRaster.ts)) and repeated every frame. |
 | Video link | Played by the Source TV panel's `<video>` (looped, with sound unless ☰ **Sound** is off) and sampled from it. If the browser blocks autoplay with sound (no click on the page yet), it plays muted until the first click or key press on the page, which turns the sound on; every new source tries with sound again. |
 | HLS (`.m3u8`) | hls.js on MSE, with audio. If the audio cannot be decoded (fatal media error, e.g. AAC in VS Code's Electron), that stream restarts video only, with a fragment loader that hides the audio streams in each TS segment; native HLS only without MSE. |
 | Local file | Converted with FFmpeg WASM: `scale` + `pad` to 720×576 (lanczos), `setsar` 64:45, 25 fps, H.264 ultrafast CRF 18, audio AAC 160 kbit/s (no audio where the browser cannot decode AAC). |
@@ -1027,86 +1155,108 @@ web/
 ├─ server.ts                 Express server for dist/ (+ /healthz), used by the Docker image
 ├─ Dockerfile
 ├─ scripts/make-test-cards.mjs
-├─ tests/                    regression.ts + regression.json (baseline), hooks.mjs (Node resolver for src/)
+├─ tests/                    regression.ts + regression.json (baseline), layers.mjs (layer rule), hooks.mjs (Node resolver)
 ├─ public/
 │  ├─ config/sources.json    source presets and playlists
 │  ├─ media/test-cards/      test card PNGs
 │  └─ ffmpeg/                FFmpeg WASM core
-└─ src/
-   ├─ main.tsx, App.tsx      app shell: source sampling, TV screens, toolbar, menu, layout
-   ├─ App.css, index.css
-   ├─ lab/
+└─ src/                     layers, lowest first: each folder imports only its own layer or lower ones
+   │                         (core → drivers → emulator → runtime → lab / source → panels → app; tests/layers.mjs)
+   ├─ main.tsx, index.css    entry: mounts app/App.tsx
+   ├─ core/                  shared vocabulary, no dependencies
+   │  ├─ math.ts             clamp, round (display)
+   │  ├─ signals.ts          signal roles (SignalRole, SignalSupport) every driver family declares
+   │  └─ ports.ts            AVR pin names → port and bit (parsePortPin)
+   ├─ drivers/               the driver families: contract, registry by board.json name, implementations
+   │  ├─ board/
+   │  │  ├─ boardDriver.ts   board driver contract (MCU outputs → board video output; board inputs)
+   │  │  ├─ boardWiring.ts   BoardWiring: a board's port bits ↔ signals, mux channels, DAC, VCXO, audio (plain data)
+   │  │  ├─ boardOutput.ts   output codes, stage voltage, level pairs, the standard levels boards use
+   │  │  ├─ outputTimeline.ts output timelines / chains and their lookups
+   │  │  ├─ mux4051.ts       4051 boards: mux input names, select lines → output code / DC level, board inputs
+   │  │  ├─ dacPhasor.ts     Phasor: PORTD nibble DACs alternated by Timer1 OC1A / OC1B
+   │  │  ├─ dacAvrNtsc.ts    AVR NTSC: luma ladder, ring-counter colour phases gated by DDRA, OC1A sync (level waves)
+   │  │  ├─ resistorSum.ts   AVR TV Game: pins through their series resistors (board.json ohms) into 75R
+   │  │  └─ boardDrivers.ts  registry
+   │  ├─ video/
+   │  │  ├─ videoDriver.ts   video driver contract (+ view and sample types)
+   │  │  ├─ videoDrivers.ts  registry (+ planned ones), the composite standards
+   │  │  ├─ foreignSource.ts a source of another standard on a board's or screen's (resample, raster, scope index)
+   │  │  ├─ composite/       composite TV machinery on a CompositeStandard (signal, encoder, sync separator, frame
+   │  │  │                   lock, mux renderer, model and exact receivers)
+   │  │  ├─ pal/             palStandard.ts (every PAL number), palDriver.ts
+   │  │  ├─ ntsc/            ntscStandard.ts (every NTSC-M number), ntscDriver.ts
+   │  │  └─ vga/             placeholder (not implemented)
+   │  ├─ audio/
+   │  │  ├─ audioDriver.ts   audio driver contract
+   │  │  ├─ spectralInversion-cv11.ts  CV11 audio: SOMN / SOMI sample and hold, VOL gain
+   │  │  ├─ spectralInversion-v6.ts    V5 / V6 audio: SOM_INV selector + low-pass, SOM_DIR direct / processed
+   │  │  ├─ r2rDac-phasor.ts Phasor sound: 6-bit PORTC DAC through 10 µF (a generator)
+   │  │  ├─ rcCharge.ts      exact RC charge between control changes
+   │  │  ├─ audioStage.ts    messages / options shared by the worklet and the UI
+   │  │  └─ audioDrivers.ts  registry
+   │  └─ keymap/
+   │     ├─ keymapDriver.ts  keymap driver contract, joystick controls, default keys, key labels
+   │     ├─ buttonsToGnd.ts  push-to-make buttons to GND (AVR TV Game)
+   │     └─ keymapDrivers.ts registry
+   ├─ emulator/              the AVR board
+   │  ├─ mcu.ts              MCU profiles (AT90S1200, ATmega88, ATmega16, ATmega168: sizes, I/O map, ports, timers, sleep, timing)
+   │  ├─ avrBoard.ts         createBoard: AVR core + board driver + wiring + driver inputs, output history, snapshots
+   │  ├─ eventLog.ts         output history in typed columns, frame timelines (with the output in force at the seam)
+   │  ├─ ihex.ts             Intel HEX parse / write
+   │  └─ eeprom.ts           EEPROM images: erased, from HEX, comparison
+   ├─ runtime/               workers and their orchestration
+   │  ├─ labRuntime.ts       every board in one thread (headless, tests), snapshot types
+   │  ├─ labWorker.ts        firmware worker: real-time loop, signal path, snapshots
+   │  ├─ boardWorker.ts      one board per worker
+   │  ├─ renderWorker.ts     OffscreenCanvas renderer for one TV screen (or the Source TV with an encoder)
+   │  ├─ encoderWorker.ts    the page's source encoder: one encode per source frame for the boards and every screen
+   │  └─ audioWorklet.ts     AudioWorklet: a TV screen's audio through its path's drivers
+   ├─ lab/                   the lab: manifests, resolving and checking a firmware, React hooks
    │  ├─ manifests.ts        firmware.json / board.json discovery (build time), firmware image loading
-   │  ├─ labConfig.ts        firmware + board choices → programs, chains, wiring, checks (pins, signals)
-   │  ├─ wiring.ts           board.json → board wiring (port bits ↔ signals, mux channels, DAC, VCXO, audio)
-   │  ├─ signals.ts          signal roles; the signals the emulator handles itself
+   │  ├─ labConfig.ts        firmware + board choices → programs (LabProgram, LabConfig), chains, wiring, drivers
+   │  ├─ firmwareChain.ts    several firmware folders as one chain, the TV order (chainEntry, arrangeChain, resolveChain)
+   │  ├─ boardChecks.ts      the Firmware Loader's checks: pins, signals, keymap (PinCheck, SignalCheck, Issue)
+   │  ├─ wiring.ts           board.json → BoardWiring
+   │  ├─ signals.ts          the signals the emulator handles itself
+   │  ├─ firmwareStore.ts    the firmware chosen last, remembered in this browser (FirmwareStore)
+   │  ├─ uiRate.ts           UI refresh rate: the standard's field / frame rate or a fixed one
    │  ├─ useLabRuntime.ts    hook: load firmware, drive the firmware worker, snapshots
    │  ├─ useSourceEncoder.ts hook: the page's source encoder (encoderWorker.ts) and its subscribers
    │  ├─ useJoystickKeys.ts  hook: the keyboard as the virtual joystick (keymap keys held → control bits)
    │  └─ useLabAudio.ts      hook: source audio through the audio drivers per TV screen (Web Audio graph)
-   ├─ math.ts               clamp, round (display)
-   ├─ uiRate.ts             UI refresh rate: the standard's field / frame rate or a fixed one
-   ├─ video-driver/
-   │  ├─ videoDriver.ts      video driver contract (+ view and sample types)
-   │  ├─ videoDrivers.ts     drivers by board.json name (+ planned ones), the composite standards
-   │  ├─ foreignSource.ts    a source of another standard on a board's or screen's (resample, raster, scope index)
-   │  ├─ composite/          composite TV machinery on a CompositeStandard (signal, sync separator, receivers, renderer)
-   │  ├─ pal/                palStandard.ts (every PAL number), palDriver.ts
-   │  ├─ ntsc/               ntscStandard.ts (every NTSC-M number), ntscDriver.ts
-   │  ├─ vga/                placeholder (not implemented)
-   │  ├─ renderWorker.ts     OffscreenCanvas renderer for one TV screen (or the Source TV with an encoder)
-   │  └─ encoderWorker.ts    the page's source encoder: one encode per source frame for the boards and every screen
-   ├─ board-driver/
-   │  ├─ boardDriver.ts      board driver interface (MCU outputs → board video output; board inputs)
-   │  ├─ boardOutput.ts      output codes, stage voltage, level pairs, the standard levels boards use
-   │  ├─ outputTimeline.ts   output timelines / chains and their lookups
-   │  ├─ mux4051.ts          4051 boards: mux input names, select lines → output code / DC level, board inputs
-   │  ├─ dacPhasor.ts        Phasor: PORTD nibble DACs alternated by Timer1 OC1A / OC1B
-   │  ├─ dacAvrNtsc.ts       AVR NTSC: luma ladder, ring-counter colour phases gated by DDRA, OC1A sync (level waves)
-   │  ├─ resistorSum.ts      AVR TV Game: pins through their series resistors (board.json ohms) into 75R
-   │  └─ boardDrivers.ts     drivers by board.json name
-   ├─ audio-driver/
-   │  ├─ audioDriver.ts      audio driver interface
-   │  ├─ spectralInversion-cv11.ts  CV11 audio: SOMN / SOMI sample and hold, VOL gain
-   │  ├─ spectralInversion-v6.ts    V5 / V6 audio: SOM_INV selector + low-pass, SOM_DIR direct / processed
-   │  ├─ r2rDac-phasor.ts    Phasor sound: 6-bit PORTC DAC through 10 µF (a generator)
-   │  ├─ rcCharge.ts         exact RC charge between control changes
-   │  ├─ audioDrivers.ts     drivers by board.json name
-   │  ├─ audioStage.ts       messages / options shared by the worklet and the UI
-   │  └─ audioWorklet.ts     AudioWorklet: a TV screen's audio through its path's drivers
-   ├─ keymap-driver/
-   │  ├─ keymapDriver.ts     keymap driver interface, joystick controls, default keys, key labels
-   │  ├─ buttonsToGnd.ts     push-to-make buttons to GND (AVR TV Game)
-   │  └─ keymapDrivers.ts    drivers by board.json name
-   ├─ avr-emulator/
-   │  ├─ mcu.ts              MCU profiles (AT90S1200, ATmega88, ATmega16, ATmega168: sizes, I/O map, ports, timers, sleep, timing)
-   │  ├─ avrBoard.ts         one board: AVR core + board driver + wiring + driver inputs, output history, snapshots
-   │  ├─ eventLog.ts         output history in typed columns, frame timelines (with the output in force at the seam)
-   │  ├─ labRuntime.ts       every board in one thread (headless), snapshot types
-   │  ├─ ihex.ts             Intel HEX parse / write
-   │  ├─ labWorker.ts        firmware worker: real-time loop, signal path, snapshots
-   │  └─ boardWorker.ts      one board per worker
-   ├─ videoSource.ts         link parsing, HLS (hls.js), sources.json + M3U loading
-   ├─ sourceRaster.ts        still image → raster pixels
-   ├─ media.ts               FFmpeg WASM conversion
-   ├─ SourcePresetSelect.tsx memoized preset dropdown
-   └─ panels/
-      ├─ panelChrome.ts      shared props of movable / closable panels
-      ├─ PanelHeading.tsx    a page panel's heading (icon, name, description); PanelBar: every panel's header layout
-      ├─ StatusToast.tsx     status messages: a card sliding up from the bottom, time bar, ×
-      ├─ icons.tsx           the app's SVG icons (TV, chip, scope, document, info, run, play / pause, warning, sound, link,
-      │                      source)
-      ├─ VideoPanel.tsx      Source TV / TV screen panel
-      ├─ sourceView.ts       the Source TV's signal toggles (Model / PAL / NTSC, Color / B&W) → SourceSignal
-      ├─ ScopePanel.tsx      frame scope, range bar, readouts
-      ├─ FirmwarePanel.tsx   firmware list, details, board choice, checks, load; flash images and EEPROMs
-      ├─ FirmwareConfig.tsx  flash image card, EEPROM editor
-      ├─ FirmwareEmulatorPanel.tsx
-      ├─ FirmwareStatus.tsx  run controls, runtime metrics, CPU stats per program
-      ├─ DocumentationPanel.tsx  documentation: repository Markdown files and pictures (lazy loaded)
-      ├─ Markdown.tsx        Markdown renderer (React elements, link / image resolvers)
-      ├─ markdownParse.ts    Markdown parser (GitHub-flavoured subset)
-      └─ AboutPanel.tsx      about panel (credits roll) and the dancing logo
+   ├─ source/                the source media
+   │  ├─ videoSource.ts      link parsing, HLS (hls.js), sources.json + M3U loading
+   │  ├─ sourceRaster.ts     still image → raster pixels
+   │  ├─ media.ts            FFmpeg WASM conversion
+   │  └─ SourcePresetSelect.tsx memoized preset dropdown
+   ├─ panels/
+   │  ├─ panelChrome.ts      shared props of movable / closable panels
+   │  ├─ PanelHeading.tsx    a page panel's heading (icon, name, description); PanelBar: every panel's header layout
+   │  ├─ StatusToast.tsx     status messages: a card sliding up from the bottom, time bar, ×
+   │  ├─ icons.tsx           the app's SVG icons (TV, chip, scope, document, info, run, play / pause, warning, sound, link,
+   │  │                      source)
+   │  ├─ VideoPanel.tsx      Source TV / TV screen panel
+   │  ├─ sourceView.ts       the Source TV's signal toggles (Model / PAL / NTSC, Color / B&W) → SourceSignal
+   │  ├─ ScopePanel.tsx      frame scope, range bar, readouts
+   │  ├─ FirmwarePanel.tsx   firmware list, details, board choice, checks, load; flash images and EEPROMs
+   │  ├─ FirmwareConfig.tsx  flash image card, EEPROM editor
+   │  ├─ FirmwareEmulatorPanel.tsx
+   │  ├─ FirmwareStatus.tsx  run controls, runtime metrics, CPU stats per program
+   │  ├─ DocumentationPanel.tsx  documentation: repository Markdown files and pictures (lazy loaded)
+   │  ├─ Markdown.tsx        Markdown renderer (React elements, link / image resolvers)
+   │  ├─ markdownParse.ts    Markdown parser (GitHub-flavoured subset)
+   │  └─ AboutPanel.tsx      about panel (credits roll) and the dancing logo
+   └─ app/
+      ├─ App.tsx, App.css    app shell: toolbar, video row, movable panels (state in the hooks below)
+      ├─ useSourceMedia.ts   the source: presets, link, file conversion, player, frames sampled on the source raster, sound
+      ├─ useAudible.ts       the panels heard, one at a time (per firmware), the click-to-enable-sound hint
+      ├─ useSectionDrag.ts   page section order and dragging (drop slots)
+      ├─ useTvDrag.ts        TV screens dragged to another place in the chain
+      ├─ storage.ts          what the page remembers: ☰ settings, last source link, heard panels
+      ├─ AppMenu.tsx         the ☰ menu
+      ├─ SourceControls.tsx  the Source TV's Select source menu (Preset, URL, File)
+      └─ pageLink.ts         the page link (#firmware=..., view=..., ...): read once, Copy link
 ```
 
 ## Development
@@ -1115,6 +1265,12 @@ web/
   Vite, oxlint, avr8js, hls.js, @ffmpeg/ffmpeg.
 - **Checks:** `npx tsc -b`, `npm run lint` and `npm test` must pass. Component files export only components (React fast refresh);
   shared helpers live in plain `.ts` modules.
+- **Layers** ([tests/layers.mjs](tests/layers.mjs), run first by `npm test`): the folders of `src/` are layers,
+  `core` → `drivers` → `emulator` → `runtime` → `lab` / `source` → `panels` → `app`, and a module imports only its
+  own layer or lower ones (see the [code map](#code-map)). What two layers share goes down to the lower one (the
+  board wiring the lab compiles and the emulator runs is `drivers/board/boardWiring.ts`); what a lower layer needs
+  from a higher one is passed in (`useLabRuntime` gets its `FirmwareStore` from the app, which knows about page
+  links). A new folder must be given a layer there.
 - **Regression test** ([tests/regression.ts](tests/regression.ts), Node ≥ 22.18, no browser): the repository's
   firmware chains (V41 and CV11 encoder + decoder, overlay, Phasor, Phasor + overlay, AVR NTSC on the NTSC driver, the
   AVR TV Game's menu with Down pressed on the virtual joystick) run headless on their
@@ -1123,7 +1279,11 @@ web/
   `tests/regression.json`; so are the video drivers on their own, PAL and NTSC (`ntsc/` keys): line zones and
   positions, board inputs, the encoder's frames and scope samples, and the Source TV decoding them (a TV view without
   vertical hold fails the run; so does a frame decoded differently when it starts elsewhere), and each standard's
-  encoder into the other's boards (`foreign/` keys: resampled frame, scope samples equal to it, the TV). Refactors must keep it bit-exact; after a reviewed, intended change `npm run test:update`
+  encoder into the other's boards (`foreign/` keys: resampled frame, scope samples equal to it, the TV); and the
+  Phasor demo's first colour scene (13 s in, `phasor-colour/` keys) on a snapshot at the board's time and one taken
+  three quarter frames behind it, as the app's board workers answer: both must report the same colour clock grid
+  (a fraction of a period off, the PAL receiver's hues flickered) and the exact and Model receivers must agree on the
+  picture (mean difference under 3 per channel; 0.86 today). The colour block makes the run about 30 s. Refactors must keep it bit-exact; after a reviewed, intended change `npm run test:update`
   writes a new baseline (the failing run lists what changed). CI runs it after the build.
 - **Performance rules:**
   - keep the CPU cores and per-pixel work out of the main thread;

@@ -29,16 +29,16 @@ generic profile or driver, never as a special case.
 
 | Field | Supported values (registries in `web/src`) |
 |---|---|
-| firmware.json `mcu` | `AT90S1200`, `ATmega88`, `ATmega16`, `ATmega168` (`avr-emulator/mcu.ts` profiles) |
+| firmware.json `mcu` | `AT90S1200`, `ATmega88`, `ATmega16`, `ATmega168` (`emulator/mcu.ts` profiles) |
 | firmware.json `input` | `source`, `none` (board makes its own video), `tv1`..`tv5`, another program id |
 | firmware.json `output` | `tv1`..`tv5`, unique; 1–5 programs |
-| board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-avr-ntsc` (PORTA-direction luma ladder + 74LS195 ring-counter colour phases gated by DDRA, OC1A sync; generator; `levelWave`), `dac-phasor` (PORTD nibble DACs alternated by Timer1 OC1A / OC1B; generator) (`board-driver/boardDrivers.ts`) |
-| board.json `videoDriver` | `pal`, `ntsc` (NTSC-M: avr-ntsc) (`video-driver/videoDrivers.ts`; generator boards are decoded by the model receiver (screen default **Model**; its output codes need a case in `composite/chainSpans.ts` `spanOf`) or the exact composite receiver (**PAL** / **NTSC**)); `vga` named but not implemented (loading fails with a clear error) |
-| board.json `audioDriver` | `none`, `spectralInversion-cv11`, `spectralInversion-v6`, `r2rDac-phasor` (generator) (`audio-driver/audioDrivers.ts`) |
-| board.json `keymapDriver` | `none` (default), `buttons-to-gnd` (push-to-make to GND, pins `button<Name>` dir in, pull-up = PORTx bit) (`keymap-driver/keymapDrivers.ts`) |
+| board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-avr-ntsc` (PORTA-direction luma ladder + 74LS195 ring-counter colour phases gated by DDRA, OC1A sync; generator; `levelWave`), `dac-phasor` (PORTD nibble DACs alternated by Timer1 OC1A / OC1B; generator) (`drivers/board/boardDrivers.ts`) |
+| board.json `videoDriver` | `pal`, `ntsc` (NTSC-M: avr-ntsc) (`drivers/video/videoDrivers.ts`; generator boards are decoded by the model receiver (screen default **Model**; its output codes need a case in `composite/chainSpans.ts` `spanOf`) or the exact composite receiver (**PAL** / **NTSC**)); `vga` named but not implemented (loading fails with a clear error) |
+| board.json `audioDriver` | `none`, `spectralInversion-cv11`, `spectralInversion-v6`, `r2rDac-phasor` (generator) (`drivers/audio/audioDrivers.ts`) |
+| board.json `keymapDriver` | `none` (default), `buttons-to-gnd` (push-to-make to GND, pins `button<Name>` dir in, pull-up = PORTx bit) (`drivers/keymap/keymapDrivers.ts`) |
 | firmware.json `keymap` / `keys` | port of a board button → joystick control (`up down left right a b start select`); `keys`: control → `KeyboardEvent.code` (default arrows, KeyZ, KeyX, Enter, ShiftRight) |
 | board.json pin `ohms` | series resistor into the video output, required on the pins `resistor-sum` handles (`syncOut`, `videoOut`) |
-| board.json mux `signal` | `video`, `black`, `invertedBurst`, `invertedVideo`, `sync`, `levelDac` (+ `dac` bits / volts) (`board-driver/mux4051.ts`) |
+| board.json mux `signal` | `video`, `black`, `invertedBurst`, `invertedVideo`, `sync`, `levelDac` (+ `dac` bits / volts) (`drivers/board/mux4051.ts`) |
 | board.json pin `signal` | any camelCase name, but each must be handled: emulator (`crystalIn`, `crystalOut`, `vcxoPull`), the board driver's `signals` (mux-4051: selects, `syncComparatorPlus/Minus`, `syncLine`, `whiteLevel`, observed `clamp`, `dataWindow`, `scartSwitch`, `vcxoLocked`) or the audio driver's controls |
 
 The Firmware Loader panel shows, per board pin and mux input, who handles it (emulator / board / audio) and
@@ -46,23 +46,23 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
 
 ### When the web must be extended (generic code only)
 
-- **New MCU model** → a profile in `avr-emulator/mcu.ts`: flash words, SRAM, EEPROM size (+ `eearh`), `ioEnd`,
+- **New MCU model** → a profile in `emulator/mcu.ts`: flash words, SRAM, EEPROM size (+ `eearh`), `ioEnd`,
   ports (PIN / DDR / PORT data addresses, bit count), comparator pins, I/O addresses (ACSR, EECR / EEDR / EEAR,
   WDTCR, SREG), Timer0 (counter, clock-select register / mask, TIFR / TIMSK, overflow vector + mask, optional CTC
   register / mask / value / OCR / compare vector), optional Timer1 (registers, OC1A / OC1B pins), watchdog base,
   interrupt extra cycles, EEPROM read stall. Peripherals the profile cannot describe yet are added to
   `avrBoard.ts` generically (keyed by the profile), not per firmware.
-- **New output stage** (how MCU pins become video) → a board driver in `board-driver/` implementing
+- **New output stage** (how MCU pins become video) → a board driver in `drivers/board/` implementing
   `BoardDriver` (`create(wiring, mcu)` → `active`, `watchedPorts` (bit masks per port), `watchesTimers`, `writeDelayCycles`,
   `output(state)`, `channel()`; `signals`; `generator` if it makes the whole composite; optional `comparator` /
   `digitalInput` for board inputs, against the video driver's `levels`). It may only output board output codes
-  (`OUTPUT` in `board-driver/boardOutput.ts`, incl. `levelDac` / `levelPair` / `levelWave`); a driver that depends on pin directions sets `watchedDdrs`, one that follows a slow timer pin `edgePins`.
+  (`OUTPUT` in `drivers/board/boardOutput.ts`, incl. `levelDac` / `levelPair` / `levelWave`); a driver that depends on pin directions sets `watchedDdrs`, one that follows a slow timer pin `edgePins`.
 - **New sound circuit** → an audio driver (`controls` = board signals as bits, `createProcessor()` integrating its
   RC network exactly between control changes; `generator` if it ignores the input).
-- **New button wiring** (buttons to VCC, a matrix, a shift-register pad) → a keymap driver in `keymap-driver/`
+- **New button wiring** (buttons to VCC, a matrix, a shift-register pad) → a keymap driver in `drivers/keymap/`
   (`signal(name)` for its button signals, `pinLevel(pressed, pullUp)`); the firmware maps its ports to the standard
   joystick controls, never to keys directly (the keyboard and the planned touch joystick both press controls).
-- **New standard** → a composite one (as NTSC: `video-driver/ntsc/ntscStandard.ts` + `ntscDriver.ts`) is a
+- **New standard** → a composite one (as NTSC: `drivers/video/ntsc/ntscStandard.ts` + `ntscDriver.ts`) is a
   `CompositeStandard` data file + `createCompositeDriver`; another kind (e.g. VGA, placeholder `vga/vgaDriver.ts`)
   implements `VideoStandardDriver` (VGA also needs a multi-channel board output).
 - Register it, add it to the schema descriptions, the tables above and in `web/README.md`, and keep the 4051

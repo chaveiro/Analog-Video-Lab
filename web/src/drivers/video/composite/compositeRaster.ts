@@ -1,5 +1,5 @@
 import type { DisplayMode } from '../videoDriver'
-import { clamp } from '../../math'
+import { clamp } from '../../../core/math'
 import type { CompositeTiming } from './compositeTiming'
 
 /**

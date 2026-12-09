@@ -1,6 +1,6 @@
-import type { BoardOverrides, ChainLink } from './lab/labConfig'
-import { firmwareEntry } from './lab/manifests'
-import type { PanelView } from './panels/VideoPanel'
+import type { BoardOverrides, ChainLink } from '../lab/labConfig'
+import { firmwareEntry } from '../lab/manifests'
+import type { PanelView } from '../panels/VideoPanel'
 
 /**
  * Page link: the lab's set-up after the `#` of the address (changing it does not ask the server for another page),

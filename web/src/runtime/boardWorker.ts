@@ -1,6 +1,6 @@
-import { createBoard, type Board, type BoardConfig, type BoardSnapshot, type OutputWrites } from './avrBoard'
-import { videoDriverFor } from '../video-driver/videoDrivers'
-import type { SourceInput } from '../video-driver/videoDriver'
+import { createBoard, type Board, type BoardConfig, type BoardSnapshot, type OutputWrites } from '../emulator/avrBoard'
+import { videoDriverFor } from '../drivers/video/videoDrivers'
+import type { SourceInput } from '../drivers/video/videoDriver'
 
 /**
  * One board (one firmware program) in its own worker, driven by the firmware worker (labWorker.ts). Each `step`

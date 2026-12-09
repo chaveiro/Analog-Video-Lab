@@ -1,4 +1,4 @@
-import { round } from '../../math'
+import { round } from '../../../core/math'
 import type { LineZone } from '../videoDriver'
 import type { CompositeTiming } from './compositeTiming'
 import type { Duration, Range } from './compositeStandard'

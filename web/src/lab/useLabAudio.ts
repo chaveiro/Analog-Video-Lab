@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { NO_AUDIO_DRIVER, audioDriverNamed } from '../audio-driver/audioDrivers'
-import { AUDIO_CHAIN_PROCESSOR, type AudioChainMessage, type AudioChainOptions, type AudioStageState } from '../audio-driver/audioStage'
-import workletUrl from '../audio-driver/audioWorklet.ts?worker&url'
-import type { LabSnapshot } from '../avr-emulator/labRuntime'
-import type { VideoStandardDriver } from '../video-driver/videoDriver'
+import { NO_AUDIO_DRIVER, audioDriverNamed } from '../drivers/audio/audioDrivers'
+import { AUDIO_CHAIN_PROCESSOR, type AudioChainMessage, type AudioChainOptions, type AudioStageState } from '../drivers/audio/audioStage'
+import workletUrl from '../runtime/audioWorklet.ts?worker&url'
+import type { LabSnapshot } from '../runtime/labRuntime'
+import type { VideoStandardDriver } from '../drivers/video/videoDriver'
 import { SOURCE, type LabConfig, type LabProgram } from './labConfig'
 
 /**

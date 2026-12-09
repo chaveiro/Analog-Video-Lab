@@ -58,7 +58,7 @@ The two pins are summed into the video RCA by their resistors and loaded by the 
 
 `board.json` names the drivers that model these circuits:
 
-- `boardDriver`: `resistor-sum` (`web/src/board-driver/resistorSum.ts`): the sync and picture pins, each through its
+- `boardDriver`: `resistor-sum` (`web/src/drivers/board/resistorSum.ts`): the sync and picture pins, each through its
   series resistor (`ohms` in `board.json`), solved as a resistor network into 75R (a driven pin 5 V / 0 V through
   25R, an input with its pull-up 5 V through 35K, an open input nothing). Its output is a DC level that changes with
   the PORTB / PORTD (and DDR) writes, one cycle after the `OUT`. The board generates its whole composite: it takes no
@@ -67,7 +67,7 @@ The two pins are summed into the video RCA by their resistors and loaded by the 
   sign lists what departs from the standard (4 µs line syncs, 28 µs broad pulses, no equalizing pulses: the
   firmware's 4 µs half-line pulses, progressive fields).
 - `audioDriver`: `none`.
-- `keymapDriver`: `buttons-to-gnd` (`web/src/keymap-driver/buttonsToGnd.ts`): the six switches; a pressed button
+- `keymapDriver`: `buttons-to-gnd` (`web/src/drivers/keymap/buttonsToGnd.ts`): the six switches; a pressed button
   reads 0, a released one its pull-up. The firmware's `keymap` plays them from the keyboard (see
   [the firmware](../../firmware/avr-tv-game/README.md#in-the-lab)).
 

@@ -229,8 +229,3 @@ export const mcuProfile = (name: string): McuProfile | undefined => MCU_PROFILES
 export const mcuPortPins = (profile: McuProfile): string[] =>
   profile.ports.flatMap((port) => Array.from({ length: port.bits }, (_, bit) => `P${port.name}${bit}`))
 
-/** Port letter and bit of a pin name ('PB3' → { port: 'B', bit: 3 }); null for XTAL and other pins. */
-export function parsePortPin(pin: string): { port: string; bit: number } | null {
-  const match = /^P([A-G])([0-7])$/.exec(pin)
-  return match ? { port: match[1], bit: Number(match[2]) } : null
-}

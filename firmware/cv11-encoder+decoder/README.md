@@ -205,7 +205,7 @@ grey-ramp source), from several power-up phases:
 
 Fed a plain PAL signal, the decoder stays in uncoded mode and passes it through.
 
-Audio, headless through the lab's audio path (`audio-driver/audioWorklet.ts` with the controls both boards
+Audio, headless through the lab's audio path (`runtime/audioWorklet.ts` with the controls both boards
 recorded): a 1 kHz tone (0.5) leaves the encoder only as its mirror image at 14.6 kHz (the 1 kHz tone is gone)
 and the decoder as 1 kHz again at 0.38 (−2.4 dB), flat within 1 dB from 300 Hz to 10 kHz; the mirror image
 stays 26 dB below it at 1 kHz (13 dB at 10 kHz, where the encoder's samples settle least).

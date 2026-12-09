@@ -1,6 +1,6 @@
-import { OUTPUT, fixedVoltage, isFixedOutput, isInvertingOutput } from '../../board-driver/boardOutput'
-import { switchIndexAt, type OutputChain } from '../../board-driver/outputTimeline'
-import { clamp } from '../../math'
+import { OUTPUT, fixedVoltage, isFixedOutput, isInvertingOutput } from '../../board/boardOutput'
+import { switchIndexAt, type OutputChain } from '../../board/outputTimeline'
+import { clamp } from '../../../core/math'
 import type { CompositeTiming } from './compositeTiming'
 import { median, type MeasuredZones, type SyncPulse, type SyncSeparator } from './syncSeparator'
 

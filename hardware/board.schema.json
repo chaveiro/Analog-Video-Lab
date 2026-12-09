@@ -14,22 +14,22 @@
     "boardDriver": {
       "type": "string",
       "pattern": "^[a-z][A-Za-z0-9-]*$",
-      "description": "Board driver that turns the MCU outputs into the board's video output (web/src/board-driver/boardDrivers.ts): mux-4051 (the select lines pick one of the `mux` inputs: V41, V5, V6, CV11) or dac-phasor (PORTD nibble DACs into diode-gated emitter followers, alternated by Timer1 OC1A / OC1B: the board generates its own composite) or dac-avr-ntsc (AVR NTSC: PORTA-direction luma ladder and 74LS195 ring-counter colour phases gated by PA4-PA7, OC1A sync: the board generates its own composite) or resistor-sum (sync and picture pins, each through its series resistor `ohms`, summed into the TV's 75R: AVR TV Game; the board generates its own composite)."
+      "description": "Board driver that turns the MCU outputs into the board's video output (web/src/drivers/board/boardDrivers.ts): mux-4051 (the select lines pick one of the `mux` inputs: V41, V5, V6, CV11) or dac-phasor (PORTD nibble DACs into diode-gated emitter followers, alternated by Timer1 OC1A / OC1B: the board generates its own composite) or dac-avr-ntsc (AVR NTSC: PORTA-direction luma ladder and 74LS195 ring-counter colour phases gated by PA4-PA7, OC1A sync: the board generates its own composite) or resistor-sum (sync and picture pins, each through its series resistor `ohms`, summed into the TV's 75R: AVR TV Game; the board generates its own composite)."
     },
     "videoDriver": {
       "type": "string",
       "pattern": "^[a-z0-9-]+$",
-      "description": "Video driver that models the video standard: levels, timing, the board inputs it feeds and the TV screens (web/src/video-driver/videoDrivers.ts): pal, ntsc (the AVR NTSC board); vga is planned (named, not implemented yet: a board naming it cannot load)."
+      "description": "Video driver that models the video standard: levels, timing, the board inputs it feeds and the TV screens (web/src/drivers/video/videoDrivers.ts): pal, ntsc (the AVR NTSC board); vga is planned (named, not implemented yet: a board naming it cannot load)."
     },
     "audioDriver": {
       "type": "string",
       "pattern": "^[a-z][A-Za-z0-9-]*$",
-      "description": "Audio driver that models the board's audio path (web/src/audio-driver/audioDrivers.ts): spectralInversion-cv11 (CV11: SOMN / SOMI switches charging a hold capacitor, VOL gain), spectralInversion-v6 (V5 / V6: SOM_INV selector into an RC low-pass, SOM_DIR direct or processed), r2rDac-phasor (Phasor: a 6-bit DAC the firmware writes, no audio input), or none for a board without audio."
+      "description": "Audio driver that models the board's audio path (web/src/drivers/audio/audioDrivers.ts): spectralInversion-cv11 (CV11: SOMN / SOMI switches charging a hold capacitor, VOL gain), spectralInversion-v6 (V5 / V6: SOM_INV selector into an RC low-pass, SOM_DIR direct or processed), r2rDac-phasor (Phasor: a 6-bit DAC the firmware writes, no audio input), or none for a board without audio."
     },
     "keymapDriver": {
       "type": "string",
       "pattern": "^[a-z][A-Za-z0-9-]*$",
-      "description": "Keymap driver that models the board's buttons, pressed through the lab's virtual joystick (web/src/keymap-driver/keymapDrivers.ts): buttons-to-gnd (push-to-make switches from the pins to GND, signals button<Name>: AVR TV Game), or none (the default) for a board without buttons. The firmware.json `keymap` maps the firmware's ports to joystick controls."
+      "description": "Keymap driver that models the board's buttons, pressed through the lab's virtual joystick (web/src/drivers/keymap/keymapDrivers.ts): buttons-to-gnd (push-to-make switches from the pins to GND, signals button<Name>: AVR TV Game), or none (the default) for a board without buttons. The firmware.json `keymap` maps the firmware's ports to joystick controls."
     },
     "video": {
       "type": "object",

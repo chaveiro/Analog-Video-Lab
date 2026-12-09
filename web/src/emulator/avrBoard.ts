@@ -1,19 +1,20 @@
 import { CPU, avrInstruction } from 'avr8js'
 import { parseIntelHex } from './ihex'
-import { mcuProfile, parsePortPin, type McuProfile, type TimerInterrupt } from './mcu'
+import { mcuProfile, type McuProfile, type TimerInterrupt } from './mcu'
+import { parsePortPin } from '../core/ports'
 import { EventLog } from './eventLog'
-import { OUTPUT, isConnectedOutput, isPeriodicOutput } from '../board-driver/boardOutput'
-import type { OutputTimeline } from '../board-driver/outputTimeline'
-import { NO_SOURCE, type SourceInput, type VideoStandardDriver } from '../video-driver/videoDriver'
-import { videoDriverFor } from '../video-driver/videoDrivers'
-import { scaleTimeline } from '../board-driver/outputTimeline'
-import { boardDriverNamed } from '../board-driver/boardDrivers'
-import { createOutputState, type BoardMcu, type InputSlicer, type PinWave } from '../board-driver/boardDriver'
-import type { BoardWiring, PortBit } from '../lab/wiring'
-import type { AudioControlTimeline } from '../audio-driver/audioDriver'
-import { AUDIO_HISTORY_FRAMES } from '../audio-driver/audioStage'
-import type { KeymapPin } from '../keymap-driver/keymapDriver'
-import { keymapDriverNamed } from '../keymap-driver/keymapDrivers'
+import { OUTPUT, isConnectedOutput, isPeriodicOutput } from '../drivers/board/boardOutput'
+import type { OutputTimeline } from '../drivers/board/outputTimeline'
+import { NO_SOURCE, type SourceInput, type VideoStandardDriver } from '../drivers/video/videoDriver'
+import { videoDriverFor } from '../drivers/video/videoDrivers'
+import { scaleTimeline } from '../drivers/board/outputTimeline'
+import { boardDriverNamed } from '../drivers/board/boardDrivers'
+import { createOutputState, type BoardMcu, type InputSlicer, type PinWave } from '../drivers/board/boardDriver'
+import type { BoardWiring, PortBit } from '../drivers/board/boardWiring'
+import type { AudioControlTimeline } from '../drivers/audio/audioDriver'
+import { AUDIO_HISTORY_FRAMES } from '../drivers/audio/audioStage'
+import type { KeymapPin } from '../drivers/keymap/keymapDriver'
+import { keymapDriverNamed } from '../drivers/keymap/keymapDrivers'
 
 /**
  * One emulated board: an AVR core (avr8js plus the timing quirks of its MCU profile) running one firmware
@@ -23,11 +24,6 @@ import { keymapDriverNamed } from '../keymap-driver/keymapDrivers'
  * the board inputs (comparator, digital inputs) from the voltage the video driver gives at the board's video input:
  * the source, through the stages of the boards upstream (`inputStages`, fed with `feedInput`).
  */
-
-/** Factory state: every EEPROM byte erased to 0xFF. */
-export const erasedEeprom = (size = 64): Uint8Array<ArrayBuffer> => new Uint8Array(size).fill(0xff)
-/** Same EEPROM contents (e.g. edited bytes vs. those held by the running AVR). */
-export const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, index) => byte === b[index])
 
 /** What a board needs to run one firmware program. Plain data: it is posted to a board worker. */
 export type BoardConfig = {

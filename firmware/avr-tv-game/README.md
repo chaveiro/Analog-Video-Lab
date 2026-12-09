@@ -61,7 +61,7 @@ it runs the released image.
 
 ## In the lab
 
-- **MCU:** the emulator's ATmega168 profile (`web/src/avr-emulator/mcu.ts`): the ATmega88 with 8K words flash and
+- **MCU:** the emulator's ATmega168 profile (`web/src/emulator/mcu.ts`): the ATmega88 with 8K words flash and
   two-word vectors, Timer1 in CTC (mode 4) and normal mode with its compare A interrupt (TIMSK1 / TIFR1) and TCNT1
   reads, as the driver's jitter correction needs. Timer2 is not modelled (unused).
 - **Board:** `resistor-sum` turns PB0 and PD7 into the video output, `buttons-to-gnd` the joypad (see the

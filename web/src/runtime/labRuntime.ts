@@ -1,7 +1,7 @@
-import { createBoard, type Board, type BoardConfig, type BoardSnapshot, type OutputWrites } from './avrBoard'
-import type { SourceInput, VideoStandardDriver } from '../video-driver/videoDriver'
-import { videoDriverFor } from '../video-driver/videoDrivers'
-import { sourceOn } from '../video-driver/foreignSource'
+import { createBoard, type Board, type BoardConfig, type BoardSnapshot, type OutputWrites } from '../emulator/avrBoard'
+import type { SourceInput, VideoStandardDriver } from '../drivers/video/videoDriver'
+import { videoDriverFor } from '../drivers/video/videoDrivers'
+import { sourceOn } from '../drivers/video/foreignSource'
 
 /**
  * The boards of a loaded firmware on one shared source time axis (the cable). A program's video input is the

@@ -1,4 +1,4 @@
-import type { SignalSupport } from '../lab/signals'
+import type { SignalSupport } from '../../core/signals'
 
 /**
  * Audio driver contract.

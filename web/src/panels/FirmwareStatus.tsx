@@ -1,9 +1,9 @@
-import type { BoardSnapshot, PortState } from '../avr-emulator/avrBoard'
-import type { LabSnapshot, RunState } from '../avr-emulator/labRuntime'
+import type { BoardSnapshot, PortState } from '../emulator/avrBoard'
+import type { LabSnapshot, RunState } from '../runtime/labRuntime'
 import { formatClock, type LabProgram } from '../lab/labConfig'
-import { round } from '../math'
-import { UI_RATES, uiRateFps, type UiRate } from '../uiRate'
-import type { VideoStandardDriver } from '../video-driver/videoDriver'
+import { round } from '../core/math'
+import { UI_RATES, uiRateFps, type UiRate } from '../lab/uiRate'
+import type { VideoStandardDriver } from '../drivers/video/videoDriver'
 
 const hex = (value: number, width = 2) => value.toString(16).padStart(width, '0').toUpperCase()
 
