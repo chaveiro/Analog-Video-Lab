@@ -42,7 +42,12 @@ From the source ([`src/tvtext/driver.S`](src/tvtext/driver.S), [`src/tvtext/tvte
   sync, 60 µs of back porch and picture), 6 short pulses: 312.5 lines, the same every field (progressive, 50 Hz).
 - **Picture.** 16 text rows of 24 characters, placed by `tvtext_offset_x` / `tvtext_offset_y`: each font row byte
   goes out on PORTD bit 7 one pixel at a time (`TVTEXT_PICTURE_BIT` must be 7). The whole port is
-  written, so PD0–PD6 are not usable. `TVTEXT_INVERTED` (set in `main`) XORs every byte: black on white.
+  written, so PD0–PD6 are not usable: a pixel is 5 cycles (4 MHz), and the fastest way to send it is one `OUT PORTD`
+  of the font byte followed by a `ROL` that moves the next pixel to bit 7 (setting one pin with `SBI` / `CBI` would
+  need a test and a branch per pixel: wider, uneven pixels). The other bits carry the rest of the shifted byte.
+  `TVTEXT_INVERTED` (set in `main`) XORs every byte: black on white. A grey level exists on these two resistors
+  (PD7 high with PB0 low: 0.64 V) but not per pixel: PB0 low beside a black pixel is a sync level (0 V), and the
+  5-cycle pixel leaves no time for a second `OUT`; greys are dithered patterns (the font's 25 / 50 / 75 % blocks).
 - **Joypad.** The buttons pull PC0–PC5 to GND; `main` turns the pull-ups on and reads `~PINC`.
 
 ## Controls

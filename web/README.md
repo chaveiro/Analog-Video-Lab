@@ -857,9 +857,10 @@ drivers by the board.json `audioDriver` name (`none` = no audio switching):
   (IC6A) copy into the R39 / C23 low-pass (one copy always connected, no hold); SOM_DIR sends that (mono, both
   outputs) or the direct SCART audio (stereo). The IC6B stage (gain 25 as drawn) is not modelled.
 - `rcCharge.ts`: the RC charge both use, integrated exactly between control changes.
-- `r2rDac-phasor.ts` (driver `r2rDac-phasor`; Phasor): a *generator* (`generator: true`): the 6-bit PORTC DAC
+- `r2rDac-phasor.ts` (driver `r2rDac-phasor`; Phasor, AVR TV Game): a *generator* (`generator: true`): the 6-bit PORTC DAC
   (`audioDac0`..`5` as six control bits, VCC · n / 64) through the 10 µF coupling capacitor (a 1.4 Hz high-pass
-  into an assumed 10K input); it ignores its input, the DAC's full range is ±1.
+  into an assumed 10K input); it ignores its input, the DAC's full range is ±1. The AVR TV Game's added 5-bit
+  ladder (PB1–PB5) is its upper five bits, `audioDac1`..`5`, with `audioDac0` not wired: VCC · n / 32.
 
 Each board snapshot carries its audio driver's controls over the
 frame (`BoardSnapshot.audio`, one
@@ -1191,7 +1192,7 @@ web/
    │  │  ├─ audioDriver.ts   audio driver contract
    │  │  ├─ spectralInversion-cv11.ts  CV11 audio: SOMN / SOMI sample and hold, VOL gain
    │  │  ├─ spectralInversion-v6.ts    V5 / V6 audio: SOM_INV selector + low-pass, SOM_DIR direct / processed
-   │  │  ├─ r2rDac-phasor.ts Phasor sound: 6-bit PORTC DAC through 10 µF (a generator)
+   │  │  ├─ r2rDac-phasor.ts Phasor and AVR TV Game sound: R-2R DAC through 10 µF (a generator)
    │  │  ├─ rcCharge.ts      exact RC charge between control changes
    │  │  ├─ audioStage.ts    messages / options shared by the worklet and the UI
    │  │  └─ audioDrivers.ts  registry

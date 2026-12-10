@@ -1,6 +1,6 @@
 ---
 name: avl-board-firmware
-description: "Use when adding, importing, documenting or validating a hardware board or a firmware project for the Analog Video Lab: hardware/<id>/board.json + README, firmware/<folder>/firmware.json + README, the schemas, folder rules, build tools (avra build.py, EEPROM images), reading schematics and HEX-only firmware, reconstructing sources, deciding whether the web needs a new MCU profile / board driver / video driver / audio driver / keymap driver, emulator timing facts firmware relies on, and headless validation (parity, timelines, TV lock, decoded PNG frames). Boards today: V41, V5, V6, CV11 (AT90S1200 + 4051), Phasor (ATmega88 DACs), AVR NTSC (ATmega16 + 74LS195 ring counter, NTSC), AVR TV Game (ATmega168, two resistors, joypad); firmware: V41 encoder+decoder, overlay, CV11 encoder+decoder, Phasor, AVR NTSC palette, AVR TV Game (Tetris, Snake)."
+description: "Use when adding, importing, documenting or validating a hardware board or a firmware project for the Analog Video Lab: hardware/<id>/board.json + README, firmware/<folder>/firmware.json + README, the schemas, folder rules, build tools (avra build.py, EEPROM images), reading schematics and HEX-only firmware, reconstructing sources, deciding whether the web needs a new MCU profile / board driver / video driver / audio driver / keymap driver, emulator timing facts firmware relies on, and headless validation (parity, timelines, TV lock, decoded PNG frames). Boards today: V41, V5, V6, CV11 (AT90S1200 + 4051), Phasor (ATmega88 DACs), AVR NTSC (ATmega16 + 74LS195 ring counter, NTSC), AVR TV Game (ATmega168, two resistors, joypad); firmware: V41 encoder+decoder, overlay, CV11 encoder+decoder, Phasor, AVR NTSC palette, AVR TV Game (Tetris, Snake; Tetris with music: avr-gcc build.py, sound engine in the video interrupt)."
 ---
 
 # Boards and firmware projects (Analog Video Lab)
@@ -20,6 +20,10 @@ generic profile or driver, never as a special case.
 - `firmware/cv11-encoder+decoder/CV11f.hex` is the original CV11 image (CRLF, never rewritten); `CV11f.asm` is a
   reconstruction that avra assembles back to it byte for byte (`tools/build.py` checks).
 - `firmware/phasor/firmware/`, `src/`, `schematics/` are Linus Åkesson's release: read-only, never rebuilt or edited.
+- `firmware/avr-tv-game/src/` is Ben Ryves's release (never edited); `src-tetris-music/` is this repository's copy
+  with sound, built with avr-gcc by its `tools/build.py` (checks flash, stack margin and the committed HEX;
+  `--write` replaces it). Its songs are text files (`music/*.txt` → `tools/music.py` → `music_data.h`): public-domain
+  melodies or original tunes only, never data or arrangements taken from a copyrighted game.
 - Third-party or original images are kept as released; derived files (EEPROM HEX from a raw dump, generated
   sources) are written next to them by the folder's `tools/build.py`.
 - Repository documents and the Python emulators are reference data, not hardware validation; the lab's AVR
@@ -88,7 +92,8 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
   4 × NTSC fsc, PORTA-direction luma ladder, 74LS195 ring-counter phases gated by PA4-PA7 (wired as built, from the
   author's photos: the schematic draws them reversed), OC1A sync; no video input, no sound; NTSC), `avr-tv-game`
   (ATmega168 at 20 MHz, PD7 picture 450R + PB0 sync 900R into 75R: `resistor-sum`; six buttons PC0-PC5 to GND:
-  `buttons-to-gnd`; no video input, no sound; monochrome PAL).
+  `buttons-to-gnd`; 5-bit R-2R sound DAC on PB1-PB5 = `audioDac1`-`audioDac5` of `r2rDac-phasor` (added for Tetris
+  with music; full schematic `hardware/avr-tv-game/schematic.svg`); no video input; monochrome PAL).
 - Equivalent wiring: a firmware's mux select pins are accepted on another board when every mux signal of its own
   board has the same port value there (V41 firmware on V5 / V6).
 - Signal names are per circuit, not per meaning: similar names on different boards may be different controls
@@ -153,6 +158,12 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
 - Timer1 CTC (mode 4) and normal mode count with compare-A / overflow interrupts (ATmega168); TCNT1 reads give the
   count at the read cycle, so ISR jitter correction (AVR TV Game: leave CTC, read TCNT1L, 2-4 cycles on its low
   bits, CTC again) works. A CTC TOP written below the count is not modelled.
+- A jitter-corrected video interrupt only absorbs the 1-4 cycle latency of an interrupted instruction: any `CLI`
+  window (or ISR running with I clear) that a sync interrupt can hit moves that sync edge (Tetris with music: its
+  nested sequencer returns with interrupts enabled; a `CLI` there gave short equalizing pulses). Each edge costs about
+  60 cycles of ISR (entry, correction, exit): pulses shorter than ~3 us must be timed inside one handler.
+- The lab's TV measures sync pulses 0.1-0.25 us shorter than the pin edges (slicing the band-limited signal): tune
+  widths against its notes (Tetris with music: 27.4 us broad, 2.5 us equalizing pulses read as in tolerance).
 - Buttons: `PINx` of keymap ports reads the keymap driver (pressed / pull-up) at the read cycle; headless, press with
   `runtime.setControls(bits)` between steps (`RuntimeProgram.keymap` from firmware.json `keymap`, control index =
   `controlIndex(name)`).
