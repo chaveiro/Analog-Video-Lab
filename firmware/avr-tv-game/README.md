@@ -19,7 +19,7 @@ included.
 | Program | Board | MCU, clock | Input → output | Flash / EEPROM |
 |---|---|---|---|---|
 | `avr-tv-game` (Tetris & Snake) | [`avr-tv-game`](../../hardware/avr-tv-game/README.md) | ATmega168, 20 MHz | `none` → `tv1` (screen *AVR TV Game*) | `src/AVR TV Game.hex` (original, avr-gcc build of `src/`) / erased (`null`) |
-| `avr-tv-game-tetris-music` (Tetris with adapted music) | [`avr-tv-game`](../../hardware/avr-tv-game/README.md) | ATmega168, 20 MHz | `none` → `tv1` (screen *AVR TV Game*) | `src-tetris-music/AVR-TV-Game-Music.hex` (avr-gcc build of `src-tetris-music/`) / erased (`null`) |
+| `avr-tv-game-tetris-music` (Tetris with adapted music) | [`avr-tv-game`](../../hardware/avr-tv-game/README.md) | ATmega168, 20 MHz | `none` → `tv2` (screen *AVR TV Game*) | `src-tetris-music/AVR-TV-Game-Music.hex` (avr-gcc build of `src-tetris-music/`) / erased (`null`) |
 
 Ports mapped to the board's signals: PB0 `syncOut`, PD7 `videoOut`, PC0–PC5 `buttonLeft`, `buttonRight`, `buttonUp`,
 `buttonDown`, `buttonFire1`, `buttonFire2`; the music program also PB1–PB5 `audioDac1`–`audioDac5` (the sound DAC).
@@ -136,11 +136,16 @@ detached, the leads and pads are legato), waves and drums are in `sound.c`.
   (robotic).
 - **Output**: every even active line sends the next sample to PORTB (bits 1–5, read-modify-write: PB0 is the sync),
   every odd one the midpoint between it and the next (linear interpolation: the DAC moves 15 625 times a second, in
-  half steps instead of 7.8 kHz stairs), in 24 cycles on every path, at the start of the picture handler; every
-  fourth vertical sync handler sends one too: 156 samples a field, 7 812.5 a second. More is not possible here: the
+  half steps instead of 7.8 kHz stairs), rounded half to even, in 27 cycles on every path, at the start of the
+  picture handler; every fourth vertical sync handler sends one too: 156 samples a field, 7 812.5 a second. Always
+  rounding the midpoint down put every odd line a quarter level low on average: a steady 7.8 kHz whistle 26 dB under
+  the music (45 dB under now). What high pitch remains is inherent to the rate: images of the notes around 7.8 and
+  15.6 kHz (one DAC step a line) and the square waves' harmonics above 3.9 kHz folded back (about −21 dB of the
+  sound's energy above 4 kHz); a capacitor from the ladder output to GND (47 nF with its 1K: about 3.4 kHz) would
+  remove them on the board. More is not possible here: the
   five free PORTB pins are the only DAC bits (PB0 is the sync, PB6–PB7 the crystal, PORTD the video, PORTC the
   joypad), and a sample a line would need a bigger ring than the RAM holds.
-- **Memory**: flash 16 328 of 16 384 bytes; RAM 0x100–0x366 for the data, the stack from 0x3FF down (`__stack`
+- **Memory**: flash 16 346 of 16 384 bytes; RAM 0x100–0x366 for the data, the stack from 0x3FF down (`__stack`
   in the Makefile), the ring above it. The deepest stack measured over 30 s of play (menu, Tetris, moves, game
   over; avr8js with the free RAM painted) is 89 bytes; the compiler's frame sizes give at most about 145 bytes
   (deepest game call chain with a video interrupt and the nested sequencer). `tools/build.py` fails under 150 bytes.
@@ -166,8 +171,8 @@ tolerances (at exactly 27.3 µs it saw some broad pulses at 27.1 µs).
 - After the 5th equalizing pulse following the broad pulses, the next half line has no pulse (as line 318 of PAL's
   second field), so the active lines start on the line grid: 7.5 + 0.5 + 304 = 312 lines a field.
 - The line sync's leading edge is where it was, its trailing edge 15 cycles later; the picture handler's offset delay
-  is 15 cycles shorter (with the sample output: 13 loops of 3 cycles fewer), so the picture starts on the same cycle
-  after the leading edge as in the original. Picture offsets below 14 act as 14 (the default is 15).
+  is 15 cycles shorter (with the sample output: 14 loops of 3 cycles fewer), so the picture starts on the same cycle
+  after the leading edge as in the original. Picture offsets below 15 act as 15 (the default).
 - The fields stay progressive (312 lines): the TV still notes it; an interlaced field would need two field patterns
   half a line apart.
 

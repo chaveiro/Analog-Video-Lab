@@ -9,14 +9,13 @@ those pins alone: silent). The firmware that runs on it (Tetris and Snake) is in
 
 The video and joypad below were read from the author's circuit
 ([`firmware/avr-tv-game/src/circuit.gif`](../../firmware/avr-tv-game/src/circuit.gif)), his page and the firmware
-source (`tvtext/config.h`, `joypad.h`); the sound DAC is this repository's addition. Both are drawn in
-[`schematic.png`](schematic.png) ([SVG](schematic.svg)). Nothing was measured: the voltages are a model.
+source (`tvtext/config.h`, `joypad.h`); the sound DAC is this repository's addition.
 
 ## Schematic
 
 The full circuit with the sound DAC (blue):
 
-![AVR TV Game with sound: ATmega168, 20 MHz crystal, 450R picture and 900R sync resistors into the composite RCA, six joypad switches, 5-bit R-2R DAC on PB1-PB5 through 10 µF into the audio RCA](schematic.png)
+![AVR TV Game with sound: ATmega168, 20 MHz crystal, 450R picture and 900R sync resistors into the composite RCA, six joypad switches, 5-bit R-2R DAC on PB1-PB5 through 10 µF into the audio RCA](../../firmware/avr-tv-game/src-tetris-music/schematic.png)
 
 The author's original circuit (no sound):
 
@@ -96,8 +95,8 @@ The two pins are summed into the video RCA by their resistors and loaded by the 
 | File | Content |
 |---|---|
 | [`board.json`](board.json) | board definition for the lab ([schema](../board.schema.json)) |
-| [`firmware/avr-tv-game/src/circuit.gif`](../../firmware/avr-tv-game/src/circuit.gif) | the author's circuit |
-| [`schematic.png`](schematic.png) ([SVG](schematic.svg)) | the full circuit with the sound DAC |
+| [`firmware/avr-tv-game/src/circuit.gif`](../../firmware/avr-tv-game/src/circuit.gif) | the author's original circuit |
+| [`firmware/avr-tv-game/src-tetris-music/schematic.png`](../../firmware/avr-tv-game/src-tetris-music/schematic.png)  | the full circuit with the sound DAC |
 
 ## Sound DAC
 

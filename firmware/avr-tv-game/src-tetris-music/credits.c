@@ -12,5 +12,5 @@ void draw_credits(void) {
 	tvtext_cursor_move(2, 13);
 	tvtext_puts_P(PSTR("github.com/chaveiro/"));
 	tvtext_cursor_move(4, 14);
-	tvtext_puts_P(PSTR("analog-Video-Lab"));
+	tvtext_puts_P(PSTR("Analog-Video-Lab"));
 }

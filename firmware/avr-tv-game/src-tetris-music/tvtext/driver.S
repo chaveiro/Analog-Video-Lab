@@ -473,9 +473,11 @@ active_display:
 
 	; Sound: on even lines, send the next sample to the DAC (PB1-PB5): 7812.5 samples a second; on odd lines, the
 	; midpoint between it and the next one (linear interpolation: the DAC moves 15625 times a second, half steps
-	; instead of the 7.8 kHz stairs). 24 cycles on every path. PAL: the line sync is 15 cycles longer than the
-	; driver's, so this interrupt comes 15 cycles later; the offset delay below is 13 loops (39 cycles) shorter, so the
-	; picture starts where it did after the sync's leading edge (offsets below 14 act as 14).
+	; instead of the 7.8 kHz stairs), rounded half to even: rounding it always down shifted every odd line by a quarter
+	; level on average, a 7.8 kHz tone 26 dB under the music. 27 cycles on every path. PAL: the line sync is 15
+	; cycles longer than the driver's, so this interrupt comes 15 cycles later; the offset delay below is 14 loops
+	; (42 cycles) shorter, so the picture starts where it did after the sync's leading edge (offsets below 15 act as
+	; 15, the default).
 	lds YL, scanline_counter+0        ; [2]
 	sbrc YL, 0                        ; [2/1]
 	rjmp 5f                           ; [2] Odd line.
@@ -493,20 +495,26 @@ active_display:
 	nop                               ; [1]
 	nop                               ; [1]
 	nop                               ; [1]
-	rjmp 3f                           ; [2] 24
+	nop                               ; [1]
+	nop                               ; [1]
+	nop                               ; [1]
+	rjmp 3f                           ; [2] 27
 6:	rjmp .                            ; [2] 11
 	rjmp .                            ; [2]
 	rjmp .                            ; [2]
 	rjmp .                            ; [2]
 	rjmp .                            ; [2]
-	nop                               ; [1]
-	rjmp 3f                           ; [2] 24
+	rjmp .                            ; [2]
+	rjmp .                            ; [2]
+	rjmp 3f                           ; [2] 27
 7:	rjmp .                            ; [2] 12
 	rjmp .                            ; [2]
 	rjmp .                            ; [2]
 	rjmp .                            ; [2]
 	rjmp .                            ; [2]
-	rjmp 3f                           ; [2] 24
+	rjmp .                            ; [2]
+	nop                               ; [1]
+	rjmp 3f                           ; [2] 27
 5:	lds ZL, snd_regs+SND_READ         ; [2] 5
 	lds YL, snd_regs+SND_WRITE        ; [2]
 	cp ZL, YL                         ; [1]
@@ -516,18 +524,21 @@ active_display:
 	in YH, _SFR_IO_ADDR(PORTB)        ; [1]
 	mov ZL, YH                        ; [1]
 	andi ZL, SND_DAC_MASK             ; [1] The sample out now.
-	add YL, ZL                        ; [1]
+	add YL, ZL                        ; [1] Twice the midpoint (levels in bits 1-6).
+	sbrc YL, 2                        ; [2/1] Half to even: +1 level when the halved sum is odd.
+	subi YL, -2                       ; [1]
 	lsr YL                            ; [1]
 	andi YL, SND_DAC_MASK             ; [1]
 	andi YH, (~SND_DAC_MASK) & 0xFF   ; [1]
 	or YH, YL                         ; [1]
 	out _SFR_IO_ADDR(PORTB), YH       ; [1]
-	nop                               ; [1] 24
+	nop                               ; [1]
+	nop                               ; [1] 27
 3:
 
 	; Delay by the screen offset value.
 	lds r_characters_left,tvtext_offset_x ; [2]
-	subi r_characters_left, 14            ; [1]
+	subi r_characters_left, 15            ; [1]
 	brcc 4f                               ; [1/2]
 	clr r_characters_left                 ; [1]
 4:	inc r_characters_left                 ; [1]
