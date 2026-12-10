@@ -128,7 +128,7 @@ detached, the leads and pads are legato), waves and drums are in `sound.c`.
 - **Rendering** (`driver.S`, `active_display_render`): a line without text has about 1000 cycles to spare after its
   picture handler starts: it renders up to four samples (about 130 cycles each: phase accumulators, the wave from
   flash, the noise shift register) into a 256-byte ring at the top of RAM (0x400–0x4FF). The mix (0–60) gets a
-  gain of 1.5, clipped to the DAC's top (the music peaks near 36: it now uses most of the 32 levels). No digital
+  mix of 0–60 sent directly to the DAC (range 0–62), without gain or hard clipping. No digital
   low-pass: with the interpolation below it made the sound dull. The text lines (256: 16
   rows of 16 lines) have no time to spare: they play 128 samples from the ring, filled on the 48 other lines and
   the vertical sync (the lowest fill measured over 30 s of play is 122 samples). At one sample a line the text block
