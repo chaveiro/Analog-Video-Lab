@@ -771,14 +771,8 @@ render_sample:
 	SOUND_PULSE SND_PULSE2
 	SOUND_WAVE
 	SOUND_NOISE
-	; Gain 1.5 (the music peaks near 36 of the 60 the voices can reach), clipped to the DAC's 62.
-	mov r16, r18
-	lsr r16
-	add r18, r16
-	cpi r18, 63
-	brlo 1f
-	ldi r18, 62
-1:	andi r18, SND_DAC_MASK
+	; The four voices sum to at most 60, within the DAC's 0..62 range; avoid hard clipping.
+	andi r18, SND_DAC_MASK
 	ldd ZL, Y+SND_WRITE
 	ldi ZH, hi8(SND_RING)
 	st Z+, r18
