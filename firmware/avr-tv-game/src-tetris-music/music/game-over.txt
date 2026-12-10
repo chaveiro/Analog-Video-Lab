@@ -1,0 +1,11 @@
+# Game over: a short falling phrase written for this firmware; plays once.
+song 3
+name Game over
+speed 5
+bar 16
+loop no
+
+v1: @0 | A5:2 E5 C5 A4 G#4:4 B4 | A4:8 r |
+v2: @2 | r:4 C5:2 r A4 r B4 r | A4:4 r:12 |
+v3: @4 | A2:8 E2 | A2:8 r |
+v4: | k:4 r:12 | k:4 r:12 |

@@ -1,0 +1,37 @@
+# Music C: Menuet from the French Suite No. 3 in B minor, BWV 814, by J. S. Bach (1722; the melody the Game Boy's
+# Music C is based on). Notes from the Bach-Gesellschaft edition (1863: public domain), as encoded by the Mutopia
+# Project (French Suite no. 3, maintained by Knute Snortum, CC BY-SA 4.0): the right hand on the lead, the left hand
+# on the wave bass, each half played twice as in the score's repeats. No Game Boy data is used.
+song 2
+name Menuet, French Suite No. 3 (Music C)
+speed 5
+bar 12
+loop yes
+
+pattern upper1:
+  D5:2 F#5:2 B5:2 F#5:2 C#5:2 F#5:2 | D5:2 F#5:2 B4:2 F#5:2 A#4:2 F#5:2 | B4:2 F#5:2 B5:2 F#5:2 C#5:2 F#5:2 | D5:2 F#5:2 B4:2 F#5:2 A#4:2 F#5:2 |
+  D5:2 F#5:2 D5:2 B4:2 G5:2 E5:2 | C#5:2 E5:2 C#5:2 A4:2 F#5:2 D5:2 | B4:2 F#5:2 E5:2 D5:2 C#5:2 B4:2 | A#4:2 F#4:2 A#4:2 C#5:2 F#5:2 E5:2 |
+  D5:2 F#5:2 B5:2 F#5:2 C#5:2 F#5:2 | D5:2 F#5:2 B4:2 F#5:2 A#4:2 F#5:2 | B4:2 F#5:2 B5:2 F#5:2 C#5:2 F#5:2 | D5:2 F#5:2 B4:2 F#5:2 A#4:2 F#5:2 |
+  D5:2 F#5:2 D5:2 B4:2 G5:2 E5:2 | C#5:2 E5:2 C#5:2 A4:2 A5:2 E5:2 | F#5:2 A5:2 F#5:2 D5:2 A4:2 C#5:2 | D5:12 |
+pattern lower1:
+  B3:4 B2:4 A#3:4 | B3:4 D4:4 F#4:4 | D4:4 B3:4 A#3:4 | B3:4 D3:4 F#3:4 |
+  B2:4 B3:4 E3:4 | A2:4 A3:4 D3:4 | G2:4 G3:4 E3:4 | F#3:2 G3:2 F#3:2 E3:2 D3:2 C#3:2 |
+  B2:4 B3:4 A#3:4 | B3:4 D4:4 F#4:4 | D4:4 B3:4 A#3:4 | B3:4 D3:4 F#3:4 |
+  B2:4 B3:4 E3:4 | A2:4 A3:4 C#3:4 | D3:4 F#3:4 A3:4 | D3:4 A2:4 D2:4 |
+pattern upper2:
+  A5:2 G5:2 F#5:2 E5:2 D5:2 C#5:2 | D5:2 E5:2 F#5:2 D5:2 E5:2 G5:2 | F#5:2 G5:2 A5:4 C#5:4 | D5:4 F#5:4 E5:4 |
+  F#5:4 B5:4 G#5:4 | B4:2 C#5:2 D5:4 C#5:4 | B4:2 A4:2 G#4:2 F#4:2 G#4:2 E#4:2 | F#4:12 |
+  A4:6 B4:1 C5:1 B4:4 | A4:2 G4:2 A4:2 F#4:2 G4:2 E4:2 | B4:6 C#5:1 D5:1 C#5:4 | B4:2 A#4:2 B4:2 G#4:2 A#4:2 F#4:2 |
+  E5:2 C#5:2 F#4:2 C#5:2 E5:2 F#5:2 | G5:2 C#5:2 F#5:2 C#5:2 E5:2 C#5:2 | D5:2 B4:2 F#4:2 B4:2 D5:2 B4:2 | F#5:2 B4:2 E5:2 B4:2 D5:2 B4:2 |
+  C#5:2 B4:2 D5:2 B4:2 E5:2 B4:2 | F#5:2 B4:2 G5:2 B4:2 E5:2 B4:2 | F#5:4 E5:2 D5:2 C#5:2 D5:2 | B4:12 |
+pattern lower2:
+  F#3:2 A3:2 D4:2 A3:2 C#4:2 A3:2 | F#3:2 A3:2 D3:2 A3:2 C#3:2 A3:2 | D3:2 A3:2 D4:2 A3:2 C#4:2 A3:2 | F#3:2 A3:2 D3:2 A3:2 C#3:2 A3:2 |
+  D3:2 F#3:2 D3:2 B2:2 B3:2 G#3:2 | E#3:2 G#3:2 E#3:2 C#3:2 G#3:2 E#3:2 | F#3:4 C#4:4 C#3:4 | F#3:2 A3:2 C#4:2 A3:2 E3:2 A3:2 |
+  D#3:2 F#3:2 B2:2 F#3:2 D#3:2 F#3:2 | E3:4 B2:4 E2:4 | E#3:2 G#3:2 C#3:2 G#3:2 E#3:2 G#3:2 | F#3:4 C#3:4 F#2:4 |
+  A#2:4 C#3:4 F#3:4 | A#3:4 F#3:4 A#3:4 | B2:4 D3:4 F#3:4 | B3:4 C#4:4 D4:4 |
+  E4:4 F#4:4 G4:4 | D4:4 E4:4 C#4:4 | D4:4 E4:4 F#4:4 | B3:4 F#3:4 B2:4 |
+
+v1: @0 upper1*2 upper2*2
+v2: r:48 r r r r r r r r r r r r r r r r r
+v3: @4 lower1*2 lower2*2
+v4: r:48 r r r r r r r r r r r r r r r r r

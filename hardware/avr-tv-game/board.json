@@ -2,18 +2,27 @@
   "$schema": "../board.schema.json",
   "id": "avr-tv-game",
   "name": "AVR TV Game",
-  "description": "Ben Ryves's AVR TV Game (2009): an ATmega168 clocked at 20 MHz that generates its own monochrome PAL composite video with two resistors, with no video input, no mux and no sound. PD7 (picture) through 450R and PB0 (sync) through 900R are tied into the TV's 75R; six push-to-make buttons from PC0-PC5 to GND are the joypad (the firmware turns the pull-ups on). Read from firmware/avr-tv-game/src/circuit.gif.",
+  "description": "Ben Ryves's AVR TV Game (2009): an ATmega168 clocked at 20 MHz that generates its own monochrome PAL composite video with two resistors, with no video input or mux. PD7 (picture) through 450R and PB0 (sync) through 900R are tied into the TV's 75R; six push-to-make buttons from PC0-PC5 to GND are the joypad (the firmware turns the pull-ups on). Added for the Tetris with music firmware: a 5-bit R-2R sound DAC on PB1-PB5 (2K / 1K) through 10 µF to an audio RCA; the original firmware leaves it silent. Video and joypad read from firmware/avr-tv-game/src/circuit.gif; the full circuit with the DAC in hardware/avr-tv-game/schematic.png.",
   "boardDriver": "resistor-sum",
   "videoDriver": "pal",
-  "audioDriver": "none",
+  "audioDriver": "r2rDac-phasor",
   "keymapDriver": "buttons-to-gnd",
   "video": {
     "input": "none: the board generates the whole composite",
     "output": "RCA composite video: PD7 through 450R and PB0 through 900R tied together, into the TV's 75R"
   },
+  "audio": {
+    "input": "none: the board makes its own sound",
+    "output": "RCA audio: PB1-PB5 into a 5-bit R-2R ladder (2K / 1K, 1K output impedance), 10 µF to the TV's line input"
+  },
   "pins": [
     { "pin": 13, "port": "PD7", "signal": "videoOut", "dir": "out", "ohms": 450, "description": "Picture: 450R (470R works too) into the video output; high = white" },
     { "pin": 14, "port": "PB0", "signal": "syncOut", "dir": "out", "ohms": 900, "description": "Sync: 900R (1K works too) into the video output; low = sync" },
+    { "pin": 15, "port": "PB1", "signal": "audioDac1", "dir": "out", "description": "Sound DAC LSB: 2K into the 5-bit R-2R ladder (whose LSB node has 2K to GND)" },
+    { "pin": 16, "port": "PB2", "signal": "audioDac2", "dir": "out", "description": "Sound DAC bit 1: 2K into the ladder" },
+    { "pin": 17, "port": "PB3", "signal": "audioDac3", "dir": "out", "description": "Sound DAC bit 2: 2K into the ladder (also ISP MOSI)" },
+    { "pin": 18, "port": "PB4", "signal": "audioDac4", "dir": "out", "description": "Sound DAC bit 3: 2K into the ladder (also ISP MISO)" },
+    { "pin": 19, "port": "PB5", "signal": "audioDac5", "dir": "out", "description": "Sound DAC MSB: 2K into the ladder output, then 10 µF to the audio RCA (also ISP SCK)" },
     { "pin": 23, "port": "PC0", "signal": "buttonLeft", "dir": "in", "description": "Left button: push-to-make to GND (pull-up on)" },
     { "pin": 24, "port": "PC1", "signal": "buttonRight", "dir": "in", "description": "Right button: push-to-make to GND" },
     { "pin": 25, "port": "PC2", "signal": "buttonUp", "dir": "in", "description": "Up button: push-to-make to GND" },

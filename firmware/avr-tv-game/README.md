@@ -4,7 +4,8 @@ Ben Ryves's [AVR TV Game](https://benryves.com/avr-tv-game) (version 2.0, 2009-1
 ATmega168 at 20 MHz, on a PAL TV, with a very simple circuit. A menu at power-up picks Tetris, Snake or Options. The
 picture is his *tvText* library: a 24 × 16 character text screen (8-pixel-wide characters), drawn in black on white
 (inverted). It runs on the [AVR TV Game board](../../hardware/avr-tv-game/README.md) (two resistors and six buttons);
-there is no video input and no sound.
+there is no video input and no sound. A second program, [Tetris with music](#tetris-with-music), is this
+repository's addition: the same games with Game Boy style music and sound effects on a 5-bit DAC added to the board.
 
 The files in [`src/`](src) are the author's, kept as released (the
 [original zip](https://benryves.com/uploads/files/tvtext/tetris-and-snake-2.0-2009.12.05.zip)), with their
@@ -18,9 +19,11 @@ included.
 | Program | Board | MCU, clock | Input → output | Flash / EEPROM |
 |---|---|---|---|---|
 | `avr-tv-game` (Tetris & Snake) | [`avr-tv-game`](../../hardware/avr-tv-game/README.md) | ATmega168, 20 MHz | `none` → `tv1` (screen *AVR TV Game*) | `src/AVR TV Game.hex` (original, avr-gcc build of `src/`) / erased (`null`) |
+| `avr-tv-game-tetris-music` (Tetris with adapted music) | [`avr-tv-game`](../../hardware/avr-tv-game/README.md) | ATmega168, 20 MHz | `none` → `tv1` (screen *AVR TV Game*) | `src-tetris-music/AVR-TV-Game-Music.hex` (avr-gcc build of `src-tetris-music/`) / erased (`null`) |
 
 Ports mapped to the board's signals: PB0 `syncOut`, PD7 `videoOut`, PC0–PC5 `buttonLeft`, `buttonRight`, `buttonUp`,
-`buttonDown`, `buttonFire1`, `buttonFire2`. `keymap` plays the buttons from the lab's virtual joystick: PC0 `left`,
+`buttonDown`, `buttonFire1`, `buttonFire2`; the music program also PB1–PB5 `audioDac1`–`audioDac5` (the sound DAC).
+`keymap` plays the buttons from the lab's virtual joystick: PC0 `left`,
 PC1 `right`, PC2 `up`, PC3 `down`, PC4 `a` (Fire 1), PC5 `b` (Fire 2). `input` is `none`: the program makes the whole
 signal. No `asm`: the image is built with avr-gcc, not with the lab's avra tools (no makefile was released).
 
@@ -74,6 +77,125 @@ it runs the released image.
   test (`web/tests/regression.ts`) runs the menu with Down pressed. About 30 ms of emulation per 20 ms frame headless
   in a VM (as the Phasor demo).
 
+## Tetris with music
+
+[`src-tetris-music/`](src-tetris-music) is a copy of `src/` (the original stays as released) with a sound engine in
+the spirit of the Game Boy's: two pulse voices (12.5 / 25 / 50 % duty), a wave voice (32-sample waves) and a noise
+voice (15- or 7-bit shift register), with volume envelopes, mixed into a 5-bit R-2R DAC on PB1–PB5 (the board's
+[sound DAC](../../hardware/avr-tv-game/README.md#sound-dac)), one sample every second TV line (7 812.5 Hz). Its
+video driver also gives the TV PAL's sync widths and pulse counts (see [Video timing](#video-timing)).
+
+### Music and sound effects
+
+The songs are text files in [`src-tetris-music/music/`](src-tetris-music/music), arranged for this engine; no
+Game Boy data (ROM, note tables, sound effects) is used or copied:
+
+- **Music A**: Korobeiniki, the Russian folk song Tetris made famous (traditional melody, public domain), in the
+  form the Game Boy plays it: the tune at once, the verse twice, the slow part twice, round again (32 bars, 51 s).
+  The arrangement is this firmware's: square lead, off-beat chords, octave bass, kick and snare; in the slow part a
+  held lead over soft pads.
+- **Music B**: *Arpeggio Run*, a new tune written for this firmware in the same spirit. Music B on the Game Boy is an
+  original composition still under copyright, so it is neither reproduced nor imitated.
+- **Music C**: the Menuet from J. S. Bach's French Suite No. 3 in B minor, BWV 814 (1722), the piece the Game Boy's
+  Music C is based on: right hand on the square lead, left hand on the wave bass, each half twice as in the score
+  (72 bars, 86 s). The notes are the Bach-Gesellschaft edition's (1863, public domain) as encoded by the
+  [Mutopia Project](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1814) (Knute Snortum, CC BY-SA 4.0),
+  converted from its LilyPond source; the Game Boy's arrangement is not used.
+- **Game over**: a short phrase written for this firmware.
+- **Sound effects** (new): move, rotate, piece locked, line, four lines, level up, game over, menu choice; Snake's
+  food and crash. They play on the second pulse and the noise voices, over the music; the melody keeps its voice.
+
+`tools/music.py` compiles the songs into `music_data.h`: per voice a byte stream (notes C2–B7, rests, lengths,
+instruments, one-level pattern calls (one byte for patterns 0–31), loop or stop); every bar line checks the bar's
+length, and every voice must last as long as the first. The file format is in the tool's docstring; the instruments
+(`@0`–`@7`: duty or wave, envelope, frames of silence before the next note: only the chord stabs and the bass are
+detached, the leads and pads are legato), waves and drums are in `sound.c`.
+
+### How it plays
+
+- **The sequencer** (`sound.c`, `sound_frame`) runs once a field, from the video interrupt at the end of the field,
+  with interrupts enabled: the next video interrupts nest into it, as they interrupt the main program
+  (`exit_timer1_compa_vect_sound` in `tvtext/driver.S` saves the call-clobbered registers and the interrupted
+  program's SREG copy from r14, which the nested interrupts overwrite). Interrupts stay enabled up to its `RETI`: it
+  puts the SREG back with the I flag set before restoring Y and Z, so no video interrupt is ever delayed (a
+  `CLI` there made some sync pulses late: short equalizing pulses, missing lines). It steps the notes, envelopes and
+  effects and writes the synth registers (`snd_regs`: per voice phase, increment, duty, volume).
+- **Rendering** (`driver.S`, `active_display_render`): a line without text has about 1000 cycles to spare after its
+  picture handler starts: it renders up to four samples (about 130 cycles each: phase accumulators, the wave from
+  flash, the noise shift register) into a 256-byte ring at the top of RAM (0x400–0x4FF). The mix (0–60) gets a
+  gain of 1.5, clipped to the DAC's top (the music peaks near 36: it now uses most of the 32 levels). No digital
+  low-pass: with the interpolation below it made the sound dull. The text lines (256: 16
+  rows of 16 lines) have no time to spare: they play 128 samples from the ring, filled on the 48 other lines and
+  the vertical sync (the lowest fill measured over 30 s of play is 122 samples). At one sample a line the text block
+  would need more samples than the ring and the free lines can give: the sound held every 50th of a second
+  (robotic).
+- **Output**: every even active line sends the next sample to PORTB (bits 1–5, read-modify-write: PB0 is the sync),
+  every odd one the midpoint between it and the next (linear interpolation: the DAC moves 15 625 times a second, in
+  half steps instead of 7.8 kHz stairs), in 24 cycles on every path, at the start of the picture handler; every
+  fourth vertical sync handler sends one too: 156 samples a field, 7 812.5 a second. More is not possible here: the
+  five free PORTB pins are the only DAC bits (PB0 is the sync, PB6–PB7 the crystal, PORTD the video, PORTC the
+  joypad), and a sample a line would need a bigger ring than the RAM holds.
+- **Memory**: flash 16 328 of 16 384 bytes; RAM 0x100–0x366 for the data, the stack from 0x3FF down (`__stack`
+  in the Makefile), the ring above it. The deepest stack measured over 30 s of play (menu, Tetris, moves, game
+  over; avr8js with the free RAM painted) is 89 bytes; the compiler's frame sizes give at most about 145 bytes
+  (deepest game call chain with a video interrupt and the nested sequencer). `tools/build.py` fails under 150 bytes.
+
+### Video timing
+
+Ben Ryves's driver makes 4 µs line syncs, 28 µs broad pulses and 4 µs short pulses (6 before the broad pulses,
+5 after), which the lab's TV lists as departures from PAL. This copy uses PAL's (marked *PAL:* in `driver.S`):
+
+| | Original | Tetris with music | PAL |
+|---|---|---|---|
+| Line sync | 4 µs | 4.75 µs (95 cycles) | 4.7 µs (4.5–4.9) |
+| Broad pulses | 28 µs + 4 µs | 27.4 µs + 4.6 µs | 27.3 µs (27.2–27.4) |
+| Equalizing pulses | 4 µs, 6 + 5 | 2.5 µs, 5 + 5 | 2.35 µs (2.25–2.45), 5 + 5 |
+| Field | 312 lines, progressive | 312 lines, progressive | 312.5, interlaced |
+
+The lab's TV measures sync pulses 0.1–0.25 µs shorter than the pin edges (it slices the band-limited signal):
+the broad and equalizing pulses are 2 and 3 cycles longer than PAL's, so the TV measures them inside its
+tolerances (at exactly 27.3 µs it saw some broad pulses at 27.1 µs).
+
+- An equalizing pulse is one interrupt per half line: the handler times it itself (50 cycles between its `CBI` and
+  `SBI`): at about 3 µs from interrupt to exit, the driver's one interrupt per edge cannot make a pulse that short.
+- After the 5th equalizing pulse following the broad pulses, the next half line has no pulse (as line 318 of PAL's
+  second field), so the active lines start on the line grid: 7.5 + 0.5 + 304 = 312 lines a field.
+- The line sync's leading edge is where it was, its trailing edge 15 cycles later; the picture handler's offset delay
+  is 15 cycles shorter (with the sample output: 13 loops of 3 cycles fewer), so the picture starts on the same cycle
+  after the leading edge as in the original. Picture offsets below 14 act as 14 (the default is 15).
+- The fields stay progressive (312 lines): the TV still notes it; an interlaced field would need two field patterns
+  half a line apart.
+
+### Game changes
+
+- **Menu**: Fire 2 (X) picks the music, shown under the menu: A, B, C or `-` (off); the menu plays it.
+- **Titles**: under the Tetris and Snake logos, *Ben Ryves 2009*, *Sound by Chaveiro 2026* and
+  *github.com/chaveiro/analog-Video-Lab* (on two lines; it replaces *www.benryves.com*) (`credits.c`).
+- **Tetris, Snake**: each game starts the chosen music from the top; the game over plays its phrase once. The level,
+  maze and speed forms blip on each move. Options is silent.
+
+### Build
+
+```sh
+cd firmware/avr-tv-game/src-tetris-music
+python3 tools/build.py           # music.py + make in a temp folder; checks flash, stack and the committed HEX
+python3 tools/build.py --write   # after a reviewed change: replace AVR-TV-Game-Music.hex
+```
+
+Needs avr-gcc and avr-libc (`gcc-avr`, `avr-libc`, `binutils-avr`; built with avr-gcc 7.3.0). All files are
+compiled with `-ffixed-r14` (the video driver keeps SREG in r14) and `-funsigned-char`, as the original was (Snake
+compares `char`s with font codes above 127: with signed `char` its snake bodies and tails are not drawn); linked
+with `-mrelax` (shorter calls: the image fills the flash). Fuses as the original: 20 MHz external crystal.
+
+### In the lab
+
+The board's `r2rDac-phasor` audio driver plays the DAC (its upper five bits, see the
+[board notes](../../hardware/avr-tv-game/README.md#in-the-lab)). Validated in the emulator only: the TV holds with
+no timing notes but the progressive fields, the picture starts on the same cycle after each line sync as the
+original's, the menu, Tetris, Snake and the effects run, the sound ring never empties, and the DAC carries the music
+(spectrum of 20 s captures: the notes' harmonics and the drums). In a VM the emulation runs slower than real time
+(about 20 of 25 frames a second), so the lab's audio has gaps there.
+
 ## Files
 
 | File | Content |
@@ -87,3 +209,6 @@ it runs the released image.
 | [`src/circuit.gif`](src/circuit.gif) | the circuit |
 | [`src/resources/`](src/resources) | the font (PNG, FON) |
 | [`src/licence.txt`](src/licence.txt) | MIT, © 2009 Ben Ryves |
+| [`src-tetris-music/`](src-tetris-music) | Tetris with music: the copied sources, `sound.c` / `sound.h` (sequencer, effects, instruments), `tvtext/driver.S` (rendering and output, marked *Sound:*), `music/` (songs), `tools/music.py`, `tools/build.py`, `Makefile`, `licence.txt` (MIT, Ben Ryves) |
+| [`src-tetris-music/AVR-TV-Game-Music.hex`](src-tetris-music/AVR-TV-Game-Music.hex) | its flash image (built by `tools/build.py`) |
+| [`../../hardware/avr-tv-game/schematic.png`](../../hardware/avr-tv-game/schematic.png) | the full circuit with the sound DAC (in the board folder) |

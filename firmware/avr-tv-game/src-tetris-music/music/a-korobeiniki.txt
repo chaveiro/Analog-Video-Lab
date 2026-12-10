@@ -1,0 +1,46 @@
+# Music A: Korobeiniki, the Russian folk song (melody traditional, 19th century: public domain), the tune
+# Tetris made famous. In the form the Game Boy plays it: the tune starts at once, the verse twice, the slow part
+# twice, and round again (32 bars, about 51 s). The arrangement (square lead, off-beat chords, octave bass, kick and
+# snare; held lead over soft pads in the slow part) is the firmware's own: no Game Boy data is used.
+song 0
+name Korobeiniki (Music A)
+speed 5
+bar 16
+loop yes
+
+# The tune, eight bars.
+pattern verse:
+  E5:4 B4:2 C5 D5:4 C5:2 B4 | A4:4 A4:2 C5 E5:4 D5:2 C5 | B4:6 C5:2 D5:4 E5 | C5:4 A4 A4 r |
+  r:2 D5:4 F5:2 A5:4 G5:2 F5 | E5:6 C5:2 E5:4 D5:2 C5 | B4:4 B4:2 C5 D5:4 E5 | C5:4 A4 A4 r |
+
+# The slow part, in half notes, and its soft pads.
+pattern slow:
+  E5:8 C5 | D5 B4 | C5 A4 | G#4 B4 | E5 C5 | D5 B4 | C5:4 E5 A5:8 | G#5:16 |
+pattern pads:
+  C5:8 A4 | B4 G#4 | A4 E4 | E4 G#4 | C5 A4 | B4 G#4 | A4:4 C5 E5:8 | E5:16 |
+
+# Off-beat chords, one bar each.
+pattern cE: r:2 G#4 r B4 r G#4 r B4
+pattern cA: r:2 A4 r C5 r A4 r C5
+pattern cD: r:2 F4 r A4 r F4 r A4
+pattern cC: r:2 E4 r G4 r E4 r G4
+
+# Octave bass, one bar each.
+pattern bE: E2:2 E3 E2 E3 E2 E3 E2 E3
+pattern bA: A2:2 A3 A2 A3 A2 A3 A2 A3
+pattern bD: D2:2 D3 D2 D3 D2 D3 D2 D3
+pattern bC: C3:2 C2 C3 C2 C3 C2 C3 C2
+
+# Drums, four bars each.
+pattern beat: k:4 s k s k s k s k s k s k s k s
+pattern half: k:8 s k s k s k s
+
+v1: @0 verse*2 @7 slow*2
+
+v2: @2 cE cA cE cA cD cC cE cA cE cA cE cA cD cC cE cA
+  @3 pads*2
+
+v3: @4 bE bA bE bA bD bC bE bA bE bA bE bA bD bC bE bA
+  bA bE bA bE bA bE bA bE bA bE bA bE bA bE bA bE
+
+v4: beat*4 half*4
