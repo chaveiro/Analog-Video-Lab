@@ -2,8 +2,8 @@
 #define _SOUND_H_
 
 // Game Boy style sound for the AVR TV Game: two pulse voices, a wave voice and a noise voice, mixed into a 5-bit
-// R-2R DAC on PB1-PB5 (PB1 = LSB). The video interrupt (tvtext/driver.S) renders the samples on the lines it does
-// not draw into a 256-byte ring at SND_RING and sends one to the DAC on every second line (7812.5 Hz); the sequencer
+// R-2R DAC on PB1-PB5 (PB1 = LSB). The video interrupt (tvtext/driver.S) renders samples on the lines it does
+// not draw into a 256-byte ring at SND_RING and sends one to the DAC every TV line, sync lines included (15,625 Hz); the sequencer
 // (sound_frame) runs once a frame, at the end of the field, with interrupts enabled.
 
 // The sample ring: the top 256 bytes of the ATmega168's RAM (the stack starts below it, see the Makefile).
@@ -23,7 +23,9 @@
 #define SND_WAVE_PTR  26     // The wave voice's 32 samples (0..15, volume applied): flash address.
 #define SND_READ      28     // Ring: next sample to send.
 #define SND_WRITE     29     // Ring: next sample to render.
-#define SND_VSYNC     30     // Counts the vertical sync handlers: a sample every fourth one.
+#define SND_VSYNC     30     // Ring flags: SND_RING_FULL, SND_PENDING.
+#define SND_RING_FULL 0x80
+#define SND_PENDING   0x40   // A line found the ring empty: the next rendered sample goes to the DAC at once.
 #define SND_SIZE      31
 
 // PORTB bits of the DAC.

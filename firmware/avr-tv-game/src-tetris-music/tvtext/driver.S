@@ -28,29 +28,66 @@
 .lcomm cursor_char, 1            ; Character to draw in the cursor's cell.
 .lcomm scanline_counter, 2       ; Refers to the current scanline.
 .lcomm snd_busy, 1               ; Sound: the sequencer is running (nested in the interrupt).
+; Sound remains unfiltered; the DAC receives the mixed samples directly.
 
 #define cycles_us(us) (us)*20-1
 
-; Sound: sends the next sample of the ring to the DAC (PB1-PB5) on every fourth vertical sync handler (about one every
-; two lines, as the active lines do in active_display). Uses Y and Z.
+; Sound: the next ring sample to the DAC in a vertical sync handler (only Y and Z: the handler saves no others).
 .macro SOUND_VSYNC_OUT
-	lds YL, snd_regs+SND_VSYNC
-	inc YL
-	sts snd_regs+SND_VSYNC, YL
-	andi YL, 3
-	brne 9f
 	lds ZL, snd_regs+SND_READ
 	lds YL, snd_regs+SND_WRITE
 	cp ZL, YL
-	breq 9f
+	brne 1f
+	lds YL, snd_regs+SND_VSYNC
+	sbrs YL, 7
+	rjmp 9f
+1:
 	ldi ZH, hi8(SND_RING)
 	ld YL, Z+
 	sts snd_regs+SND_READ, ZL
+	lds ZL, snd_regs+SND_VSYNC
+	andi ZL, ~SND_RING_FULL & 0xFF
+	sts snd_regs+SND_VSYNC, ZL
 	in YH, _SFR_IO_ADDR(PORTB)
 	andi YH, (~SND_DAC_MASK) & 0xFF
 	or YH, YL
 	out _SFR_IO_ADDR(PORTB), YH
 9:
+.endm
+
+; Sound: the next ring sample to the DAC on an active line, 27 cycles on every path (the picture starts after it).
+; Ring empty: the DAC holds and SND_PENDING asks the next rendered sample to be played at once.
+.macro SOUND_ACTIVE_OUT
+	lds ZL, snd_regs+SND_READ         ; [2]
+	lds YL, snd_regs+SND_WRITE        ; [2]
+	cp ZL, YL                         ; [1]
+	brne 1f                           ; [1/2]
+	lds YL, snd_regs+SND_VSYNC        ; [2]
+	sbrs YL, 7                        ; [1/2]
+	rjmp 2f                           ; [2] Empty.
+	rjmp 3f                           ; [2] Full.
+2:	ori YL, SND_PENDING               ; [1]
+	sts snd_regs+SND_VSYNC, YL        ; [2]
+	ldi r16, 3                        ; [1]
+5:	dec r16                           ; [1]
+	brne 5b                           ; [1/2]
+	rjmp .                            ; [2]
+	rjmp 4f                           ; [2] 27
+1:	rjmp .                            ; [2]
+	rjmp .                            ; [2]
+	nop                               ; [1]
+3:	ldi ZH, hi8(SND_RING)             ; [1]
+	ld YL, Z+                         ; [2]
+	sts snd_regs+SND_READ, ZL         ; [2]
+	lds r16, snd_regs+SND_VSYNC       ; [2]
+	andi r16, ~SND_RING_FULL & 0xFF   ; [1]
+	sts snd_regs+SND_VSYNC, r16       ; [2]
+	in YH, _SFR_IO_ADDR(PORTB)        ; [1]
+	andi YH, (~SND_DAC_MASK) & 0xFF   ; [1]
+	or YH, YL                         ; [1]
+	out _SFR_IO_ADDR(PORTB), YH       ; [1]
+	nop                               ; [1] 27
+4:
 .endm
 
 ; Sound: one pulse voice into the mix (r18). Y = snd_regs; uses X, r16, r17.
@@ -139,6 +176,13 @@
 .global tvtext_driver_init
 tvtext_driver_init:
 	push r20
+	ldi ZH, hi8(SND_RING)
+	clr ZL
+	clr r20
+1:
+	st Z, r20
+	inc ZL
+	brne 1b
 	ldi r20, lo8(pm(long_vsync_sync))
 	sts timer1_compa_handler+0, r20
 	ldi r20, hi8(pm(long_vsync_sync))
@@ -257,7 +301,12 @@ exit_timer1_compa_vect_sound:
 ; PAL: broad pulse, 27.3 us of sync.
 long_vsync_sync:
 	cbi _SFR_IO_ADDR(TVTEXT_SYNC_PORT),TVTEXT_SYNC_BIT
+	; Sound: one sample a line (every second half line: broad pulses 4 and 2).
+	lds YL, scan_region_repeat
+	sbrc YL, 0
+	rjmp 8f
 	SOUND_VSYNC_OUT
+8:
 	ldi YL,lo8(c_broad_sync-1)
 	ldi YH,hi8(c_broad_sync-1)
 	ldi ZL,lo8(pm(long_vsync_black))
@@ -298,7 +347,12 @@ short_vsync:
 	brne 2b
 	nop                                                    ; [1]
 	sbi _SFR_IO_ADDR(TVTEXT_SYNC_PORT), TVTEXT_SYNC_BIT    ; 50 cycles after the CBI (2.35 us as the TV slices it).
+	; Sound: one sample a line (every second half line: equalizing pulses 5, 3 and 1).
+	lds YL, scan_region_repeat
+	sbrs YL, 0
+	rjmp 8f
 	SOUND_VSYNC_OUT
+8:
 	; Is this the last short vsync?
 	lds YL,scan_region_repeat
 	dec YL
@@ -471,70 +525,11 @@ active_display_exit:
 
 active_display:
 
-	; Sound: on even lines, send the next sample to the DAC (PB1-PB5): 7812.5 samples a second; on odd lines, the
-	; midpoint between it and the next one (linear interpolation: the DAC moves 15625 times a second, half steps
-	; instead of the 7.8 kHz stairs), rounded half to even: rounding it always down shifted every odd line by a quarter
-	; level on average, a 7.8 kHz tone 26 dB under the music. 27 cycles on every path. PAL: the line sync is 15
+	; Sound: one fresh sample per active line (15 625 samples/s), in 27 cycles on every path. PAL: the line sync is 15
 	; cycles longer than the driver's, so this interrupt comes 15 cycles later; the offset delay below is 14 loops
 	; (42 cycles) shorter, so the picture starts where it did after the sync's leading edge (offsets below 15 act as
 	; 15, the default).
-	lds YL, scanline_counter+0        ; [2]
-	sbrc YL, 0                        ; [2/1]
-	rjmp 5f                           ; [2] Odd line.
-	lds ZL, snd_regs+SND_READ         ; [2]
-	lds YL, snd_regs+SND_WRITE        ; [2]
-	cp ZL, YL                         ; [1]
-	breq 6f                           ; [1/2] Ring empty: keep the last sample.
-	ldi ZH, hi8(SND_RING)             ; [1]
-	ld YL, Z+                         ; [2]
-	sts snd_regs+SND_READ, ZL         ; [2]
-	in YH, _SFR_IO_ADDR(PORTB)        ; [1]
-	andi YH, (~SND_DAC_MASK) & 0xFF   ; [1]
-	or YH, YL                         ; [1]
-	out _SFR_IO_ADDR(PORTB), YH       ; [1]
-	nop                               ; [1]
-	nop                               ; [1]
-	nop                               ; [1]
-	nop                               ; [1]
-	nop                               ; [1]
-	nop                               ; [1]
-	rjmp 3f                           ; [2] 27
-6:	rjmp .                            ; [2] 11
-	rjmp .                            ; [2]
-	rjmp .                            ; [2]
-	rjmp .                            ; [2]
-	rjmp .                            ; [2]
-	rjmp .                            ; [2]
-	rjmp .                            ; [2]
-	rjmp 3f                           ; [2] 27
-7:	rjmp .                            ; [2] 12
-	rjmp .                            ; [2]
-	rjmp .                            ; [2]
-	rjmp .                            ; [2]
-	rjmp .                            ; [2]
-	rjmp .                            ; [2]
-	nop                               ; [1]
-	rjmp 3f                           ; [2] 27
-5:	lds ZL, snd_regs+SND_READ         ; [2] 5
-	lds YL, snd_regs+SND_WRITE        ; [2]
-	cp ZL, YL                         ; [1]
-	breq 7b                           ; [1/2] Ring empty: keep the last sample.
-	ldi ZH, hi8(SND_RING)             ; [1]
-	ld YL, Z                          ; [2] The next sample (taken on the next line).
-	in YH, _SFR_IO_ADDR(PORTB)        ; [1]
-	mov ZL, YH                        ; [1]
-	andi ZL, SND_DAC_MASK             ; [1] The sample out now.
-	add YL, ZL                        ; [1] Twice the midpoint (levels in bits 1-6).
-	sbrc YL, 2                        ; [2/1] Half to even: +1 level when the halved sum is odd.
-	subi YL, -2                       ; [1]
-	lsr YL                            ; [1]
-	andi YL, SND_DAC_MASK             ; [1]
-	andi YH, (~SND_DAC_MASK) & 0xFF   ; [1]
-	or YH, YL                         ; [1]
-	out _SFR_IO_ADDR(PORTB), YH       ; [1]
-	nop                               ; [1]
-	nop                               ; [1] 27
-3:
+	SOUND_ACTIVE_OUT
 
 	; Delay by the screen offset value.
 	lds r_characters_left,tvtext_offset_x ; [2]
@@ -753,30 +748,50 @@ active_display_skip_scanline:
 
 	jmp exit_timer1_compa_vect_no_store
 
-; Sound: a line without picture renders up to 4 samples into the ring (about 130 cycles each; the line has about
-; 1000 to spare). The drawn lines (256: 16 rows of 16 lines, one block) live on what the ring holds (128 samples).
+; Sound: a line without text renders up to 7 samples into the 256-byte ring (about 130 cycles each; the line has
+; about 1000 cycles to spare). The 256 drawn lines keep all 16 text rows while the ring is filled on blank lines.
 active_display_render:
 	ldi YL, lo8(snd_regs)
 	ldi YH, hi8(snd_regs)
-	ldi r19, 4
+	ldi r19, 7
 render_sample:
 	ldd ZL, Y+SND_WRITE
 	ldd r16, Y+SND_READ
-	mov r17, ZL
-	inc r17
-	cp r17, r16
-	breq active_display_skip_scanline ; The ring is full.
+	cp ZL, r16
+	brne 1f
+	ldd r17, Y+SND_VSYNC
+	sbrs r17, 7
+	rjmp 1f
+	rjmp active_display_skip_scanline ; All 256 ring entries are occupied.
+1:
 	clr r18
 	SOUND_PULSE SND_PULSE1
 	SOUND_PULSE SND_PULSE2
 	SOUND_WAVE
 	SOUND_NOISE
-	; The four voices sum to at most 60, within the DAC's 0..62 range; avoid hard clipping.
 	andi r18, SND_DAC_MASK
+	ldd r16, Y+SND_VSYNC
+	sbrs r16, 6
+	rjmp 3f
+	andi r16, ~SND_PENDING & 0xFF
+	std Y+SND_VSYNC, r16
+	in r17, _SFR_IO_ADDR(PORTB)
+	andi r17, (~SND_DAC_MASK) & 0xFF
+	or r17, r18
+	out _SFR_IO_ADDR(PORTB), r17
+	rjmp 2f
+3:
 	ldd ZL, Y+SND_WRITE
 	ldi ZH, hi8(SND_RING)
 	st Z+, r18
 	std Y+SND_WRITE, ZL
+	ldd r16, Y+SND_READ
+	cp ZL, r16
+	brne 2f
+	ldd r16, Y+SND_VSYNC
+	ori r16, SND_RING_FULL
+	std Y+SND_VSYNC, r16
+2:
 	dec r19
 	breq 1f
 	rjmp render_sample

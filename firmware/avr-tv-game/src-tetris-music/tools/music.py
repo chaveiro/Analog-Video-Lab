@@ -24,7 +24,7 @@ HERE = pathlib.Path(__file__).resolve().parent.parent
 MUSIC = HERE / 'music'
 OUT = HERE / 'music_data.h'
 
-SAMPLE_RATE = 7812.5  # One sample every second TV line (128 us).
+SAMPLE_RATE = 15625.0  # One sample per PAL line (64 us).
 LOWEST = 36          # Note 0 = C2 (MIDI 36).
 NOTES = 72           # C2..B7.
 DRUMS = 'kshot'

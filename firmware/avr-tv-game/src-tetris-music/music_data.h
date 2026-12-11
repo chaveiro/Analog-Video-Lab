@@ -1,13 +1,13 @@
 // Written by tools/music.py from music/*.txt: do not edit.
 
-// Phase increments of the notes C2..B7 at 7812.5 samples per second (65536 = one cycle per sample).
+// Phase increments of the notes C2..B7 at 15625.0 samples per second (65536 = one cycle per sample).
 static const uint16_t note_inc[] PROGMEM = {
+	274, 291, 308, 326, 346, 366, 388, 411, 435, 461, 489, 518,
 	549, 581, 616, 652, 691, 732, 776, 822, 871, 923, 978, 1036,
 	1097, 1163, 1232, 1305, 1383, 1465, 1552, 1644, 1742, 1845, 1955, 2071,
 	2195, 2325, 2463, 2610, 2765, 2930, 3104, 3288, 3484, 3691, 3910, 4143,
 	4389, 4650, 4927, 5220, 5530, 5859, 6207, 6577, 6968, 7382, 7821, 8286,
 	8779, 9301, 9854, 10440, 11060, 11718, 12415, 13153, 13935, 14764, 15642, 16572,
-	17557, 18601, 19708, 20879, 22121, 23436, 24830, 26306, 27871, 29528, 31284, 33144,
 };
 
 // 0: Korobeiniki (Music A) (a-korobeiniki.txt): 32 bars, 51.2 s.

@@ -151,6 +151,10 @@ static volatile uint8_t busy;
 
 void sound_init(void) {
 	DDRB |= SND_DAC_MASK;
+	snd_regs.read = 0;
+	snd_regs.write = 0;
+	// SRAM starts at zero, so read/write 0 with the full flag represents 256 silent startup samples.
+	snd_regs.vsync = SND_RING_FULL;
 	snd_regs.lfsr = 0x7FFF;
 }
 

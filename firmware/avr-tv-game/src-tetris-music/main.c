@@ -54,9 +54,10 @@ int main(void) {
 	// Initialise the joypad.
 	JOY_PORT |= JOY_ALL;
 
+	// Set up the sound DAC and ring before the video interrupt starts.
+	sound_init();
 	// Initialise the tvText library.
 	tvtext_init();
-	sound_init();
 	tvtext_flags &= ~_BV(TVTEXT_CURSOR_ENABLED);
 	tvtext_flags |= _BV(TVTEXT_INVERTED);
 

@@ -87,7 +87,7 @@ it runs the released image.
 [`src-tetris-music/`](src-tetris-music) is a copy of `src/` (the original stays as released) with a sound engine in
 the spirit of the Game Boy's: two pulse voices (12.5 / 25 / 50 % duty), a wave voice (32-sample waves) and a noise
 voice (15- or 7-bit shift register), with volume envelopes, mixed into a 5-bit R-2R DAC on PB1–PB5 (the board's
-[sound DAC](../../hardware/avr-tv-game/README.md#sound-dac)), one sample every second TV line (7 812.5 Hz). Its
+[sound DAC](../../hardware/avr-tv-game/README.md#sound-dac)), one sample a TV line, sync lines included (15 625 Hz). Its
 video driver also gives the TV PAL's sync widths and pulse counts (see [Video timing](#video-timing)).
 
 ### Music and sound effects
@@ -126,26 +126,24 @@ detached, the leads and pads are legato), waves and drums are in `sound.c`.
   `CLI` there made some sync pulses late: short equalizing pulses, missing lines). It steps the notes, envelopes and
   effects and writes the synth registers (`snd_regs`: per voice phase, increment, duty, volume).
 - **Rendering** (`driver.S`, `active_display_render`): a line without text has about 1000 cycles to spare after its
-  picture handler starts: it renders up to four samples (about 130 cycles each: phase accumulators, the wave from
-  flash, the noise shift register) into a 256-byte ring at the top of RAM (0x400–0x4FF). The mix (0–60) gets a
-  mix of 0–60 sent directly to the DAC (range 0–62), without gain or hard clipping. No digital
-  low-pass: with the interpolation below it made the sound dull. The text lines (256: 16
-  rows of 16 lines) have no time to spare: they play 128 samples from the ring, filled on the 48 other lines and
-  the vertical sync (the lowest fill measured over 30 s of play is 122 samples). At one sample a line the text block
-  would need more samples than the ring and the free lines can give: the sound held every 50th of a second
-  (robotic).
-- **Output**: every even active line sends the next sample to PORTB (bits 1–5, read-modify-write: PB0 is the sync),
-  every odd one the midpoint between it and the next (linear interpolation: the DAC moves 15 625 times a second, in
-  half steps instead of 7.8 kHz stairs), rounded half to even, in 27 cycles on every path, at the start of the
-  picture handler; every fourth vertical sync handler sends one too: 156 samples a field, 7 812.5 a second. Always
-  rounding the midpoint down put every odd line a quarter level low on average: a steady 7.8 kHz whistle 26 dB under
-  the music (45 dB under now). What high pitch remains is inherent to the rate: images of the notes around 7.8 and
-  15.6 kHz (one DAC step a line) and the square waves' harmonics above 3.9 kHz folded back (about −21 dB of the
-  sound's energy above 4 kHz); a capacitor from the ladder output to GND (47 nF with its 1K: about 3.4 kHz) would
-  remove them on the board. More is not possible here: the
-  five free PORTB pins are the only DAC bits (PB0 is the sync, PB6–PB7 the crystal, PORTD the video, PORTC the
-  joypad), and a sample a line would need a bigger ring than the RAM holds.
-- **Memory**: flash 16 346 of 16 384 bytes; RAM 0x100–0x366 for the data, the stack from 0x3FF down (`__stack`
+  picture handler starts: it renders up to seven samples (about 130 cycles each: phase accumulators, the wave from
+  flash, the noise shift register) into a 256-byte ring at the top of RAM (0x400–0x4FF). The 0–60 mix goes directly
+  to the DAC (range 0–62), without gain or hard clipping. No digital low-pass. All 16 text rows remain unchanged:
+  blank active lines fill the ring while the 256-line text block consumes it.
+- **Output**: one sample a line to PORTB (bits 1–5, read-modify-write: PB0 is the sync), 15 625 a second:
+  - every active line, at the start of its picture handler, in 27 cycles on every path (the picture starts at the
+    same place on every line);
+  - in the vertical sync, every second half-line handler (equalizing pulses 5, 3 and 1, broad pulses 4 and 2),
+    using only Y and Z, the registers those handlers save (a sample on every half line drained the ring twice as fast;
+    one using r16 corrupted the game's registers: garbled text).
+  The text block plays 256 samples, as many as the ring holds, so the first line after it finds the ring empty: it
+  sets `SND_PENDING` and the first sample it renders goes to the DAC at once, a few µs late, instead of the last
+  one being held (one stretched sample a field). Measured over 110 frames: 311 samples from the ring and one rendered
+  sample a field, the picture identical to the 7.8 kHz version's.
+  What high pitch remains is inherent to square-wave synthesis and 5-bit quantisation: the square waves' harmonics
+  above 7.8 kHz fold back. More is not possible here: the five free PORTB pins are the only DAC bits (PB0 is the
+  sync, PB6–PB7 the crystal, PORTD the video, PORTC the joypad).
+- **Memory**: flash 16 364 of 16 384 bytes; RAM 0x100–0x366 for the data, the stack from 0x3FF down (`__stack`
   in the Makefile), the ring above it. The deepest stack measured over 30 s of play (menu, Tetris, moves, game
   over; avr8js with the free RAM painted) is 89 bytes; the compiler's frame sizes give at most about 145 bytes
   (deepest game call chain with a video interrupt and the nested sequencer). `tools/build.py` fails under 150 bytes.
