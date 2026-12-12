@@ -305,7 +305,7 @@ Single-line inspection is done by zooming the frame scope to one line (double-cl
 - Step cores in bounded batches, not a full 625-line run inside one React render.
 - Target the PAL cadence: 625 lines x 640 cycles x 10 MHz = 40 ms line/frame time.
 - Decouple CPU simulation from UI rendering.
-- The firmware worker ticks every 16 ms, adds elapsed time (capped at 100 ms) × 10 000 cycles/ms and steps at most one frame (400 000 cycles) per tick; a tick later than 34 ms is a dropped UI frame.
+- The firmware worker ticks every 10 ms, adds elapsed time (capped at 100 ms) × 10 000 cycles/ms and steps at most one frame (400 000 cycles) per tick; a tick later than 34 ms is a dropped UI frame.
 - Presentation uses `requestAnimationFrame` on the main thread (source sampling, ack) and OffscreenCanvas render workers.
 - Defaults:
   - sources sampled at most at the source standard's frame rate and the UI refresh rate;
@@ -411,13 +411,11 @@ snapshot). Sync tip = min of the FILTERED samples (2..count-3): raw end samples 
 - `lab/useLabAudio.ts`: player → Source TV gain; player → one `lab-audio-chain` AudioWorklet node per TV screen →
   its gain; without a player only chains with a generator stage are built (they run from silence). Generator stages
   (`ControlStream` in the worklet) play their controls as a stream: snapshots carry `AUDIO_HISTORY_FRAMES` (3) frames
-  of audio controls, new changes are queued in emulated time (uncovered gaps cut out), played about `STREAM_LATENCY_FRAMES`
-  (3, measured as each snapshot arrives) behind the newest snapshot at rate = the emulator's measured speed (emulated / real
-  time, averaged over 3 s, quickly at first) × (1 ± at most 2 % towards the target delay), eased (~1.3 s; faster the first
-  2 s): the pitch only follows the emulator's average speed (a rate from the instantaneous delay made the pitch wobble with
-  the snapshot sawtooth); jump if more than 8 frames behind; snapshots whose time did not advance (paused emulator) or
-  that cut a gap are not measured (the speed estimate survives a pause); a stream that runs dry holds (`waiting`) until
-  the latency is buffered again, then resumes at the known speed;
+  of audio controls, new changes are queued in emulated time, played about `STREAM_LATENCY_FRAMES` (3) behind the newest
+  snapshot. Generator audio always advances at the AudioContext's real-time rate, preserving pitch when the emulator is
+  slow. An underrun holds the last DAC state (`waiting`) until new controls are buffered. Only a queue more than
+  `STREAM_MAX_LAG_FRAMES` (8) behind drops its oldest controls back to the target delay; generator playback rate never
+  follows emulator speed;
   other stages keep looping the last frame (sliced from the 3-frame window). Bench: /tmp/avlbench/phaudio.ts (played
   words in order vs the true sequence). An
   AnalyserNode per panel (before its mute gain) feeds the scope.

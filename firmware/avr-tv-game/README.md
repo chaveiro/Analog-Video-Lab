@@ -202,7 +202,8 @@ The board's `r2rDac-phasor` audio driver plays the DAC (its upper five bits, see
 no timing notes but the progressive fields, the picture starts on the same cycle after each line sync as the
 original's, the menu, Tetris, Snake and the effects run, the sound ring never empties, and the DAC carries the music
 (spectrum of 20 s captures: the notes' harmonics and the drums). In a VM the emulation runs slower than real time
-(about 20 of 25 frames a second), so the lab's audio has gaps there.
+(about 20 of 25 frames a second). Generator audio keeps real-time 1× pitch and holds its DAC state on underrun;
+only a queue more than 8 frames late drops its oldest controls.
 
 ## Files
 

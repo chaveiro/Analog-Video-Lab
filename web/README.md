@@ -537,7 +537,7 @@ sequenceDiagram
   participant B1 as boardWorker (source → tv1)
   participant B2 as boardWorker (tv1 → tv2)
   participant RW as renderWorkers
-  loop every 16 ms
+  loop every 10 ms
     LW->>B1: step k (until)
     B1->>B1: runs up to source time
     B1-->>LW: stepped k (its mux switches)
@@ -606,7 +606,7 @@ signal departs from the standard's tolerances, for the warning sign) when either
 
 - The source time axis is the video driver's: PAL counts 10 cycles per µs, so a 64 µs line is 640 cycles and a
   frame 400 000 cycles (40 ms). A board runs `cyclesPerSecond / clockHz` source cycles per CPU cycle (1 at 10 MHz).
-- Every 16 ms the worker adds the elapsed time (capped at 100 ms) × 10 000 cycles/ms to an accumulator and steps
+- Every 10 ms the worker adds the elapsed time (capped at 100 ms) × 10 000 cycles/ms to an accumulator and steps
   the source time by up to **one frame** per tick. If it falls further behind, the excess is counted as **dropped
   CPU cycles** and skipped (never carried over), so a slow machine runs slower than real time instead of freezing.
 - A step goes to a board once every board upstream of it has finished it. At most 2 + the chain depth steps are
@@ -872,8 +872,10 @@ sound (a generator driver) gets the graph without a player, its chains running f
 the one heard by default. A generator's controls are the sound itself, so they are not looped frame by frame like
 the other stages' switching: the worklet queues them as a stream in emulated time (board snapshots carry three
 frames of audio controls, so the stream has no holes between snapshots) and plays it about three frames behind the
-newest one, at the emulator's measured average speed (an emulator slower than real time plays the music a little
-slower and lower, steadily, instead of repeating or cutting it). The Source TV gets a gain on the
+newest one. Generator audio always advances at the AudioContext's real-time rate: it preserves pitch even when the
+emulator runs slowly. On underrun it holds the last DAC state until new emulated controls arrive; only when the
+queue falls more than 8 frames behind does it drop its oldest controls, back to the 3-frame delay (never a rate
+change). The Source TV gets a gain on the
 player; every TV screen gets one AudioWorklet node (`runtime/audioWorklet.ts`, loaded with `?worker&url`)
 that runs the source audio through each program on the screen's path, then a gain. Each snapshot sends every
 stage its board's controls (`off` while the board does not run: silence; `through` for a board without audio

@@ -1,6 +1,6 @@
 import { AUDIO_DRIVERS } from '../drivers/audio/audioDrivers'
 import type { AudioProcessor } from '../drivers/audio/audioDriver'
-import { AUDIO_CHAIN_PROCESSOR, AUDIO_HISTORY_FRAMES, type AudioChainMessage, type AudioChainOptions } from '../drivers/audio/audioStage'
+import { AUDIO_CHAIN_PROCESSOR, type AudioChainMessage, type AudioChainOptions } from '../drivers/audio/audioStage'
 
 /**
  * A TV screen's sound, in the AudioWorklet thread: the source audio through every program on the screen's path
@@ -14,15 +14,14 @@ import { AUDIO_CHAIN_PROCESSOR, AUDIO_HISTORY_FRAMES, type AudioChainMessage, ty
  * are kept without oversampling.
  *
  * A sound generator (e.g. the Phasor's DAC: its controls are the music itself) is not looped: its controls are
- * queued as a stream in emulated time and played about two frames behind the newest snapshot, at a rate that
- * follows the emulator (slower than real time, it plays slower, a little lower, instead of repeating or cutting
- * the sound); emulated time no snapshot covered is skipped.
+ * queued as a stream in emulated time and played about three frames behind the newest snapshot. Generator audio
+ * always advances at the AudioContext's real-time rate, preserving pitch; an underrun holds the last state, and only
+ * a buffer more than STREAM_MAX_LAG_FRAMES behind drops its oldest controls to catch up.
  */
 
 // AudioWorkletGlobalScope (not in the DOM lib).
 declare const sampleRate: number
 declare const currentFrame: number
-declare const currentTime: number
 declare class AudioWorkletProcessor {
   readonly port: MessagePort
 }
@@ -37,21 +36,10 @@ const DECIMATION_HZ = 16_000
 const BUTTERWORTH_Q = [0.5412, 1.3066]
 /** Most control changes in one step (a step lasts a few µs). */
 const MAX_SEGMENTS = 64
-/** Generator stream: target delay behind the newest snapshot (measured as each arrives), and the most it may lag
- *  before it jumps (frames). */
+/** Generator stream: target delay behind the newest snapshot. */
 const STREAM_LATENCY_FRAMES = 3
+/** Lag behind the newest snapshot beyond which the oldest queued controls are dropped (back to the target delay). */
 const STREAM_MAX_LAG_FRAMES = 8
-/** The emulator's speed (emulated / real time) and the delay are averaged over about this long (seconds). */
-const STREAM_AVERAGE_S = 3
-/** Playback rate = speed × (1 + gain · delay error), the correction at most ± this; the rate eases to it at
- *  this fraction per block of 128 samples (~1.3 s): the pitch changes slowly and only with the emulator's speed. */
-const STREAM_CORRECTION_GAIN = 0.1
-const STREAM_MAX_CORRECTION = 0.02
-const STREAM_RATE_EASING = 0.002
-/** For the first seconds of a stream the rate eases faster. */
-const STREAM_SETTLE_S = 2
-const STREAM_SETTLE_EASING = 0.03
-const STREAM_RATE = [0.5, 1.25] as const
 
 /**
  * A sound generator's controls as a stream in emulated time (source cycles, gaps between snapshots removed): a queue
@@ -64,83 +52,42 @@ class ControlStream {
   private tail = 0
   /** Emulated time covered by the snapshots so far (stream time), -1 before the first. */
   end = -1
-  /** Stream time = source cycles − shift (the emulated time no snapshot covered is cut out). */
-  private shift = 0
   play = 0
   bits = 0
+  /** Generator audio always advances at the AudioContext's real-time rate. */
   rate = 1
-  /** Emulator speed (emulated seconds per real second) and the delay when a snapshot arrives (cycles), averaged. */
-  private speed = 1
-  private delay = 0
-  /** Stream end and real time (s) of the last speed measurement, -1 before the first; real time it started at. */
-  private measuredEnd = 0
-  private measuredAt = -1
-  private startedAt = 0
   /** The stream ran dry (the emulator paused or fell behind): it holds until the latency is buffered again. */
   private waiting = false
   private readonly frameCycles: number
-  private readonly cyclesPerSecond: number
 
-  constructor(frameCycles: number, cyclesPerSecond: number) {
+  constructor(frameCycles: number) {
     this.frameCycles = frameCycles
-    this.cyclesPerSecond = cyclesPerSecond
   }
 
-  /** Start afresh (a latency behind the next snapshot); the speed estimate is kept. */
+  /** Start afresh at a latency behind the next snapshot. */
   restart() {
     this.end = -1
-    this.measuredAt = -1
     this.waiting = false
   }
 
   /** Queue the controls of a snapshot ending at source cycle `time` (`AUDIO_HISTORY_FRAMES` frames of them). */
   push(time: number, at: Float64Array, values: Uint8Array) {
     const { frameCycles } = this
-    const covered = time - AUDIO_HISTORY_FRAMES * frameCycles
-    const previousEnd = this.end
-    let cut = false
     if (this.end < 0) {
       // First snapshot: start the latency behind its end, with the word in force there.
-      this.shift = 0
       this.end = time
       this.play = time - STREAM_LATENCY_FRAMES * frameCycles
       this.head = this.tail = 0
       this.bits = values.length ? values[0] : 0
       for (let index = 0; index < at.length && at[index] <= this.play; index++) this.bits = values[index]
-    } else if (covered - this.shift > this.end) {
-      // Emulated time between the snapshots that neither covers: cut it out of the stream.
-      this.shift = covered - this.end
-      cut = true
     }
     const last = this.tail > this.head ? this.times[this.tail - 1] : this.play
     for (let index = 0; index < at.length; index++) {
-      const streamTime = at[index] - this.shift
-      if (streamTime > last) this.append(streamTime, values[index])
+      if (at[index] > last) this.append(at[index], values[index])
     }
-    this.end = Math.max(this.end, time - this.shift)
-    // The emulator's pace: stream time added per real second (gaps cut out are not counted), averaged; and the
-    // delay as the snapshot arrives (the top of its sawtooth), averaged the same way.
-    const now = currentTime
-    const delay = this.end - this.play
-    if (this.waiting && delay >= STREAM_LATENCY_FRAMES * frameCycles) this.waiting = false
-    if (this.measuredAt < 0) {
-      this.measuredAt = now
-      this.startedAt = now
-      this.measuredEnd = this.end
-      this.delay = delay
-    } else if (this.end === previousEnd || cut) {
-      // Paused (emulated time stands still), or a gap was cut out: nothing to measure over this interval.
-      this.measuredAt = now
-      this.measuredEnd = this.end
-    } else if (now - this.measuredAt > 0.01) {
-      const elapsed = now - this.measuredAt
-      const speed = (this.end - this.measuredEnd) / (elapsed * this.cyclesPerSecond)
-      // Averaged over the time since the start (a quick first estimate), then over STREAM_AVERAGE_S.
-      const weight = Math.min(1, elapsed / Math.min(STREAM_AVERAGE_S, now - this.startedAt))
-      this.speed += (Math.min(2, Math.max(0, speed)) - this.speed) * weight
-      this.delay += (delay - this.delay) * weight
-      this.measuredAt = now
-      this.measuredEnd = this.end
+    this.end = Math.max(this.end, time)
+    if (this.waiting && this.end - this.play >= STREAM_LATENCY_FRAMES * frameCycles) {
+      this.waiting = false
     }
   }
 
@@ -162,21 +109,14 @@ class ControlStream {
     this.words[this.tail++] = word
   }
 
-  /** Once per block: play at the emulator's speed, corrected a little towards the target delay; far behind, jump to
-   *  the target. */
+  /** Once per block: play at the real-time rate; only a buffer too far behind skips its oldest controls. */
   pace() {
     const { frameCycles } = this
-    const target = STREAM_LATENCY_FRAMES * frameCycles
     if (this.end - this.play > STREAM_MAX_LAG_FRAMES * frameCycles) {
-      this.play = this.end - target
+      this.play = this.end - STREAM_LATENCY_FRAMES * frameCycles
       while (this.head < this.tail && this.times[this.head] <= this.play) this.bits = this.words[this.head++]
-      this.delay = target
     }
-    const correction = Math.min(STREAM_MAX_CORRECTION, Math.max(-STREAM_MAX_CORRECTION, STREAM_CORRECTION_GAIN * (this.delay - target) / target))
-    const wanted = Math.min(STREAM_RATE[1], Math.max(STREAM_RATE[0], this.speed * (1 + correction)))
-    // The first seconds of a stream settle faster (its first speed estimate comes in quickly).
-    const easing = this.measuredAt >= 0 && currentTime - this.startedAt < STREAM_SETTLE_S ? STREAM_SETTLE_EASING : STREAM_RATE_EASING
-    this.rate += (wanted - this.rate) * easing
+    this.rate = 1
   }
 
   /** The next step (`stepCycles` at the playback rate, never past the covered time) into `ends` / `bits`. */
@@ -282,7 +222,7 @@ class AudioChain extends AudioWorkletProcessor {
       next: 0,
       input: new Float64Array(2),
       output: new Float64Array(4),
-      stream: AUDIO_DRIVERS[stage.driver]?.generator ? new ControlStream(processorOptions.frameCycles, processorOptions.cyclesPerSecond) : null,
+      stream: AUDIO_DRIVERS[stage.driver]?.generator ? new ControlStream(processorOptions.frameCycles) : null,
     }))
     this.port.onmessage = ({ data }: MessageEvent<AudioChainMessage>) => this.receive(data)
   }

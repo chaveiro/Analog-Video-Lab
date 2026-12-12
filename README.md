@@ -3,8 +3,6 @@
 
 **The app is a CVBS Emulator · Oscilloscope · AVR Emulator · AV Processor.** It combines PAL/CVBS source and receiver views, a four-channel frame oscilloscope, cycle-stepping AVR emulation, and simulated board video / audio processors in one browser laboratory.
 
-Among other AVR emulated firmwares it preserves the firmware of the **V41** and **CV11** cable tv descrambler and new compatible encoders.
-
 **Try it online:** <https://chaveiro.github.io/Analog-Video-Lab/> (no install needed). Add `#firmware=<folder>` to
 open a firmware and start it at once, e.g. <https://chaveiro.github.io/Analog-Video-Lab/#firmware=phasor>, and
 `&open=all` (or `firmware`, `emulator`, `scope`, `source`, `documentation`, `about`) to show those panels too.
@@ -79,6 +77,8 @@ appears in the lab with no code change:
   whose buttons the keyboard plays as a virtual joystick), and the MCU models are profiles
   (AT90S1200, ATmega88, ATmega16, ATmega168), so another standard (NTSC was added this way), another board or another AVR can be added without
   touching the panels or the firmware runtime.
+
+Among other AVR emulated firmwares it preserves the firmware of the **V41** and **CV11** cable tv descrambler and new compatible encoders.
 
 Open the online version at <https://chaveiro.github.io/Analog-Video-Lab/>, or run it locally:
 

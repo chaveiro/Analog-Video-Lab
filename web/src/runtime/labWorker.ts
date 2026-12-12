@@ -50,7 +50,7 @@ export type LabRequest =
 export type LabReply = { type: 'snapshot'; snapshot: LabSnapshot; droppedFrames: number; running: RunState }
   | { type: 'error'; message: string }
 
-const LOOP_INTERVAL_MS = 16
+const LOOP_INTERVAL_MS = 10
 const MAX_LOOP_ELAPSED_MS = 100
 const LATE_LOOP_MS = 34
 /** Steps in flight beyond the chain depth; beyond that the loop waits (back-pressure). */
