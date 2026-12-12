@@ -53,7 +53,7 @@ export type RenderTimelinesMessage = {
 
 /** Render worker → UI, when it changes: TV vertical lock (null in raw view, where no receiver is modelled) and where
  *  the signal departs from the standard's tolerances (TV view; empty: standard). */
-export type RenderLockMessage = { type: 'lock'; vertical: boolean | null; notes: readonly string[] }
+export type RenderLockMessage = { type: 'lock'; vertical: boolean | null; notes: readonly string[]; format?: string }
 /** Render worker → UI, every second: frames drawn per second (0 while nothing new arrives or off screen). */
 export type RenderFpsMessage = { type: 'fps'; fps: number }
 export type RenderReply = RenderLockMessage | RenderFpsMessage
@@ -121,19 +121,20 @@ const sourceOf = ({ signal, driver }: RenderView): SourceInput | null => {
   return { pixels: null, encoded: converted.frame }
 }
 
+const lockKey = (message: RenderLockMessage) => `${message.format ?? ''}\n${message.notes.join('\n')}`
 const sendLock = (message: RenderLockMessage) => {
   clearTimeout(lockTimer)
   lockTimer = undefined
   waitingLock = null
   sentVertical = message.vertical
-  sentNotes = message.notes.join('\n')
+  sentNotes = lockKey(message)
   sentAt = performance.now()
   scope.postMessage(message)
 }
 /** The lock of the frame drawn: sent when it changes (notes at most every `NOTES_INTERVAL_MS`, the latest). */
 const reportLock = (message: RenderLockMessage) => {
   if (message.vertical !== sentVertical) return sendLock(message)
-  if (message.notes.join('\n') === sentNotes) {
+  if (lockKey(message) === sentNotes) {
     waitingLock = null
     return
   }
@@ -160,7 +161,7 @@ const scheduleDraw = () => {
     const chain = view.chain.map((id) => views?.[id]?.[standard] ?? timelines?.[id] ?? EMPTY_TIMELINE)
     const lock = videoDriverFor(view.driver).drawFrame(context, chain, source, view.displayMode, view.colorMode, view.screen, view.decoding)
     frames++
-    reportLock({ type: 'lock', vertical: lock?.vertical ?? null, notes: lock?.notes ?? [] })
+    reportLock({ type: 'lock', vertical: lock?.vertical ?? null, notes: lock?.notes ?? [], format: lock?.format })
     clearTimeout(rollTimer)
     rollTimer = lock?.vertical === false ? setTimeout(scheduleDraw, ROLL_REDRAW_MS) : undefined
   }, 0)

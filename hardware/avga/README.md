@@ -35,7 +35,9 @@ high-impedance input (Sony PSOne TFT screen); the schematic shows the second set
 colour bits and the shared intensity bit as a 4-bit RGBI palette and normalizes the network's voltages to its full
 scale, so either set gives the same picture. The monitor takes the faster pulse train as line sync, then a separate
 vertical pulse or the broad pulses of composite sync as the field marker. Lines and fields of any rate are sampled
-on their recovered timing; the screen reports loss of vertical sync when it finds no field marker.
+on their recovered timing; the screen reports loss of vertical sync when it finds no field marker. Like a multiscan
+monitor, it sizes its picture from the measured active lines, snapped to the nearest common mode: 320x200, 320x240,
+384x288 (PAL-timed fields), 640x350, 640x400, 640x480 (VGA) or 768x576. The screen stretches it to its 4:3 shape.
 
 ## Inputs, sound and clock
 

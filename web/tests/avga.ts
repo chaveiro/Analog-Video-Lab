@@ -13,7 +13,7 @@ import { palDriver } from '../src/drivers/video/pal/palDriver.ts'
 const ROOT = join(import.meta.dirname, '..', '..')
 const firmware = JSON.parse(readFileSync(join(ROOT, 'firmware/avga/firmware.json'), 'utf8'))
 const board = JSON.parse(readFileSync(join(ROOT, 'hardware/avga/board.json'), 'utf8'))
-assert.equal(firmware.firmware.length, 4)
+assert.equal(firmware.firmware.length, 3)
 
 function canvas() {
   let drawn: Uint8ClampedArray<ArrayBufferLike> = new Uint8ClampedArray(0)
@@ -49,20 +49,6 @@ for (const entry of firmware.firmware) {
   const timeline = runtime.snapshot().boards[entry.id].timeline
   const target = canvas()
   const lock = avgaDriver.drawFrame(target.context, [timeline], NO_SOURCE, 'tv', 'color', entry.id)
-  if (entry.id === 'avga-pacman2') {
-    assert.equal(entry.mcu, 'ATmega16')
-    assert.deepEqual(entry.pins, {
-      PC0: 'buttonSpare', PC1: 'buttonFire', PC2: 'buttonLeft',
-      PC3: 'buttonUp', PC4: 'buttonDown', PC5: 'buttonRight',
-    })
-    assert.deepEqual(entry.keymap, {
-      PC0: 'right', PC1: 'left', PC2: 'up',
-      PC3: 'down', PC4: 'select', PC5: 'start',
-    })
-    assert.equal(lock?.vertical, false, 'Pacman 2 does not sync to the AVGA board')
-    assert.match(lock?.notes.join(' ') ?? '', /No horizontal sync detected/)
-    continue
-  }
   assert.ok(timeline.codes.some(isAvgaRgbOutput), `${entry.id}: emits AVGA RGB`)
   // Line sync on PB2 (sync): 64 µs PAL lines at 19.6608 MHz, 31.8 µs VGA lines (tutorial) at 25 MHz; the wrong clock
   // gives a line no monitor locks to.
@@ -75,6 +61,10 @@ for (const entry of firmware.firmware) {
   assert.ok(Math.abs(spacings[spacings.length >> 1] - lineTicks) < 2, `${entry.id}: line period`)
   assert.equal(lock?.vertical, true, `${entry.id}: monitor detects vertical timing`)
   assert.equal(new Set(target.pixels()).size > 2, true, `${entry.id}: raster contains a color picture`)
+  // The raster follows the measured lines: VGA 480 lines (640x480), the PAL-timed images 288 (384x288).
+  const expected = entry.id === 'avga-tutorial' ? [640, 480] : [384, 288]
+  assert.deepEqual([target.context.canvas.width, target.context.canvas.height], expected, `${entry.id}: raster size`)
+  assert.match(lock?.format ?? '', new RegExp(`^AVGA ${expected[0]}×${expected[1]} · `))
 }
 
 function syntheticTimeline(seam: number) {

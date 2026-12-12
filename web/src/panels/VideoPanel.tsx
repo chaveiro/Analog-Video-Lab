@@ -188,7 +188,7 @@ const NO_SIGNAL_DELAY_MS = 10000
  * picture rolls under a countdown (`onSync`: the panel's warning sign turns orange, then red when it runs out; the
  * picture keeps rendering, so a lock shows at once).
  */
-function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, colorMode, decoding, signal, onConnect, onEncoder, onFps, onNotes, onSync }: {
+function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, colorMode, decoding, signal, onConnect, onEncoder, onFps, onNotes, onFormat, onSync }: {
   screen: TvScreen
   title: string
   driver: VideoStandardDriver
@@ -207,6 +207,8 @@ function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, 
   onFps: (fps: number | null) => void
   /** Where the signal departs from the standard's tolerances (empty: standard), on each change. */
   onNotes: (notes: readonly string[]) => void
+  /** The mode a monitor detected (undefined: the driver's label). */
+  onFormat: (format: string | undefined) => void
   /** The vertical hold, on each change. */
   onSync: (sync: SyncState) => void
 }) {
@@ -230,6 +232,7 @@ function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, 
     const worker = new Worker(new URL('../runtime/renderWorker.ts', import.meta.url), { type: 'module' })
     /** The notes last reported, joined: the panel re-renders only when they change, not on every frame. */
     let notesKey = ''
+    let formatSeen: string | undefined
     /** Vertical lock lost (the panel re-renders only when that changes; the countdown has its own clock). */
     let lost = false
     worker.onmessage = ({ data }: MessageEvent<RenderReply>) => {
@@ -242,6 +245,10 @@ function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, 
         const time = performance.now()
         setNow(time)
         setLostSince(lost ? time : null)
+      }
+      if (data.format !== formatSeen) {
+        formatSeen = data.format
+        onFormat(data.format)
       }
       const key = data.notes.join('\n')
       if (key !== notesKey) {
@@ -272,8 +279,9 @@ function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, 
       workerRef.current = null
       onFps(null)
       onNotes([])
+      onFormat(undefined)
     }
-  }, [screen.id, title, driver, onConnect, onEncoder, onFps, onNotes])
+  }, [screen.id, title, driver, onConnect, onEncoder, onFps, onNotes, onFormat])
 
   useEffect(() => {
     // An encoder signal: the render worker draws the encoder's frames, not the raster (no copy for it).
@@ -419,6 +427,7 @@ export function VideoPanel({
   const [screenFps, setScreenFps] = useState<number | null>(null)
   /** Where the TV screen's signal departs from the standard's tolerances (empty: standard), and its window. */
   const [notes, setNotes] = useState<readonly string[]>([])
+  const [detectedFormat, setDetectedFormat] = useState<string | undefined>()
   const [notesOpen, setNotesOpen] = useState(false)
   /** The TV's vertical hold (`locked` while not drawing), and the warning sign it gives with the notes. */
   const [sync, setSync] = useState<SyncState>('locked')
@@ -466,7 +475,7 @@ export function VideoPanel({
         {sourceMenu?.content}
       </div>}
       {encodedSource && <ScreenCanvas screen={SOURCE_SCREEN} title={title} driver={driver} driverName={driverName} pixels={pixels}
-        displayMode={SOURCE_TV_VIEW.displayMode} colorMode={SOURCE_TV_VIEW.colorMode} decoding={SOURCE_TV_VIEW.decoding} signal={signal} onEncoder={onConnectEncoder} onFps={setScreenFps} onNotes={setNotes} onSync={setSync} />}
+        displayMode={SOURCE_TV_VIEW.displayMode} colorMode={SOURCE_TV_VIEW.colorMode} decoding={SOURCE_TV_VIEW.decoding} signal={signal} onEncoder={onConnectEncoder} onFps={setScreenFps} onNotes={setNotes} onFormat={setDetectedFormat} onSync={setSync} />}
       {isOriginal && stillUrl
         ? <div className="bitmap-source" hidden={encodedSource}><img src={stillUrl} alt={sourceLabel} onLoad={(event) => onMediaSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} /></div>
         : isOriginal && sourceUrl && onSourceVideo
@@ -475,7 +484,7 @@ export function VideoPanel({
             ? <div className="no-signal"><b>NO SOURCE</b><span>Open the source menu to pick a preset, enter a link or open a video</span></div>
             : valid && screen && view && onConnectRenderer
             ? <ScreenCanvas screen={screen} title={title} driver={driver} driverName={driverName} pixels={pixels} displayMode={view.displayMode} colorMode={view.colorMode}
-              decoding={view.decoding} signal={signal} onConnect={onConnectRenderer} onEncoder={onConnectEncoder} onFps={setScreenFps} onNotes={setNotes} onSync={setSync} />
+              decoding={view.decoding} signal={signal} onConnect={onConnectRenderer} onEncoder={onConnectEncoder} onFps={setScreenFps} onNotes={setNotes} onFormat={setDetectedFormat} onSync={setSync} />
             : <div className="no-signal"><b>STANDBY</b><span>{idleHint}</span></div>}
 
       {(isOriginal || valid) && rasterCursor && <RasterCursor point={rasterCursor} ratio={ASPECT_RATIO[aspect]} />}
@@ -484,7 +493,7 @@ export function VideoPanel({
     <div className="format-overlay">
       {isOriginal
         ? (sourceUrl ? (encodedSource ? sourceLabel.replace(/\s*(\n|$)/, ` → ${driver.formatLabel}${screenFps !== null ? ` · ${screenFps.toFixed(1)} fps` : ''}$1`) : sourceLabel) : `No source · ${driver.formatLabel}`)
-        : [[`${screen?.output.toUpperCase() ?? ''} · ${driver.formatLabel}`, valid && screenFps !== null ? `${screenFps.toFixed(1)} fps` : null].filter(Boolean).join(' · '),
+        : [[`${screen?.output.toUpperCase() ?? ''} · ${detectedFormat ?? driver.formatLabel}`, valid && screenFps !== null ? `${screenFps.toFixed(1)} fps` : null].filter(Boolean).join(' · '),
           firmware].filter(Boolean).join('\n')}
     </div>
     {notesOpen && <StandardNotesDialog title={title} driver={driver} sync={sync} notes={notes} onClose={() => setNotesOpen(false)} />}

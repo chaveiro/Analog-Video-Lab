@@ -152,8 +152,8 @@ export type CompositeVideoDriver = VideoStandardDriver & { readonly composite: C
 export const isCompositeDriver = (driver: VideoStandardDriver): driver is CompositeVideoDriver => driver.composite !== undefined
 
 /** TV receiver lock of a drawn frame: `vertical` = the field sync holds the picture; `notes` = where the signal departs
- *  from the standard's tolerances (empty: standard). */
-export type ReceiverLock = { vertical: boolean; notes: readonly string[] }
+ *  from the standard's tolerances (empty: standard); `format` = the mode a monitor detected (replaces the driver's label). */
+export type ReceiverLock = { vertical: boolean; notes: readonly string[]; format?: string }
 
 /** A video driver a board.json may name that is not written yet: boards naming it cannot load. */
 export type PlannedVideoDriver = { readonly description: string }

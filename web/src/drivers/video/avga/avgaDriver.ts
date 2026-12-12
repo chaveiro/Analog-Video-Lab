@@ -6,6 +6,16 @@ const TICKS_PER_SECOND = 10_000_000
 const FRAME_CYCLES = 400_000
 const WIDTH = 640
 const HEIGHT = 480
+// Raster sizes of the common PC / PAL modes: the monitor measures the active lines and takes the nearest one.
+const MODES = [
+  { width: 320, height: 200 },
+  { width: 320, height: 240 },
+  { width: 384, height: 288 },
+  { width: 640, height: 350 },
+  { width: 640, height: 400 },
+  { width: 640, height: 480 },
+  { width: 768, height: 576 },
+] as const
 const RGB_MASK = 0xf0
 const SYNC_BITS = [1, 2] as const
 
@@ -87,7 +97,7 @@ function rgbTimeline(chain: OutputChain): OutputTimeline | null {
 
 function black(ctx: FrameContext) {
   ctx.fillStyle = '#000'
-  ctx.fillRect(0, 0, WIDTH, HEIGHT)
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height)
 }
 
 function sampleIndex(timeline: OrderedTimeline, time: number): number {
@@ -134,7 +144,11 @@ function drawMonitorFrame(ctx: FrameContext, timeline: OutputTimeline): Receiver
   const markerSpacing = median(markers.slice(1).map((marker, index) => marker - markers[index]))
   const fieldLines = markerSpacing > period * 100 ? markerSpacing / period : palLike ? 312.5 : 525
   const firstActiveLine = palLike ? 23 : 35
-  const activeLines = Math.max(1, Math.min(palLike ? 288 : 480, Math.floor(fieldLines) - firstActiveLine - 2))
+  const activeLines = Math.max(1, Math.floor(fieldLines) - firstActiveLine - 2)
+  const mode = MODES.reduce((best, candidate) => (Math.abs(candidate.height - activeLines) < Math.abs(best.height - activeLines) ? candidate : best))
+  const { width: rasterWidth, height: rasterHeight } = mode
+  if (ctx.canvas.width !== rasterWidth) ctx.canvas.width = rasterWidth
+  if (ctx.canvas.height !== rasterHeight) ctx.canvas.height = rasterHeight
   const fieldSpan = fieldLines * period
   const frameEnd = ordered.at[0] + FRAME_CYCLES
   // The newest field the snapshot holds completely: a field crossing the seam would mix the newest and oldest data.
@@ -154,15 +168,15 @@ function drawMonitorFrame(ctx: FrameContext, timeline: OutputTimeline): Receiver
   while (firstSync < lineSyncs.length && lineSyncs[firstSync] < fieldStart) firstSync++
   const leadLines = separateVsync || !markers.length ? 0 : 5
 
-  const image = ctx.createImageData(WIDTH, HEIGHT)
-  for (let y = 0; y < HEIGHT; y++) {
-    const sourceLine = firstActiveLine + Math.floor((y * activeLines) / HEIGHT)
+  const image = ctx.createImageData(rasterWidth, rasterHeight)
+  for (let y = 0; y < rasterHeight; y++) {
+    const sourceLine = firstActiveLine + Math.floor((y * activeLines) / rasterHeight)
     const sync = lineSyncs[firstSync + sourceLine - leadLines]
     const lineStart = (sync ?? fieldStart + sourceLine * period) + horizontal.width + backPorch
-    for (let x = 0; x < WIDTH; x++) {
-      const time = lineStart + ((x + 0.5) / WIDTH) * activeWidth
+    for (let x = 0; x < rasterWidth; x++) {
+      const time = lineStart + ((x + 0.5) / rasterWidth) * activeWidth
       const packed = sampleRgb(ordered, time)
-      const offset = (y * WIDTH + x) * 4
+      const offset = (y * rasterWidth + x) * 4
       image.data[offset] = (packed >>> 16) & 0xff
       image.data[offset + 1] = (packed >>> 8) & 0xff
       image.data[offset + 2] = packed & 0xff
@@ -170,8 +184,12 @@ function drawMonitorFrame(ctx: FrameContext, timeline: OutputTimeline): Receiver
     }
   }
   ctx.putImageData(image, 0, 0)
+  const lineKhz = TICKS_PER_SECOND / period / 1000
+  const fieldHz = markerSpacing > period * 100 ? TICKS_PER_SECOND / markerSpacing : 0
+  const format = `AVGA ${rasterWidth}×${rasterHeight} · ${lineKhz.toFixed(1)} kHz${fieldHz ? ` / ${fieldHz.toFixed(1)} Hz` : ''}`
   return {
     vertical,
+    format,
     notes: vertical ? [] : ['Horizontal sync found; no separate or broad vertical sync detected.'],
   }
 }
