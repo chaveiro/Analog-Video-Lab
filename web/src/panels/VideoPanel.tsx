@@ -79,10 +79,10 @@ function PanelViewToggles({ title, view, driver, generated, onChange, aspect, on
   const color = view.colorMode === 'color'
   const model = view.decoding === 'model'
   return <div className="panel-view" role="group" aria-label={`${title} view`}>
-    <button title={raw ? `Raw ${driver.name} signal (all lines) — click for TV picture` : 'TV picture (visible lines) — click for raw signal'} onClick={() => onChange({ ...view, displayMode: raw ? 'tv' : 'raw' })}>{raw ? 'Raw' : 'TV'}</button>
+    {driver.composite && <button title={raw ? `Raw ${driver.name} signal (all lines) — click for TV picture` : 'TV picture (visible lines) — click for raw signal'} onClick={() => onChange({ ...view, displayMode: raw ? 'tv' : 'raw' })}>{raw ? 'Raw' : 'TV'}</button>}
     <AspectButton aspect={aspect} onChange={onAspect} />
-    <button title={color ? 'Colour — click for black and white' : 'Black and white — click for colour'} onClick={() => onChange({ ...view, colorMode: color ? 'bw' : 'color' })}>{color ? 'Color' : 'B&W'}</button>
-    {generated && <button aria-pressed={!model} title={model
+    {driver.composite && <button title={color ? 'Colour — click for black and white' : 'Black and white — click for colour'} onClick={() => onChange({ ...view, colorMode: color ? 'bw' : 'color' })}>{color ? 'Color' : 'B&W'}</button>}
+    {generated && driver.composite && <button aria-pressed={!model} title={model
       ? `Model receiver: the picture worked out from the boards' outputs (an ideal digital decoder: no cross-colour, no filter ringing; fast) — click for the exact ${driver.name} receiver`
       : `Exact ${driver.name} receiver: the composite sampled and decoded as a TV does (filters, cross-colour; slower) — click for the model receiver`}
       onClick={() => onChange({ ...view, decoding: model ? 'exact' : 'model' })}>{model ? 'Model' : driver.name}</button>}

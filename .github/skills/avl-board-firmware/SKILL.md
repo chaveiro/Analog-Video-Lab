@@ -1,6 +1,6 @@
 ---
 name: avl-board-firmware
-description: "Use when adding, importing, documenting or validating a hardware board or a firmware project for the Analog Video Lab: hardware/<id>/board.json + README, firmware/<folder>/firmware.json + README, the schemas, folder rules, build tools (avra build.py, EEPROM images), reading schematics and HEX-only firmware, reconstructing sources, deciding whether the web needs a new MCU profile / board driver / video driver / audio driver / keymap driver, emulator timing facts firmware relies on, and headless validation (parity, timelines, TV lock, decoded PNG frames). Boards today: V41, V5, V6, CV11 (AT90S1200 + 4051), Phasor (ATmega88 DACs), AVR NTSC (ATmega16 + 74LS195 ring counter, NTSC), AVR TV Game (ATmega168, two resistors, joypad); firmware: V41 encoder+decoder, overlay, CV11 encoder+decoder, Phasor, AVR NTSC palette, AVR TV Game (Tetris, Snake; Tetris with music: avr-gcc build.py, sound engine in the video interrupt)."
+description: "Use when adding, importing, documenting or validating a hardware board or a firmware project for the Analog Video Lab: hardware/<id>/board.json + README, firmware/<folder>/firmware.json + README, the schemas, folder rules, build tools (avra build.py, EEPROM images), reading schematics and HEX-only firmware, reconstructing sources, deciding whether the web needs a new MCU profile / board driver / video driver / audio driver / keymap driver, emulator timing facts firmware relies on, and headless validation (parity, timelines, TV lock, decoded PNG frames). Boards today: V41, V5, V6, CV11 (AT90S1200 + 4051), Phasor (ATmega88 DACs), AVR NTSC (ATmega16 + 74LS195 ring counter, NTSC), AVR TV Game (ATmega168, two resistors, joypad), AVGA RGBI (ATmega168, resistor DAC, sync-recovering RGB monitor); firmware: V41 encoder+decoder, overlay, CV11 encoder+decoder, Phasor, AVR NTSC palette, AVR TV Game (Tetris, Snake; Tetris with music: avr-gcc build.py, sound engine in the video interrupt), AVGA tutorial, Pacman and SuperMario."
 ---
 
 # Boards and firmware projects (Analog Video Lab)
@@ -36,8 +36,8 @@ generic profile or driver, never as a special case.
 | firmware.json `mcu` | `AT90S1200`, `ATmega88`, `ATmega16`, `ATmega168` (`emulator/mcu.ts` profiles) |
 | firmware.json `input` | `source`, `none` (board makes its own video), `tv1`..`tv5`, another program id |
 | firmware.json `output` | `tv1`..`tv5`, unique; 1–5 programs |
-| board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-avr-ntsc` (PORTA-direction luma ladder + 74LS195 ring-counter colour phases gated by DDRA, OC1A sync; generator; `levelWave`), `dac-phasor` (PORTD nibble DACs alternated by Timer1 OC1A / OC1B; generator) (`drivers/board/boardDrivers.ts`) |
-| board.json `videoDriver` | `pal`, `ntsc` (NTSC-M: avr-ntsc) (`drivers/video/videoDrivers.ts`; generator boards are decoded by the model receiver (screen default **Model**; its output codes need a case in `composite/chainSpans.ts` `spanOf`) or the exact composite receiver (**PAL** / **NTSC**)); `vga` named but not implemented (loading fails with a clear error) |
+| board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-avr-ntsc` (PORTA-direction luma ladder + 74LS195 ring-counter colour phases gated by DDRA, OC1A sync; generator; `levelWave`), `dac-phasor` (PORTD nibble DACs alternated by Timer1 OC1A / OC1B; generator), `dac-avga` (RGBI resistor DAC and two sync outputs) (`drivers/board/boardDrivers.ts`) |
+| board.json `videoDriver` | `pal`, `ntsc` (NTSC-M: avr-ntsc), `avga` (RGB monitor with sync timing detection, no composite decoder) (`drivers/video/videoDrivers.ts`); `vga` named but not implemented (loading fails with a clear error) |
 | board.json `audioDriver` | `none`, `spectralInversion-cv11`, `spectralInversion-v6`, `r2rDac-phasor` (generator) (`drivers/audio/audioDrivers.ts`) |
 | board.json `keymapDriver` | `none` (default), `buttons-to-gnd` (push-to-make to GND, pins `button<Name>` dir in, pull-up = PORTx bit) (`drivers/keymap/keymapDrivers.ts`) |
 | firmware.json `keymap` / `keys` | port of a board button → joystick control (`up down left right a b start select`); `keys`: control → `KeyboardEvent.code` (default arrows, KeyZ, KeyX, Enter, ShiftRight) |
@@ -93,7 +93,13 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
   author's photos: the schematic draws them reversed), OC1A sync; no video input, no sound; NTSC), `avr-tv-game`
   (ATmega168 at 20 MHz, PD7 picture 450R + PB0 sync 900R into 75R: `resistor-sum`; six buttons PC0-PC5 to GND:
   `buttons-to-gnd`; 5-bit R-2R sound DAC on PB1-PB5 = `audioDac1`-`audioDac5` of `r2rDac-phasor` (added for Tetris
-  with music; full schematic `hardware/avr-tv-game/schematic.svg`); no video input; monochrome PAL).
+  with music; full schematic `hardware/avr-tv-game/schematic.svg`); no video input; monochrome PAL), `avga`
+  (ATmega168 4-bit RGBI resistor DAC PD4-PD7 = B, G, R, I; `sync` = OC1B on PB2, `vsync` on PB1 for VGA modes; RGB monitor recovers timing; cxem.net/mc/mc87.php; PB1 and buttons are taken from config_hw.h / sources, beyond the
+  supplied schematic). AVGA firmware includes the AVGA 0.22 VGA tutorial (25 MHz), PAL Pacman, SuperMario, and a registered Pacman 2 image
+  whose inferred ATmega16 pinout is incompatible with the AVGA board. The PAL AVGA images are built for
+  19.6608 MHz (Timer1 `ICR1` = 1258: a 64 µs line); learn a HEX image's clock from its measured line period, not
+  from a source's `F_CPU`. The AVGA monitor draws the newest field the snapshot holds whole, each line from its own
+  line-sync pulse (interlaced field markers sit half a line off the grid).
 - Equivalent wiring: a firmware's mux select pins are accepted on another board when every mux signal of its own
   board has the same port value there (V41 firmware on V5 / V6).
 - Signal names are per circuit, not per meaning: similar names on different boards may be different controls

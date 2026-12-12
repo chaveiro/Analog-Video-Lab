@@ -1,0 +1,29 @@
+v 0.22
+* VGA support
+* fixed clipping bug in overlay
+
+v 0.21
+* fixed sound compatiblity
+* added window_sync
+
+v 0.20
+* NTSC support
+* added window_flip
+* fixed bugs in background
+
+v 0.19
+* minor bug fixes
+* fixed the scrolling for TILE_HEIGHT != 8
+* added some more window handling macros
+* added change.log
+
+v 0.18
+* bug fixes
+* Extended adressing - each window can have individual reference table and tileset
+* more optimizations in OVERLAY
+* sound support
+* added global config files
+* modified directory structure
+
+v 0.10
+* everything

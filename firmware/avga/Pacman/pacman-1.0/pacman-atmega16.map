@@ -1,0 +1,627 @@
+Archive member included because of file (symbol)
+
+D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_mulsi3.o)
+                              pacman/misc.o (__mulsi3)
+D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_udivmodqi4.o)
+                              video/sprite.o (__udivmodqi4)
+D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_udivmodhi4.o)
+                              pacman/misc.o (__udivmodhi4)
+D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_divmodhi4.o)
+                              pacman/pacman.o (__divmodhi4)
+D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_prologue.o)
+                              pacman/highscore.o (__prologue_saves__)
+D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_epilogue.o)
+                              pacman/highscore.o (__epilogue_restores__)
+D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_copy_data.o)
+                              video/video.o (__do_copy_data)
+D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_clear_bss.o)
+                              video/video.o (__do_clear_bss)
+D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(memcpy_P.o)
+                              pacman/misc.o (memcpy_P)
+D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(strlen_P.o)
+                              pacman/misc.o (strlen_P)
+D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(memcpy.o)
+                              pacman/highscore.o (memcpy)
+D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(memset.o)
+                              pacman/misc.o (memset)
+D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_rblk.1C1D1E.o)
+                              pacman/highscore.o (__eeprom_read_block_1C1D1E)
+D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_rw.1C1D1E.o)
+                              pacman/misc.o (__eeprom_read_word_1C1D1E)
+D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_ww.1C1D1E.o)
+                              pacman/misc.o (__eeprom_write_word_1C1D1E)
+D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_wblk.1C1D1E.o)
+                              pacman/highscore.o (__eeprom_write_block_1C1D1E)
+D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_rb.1C1D1E.o)
+                              D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_rblk.1C1D1E.o) (__eeprom_read_byte_1C1D1E)
+D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_wb.1C1D1E.o)
+                              D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_ww.1C1D1E.o) (__eeprom_write_byte_1C1D1E)
+
+Allocating common symbols
+Common symbol       size              file
+
+sprites             0x190             pacman/pacman.o
+_pgmp               0x2               video/sprite.o
+_scrp               0x2               video/sprite.o
+screen              0x1c8             pacman/pacman.o
+s_blk               0xa               video/sprite.o
+_ramp               0x2               video/sprite.o
+move                0x5               pacman/pacman.o
+snd_file            0x2               video/video.o
+gmode               0x2               video/video.o
+snd_dur             0x1               video/video.o
+wsync               0x1               video/video.o
+s_x                 0xa               video/sprite.o
+__ramp              0x2               video/sprite.o
+dots_left           0x1               pacman/pacman.o
+monitor             0x2               video/video.o
+s_y                 0xa               video/sprite.o
+
+Memory Configuration
+
+Name             Origin             Length             Attributes
+text             0x00000000         0x00020000         xr
+data             0x00800060         0x0000ffa0         rw !x
+eeprom           0x00810000         0x00010000         rw !x
+*default*        0x00000000         0xffffffff
+
+Linker script and memory map
+
+LOAD D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+LOAD video/mode0.o
+LOAD video/video.o
+LOAD video/sprite.o
+LOAD pacman/misc.o
+LOAD pacman/highscore.o
+LOAD pacman/scene.o
+LOAD pacman/pacman.o
+LOAD D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a
+LOAD D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a
+LOAD D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a
+
+.hash
+ *(.hash)
+
+.dynsym
+ *(.dynsym)
+
+.dynstr
+ *(.dynstr)
+
+.gnu.version
+ *(.gnu.version)
+
+.gnu.version_d
+ *(.gnu.version_d)
+
+.gnu.version_r
+ *(.gnu.version_r)
+
+.rel.init
+ *(.rel.init)
+
+.rela.init
+ *(.rela.init)
+
+.rel.text
+ *(.rel.text)
+ *(.rel.text.*)
+ *(.rel.gnu.linkonce.t*)
+
+.rela.text
+ *(.rela.text)
+ *(.rela.text.*)
+ *(.rela.gnu.linkonce.t*)
+
+.rel.fini
+ *(.rel.fini)
+
+.rela.fini
+ *(.rela.fini)
+
+.rel.rodata
+ *(.rel.rodata)
+ *(.rel.rodata.*)
+ *(.rel.gnu.linkonce.r*)
+
+.rela.rodata
+ *(.rela.rodata)
+ *(.rela.rodata.*)
+ *(.rela.gnu.linkonce.r*)
+
+.rel.data
+ *(.rel.data)
+ *(.rel.data.*)
+ *(.rel.gnu.linkonce.d*)
+
+.rela.data
+ *(.rela.data)
+ *(.rela.data.*)
+ *(.rela.gnu.linkonce.d*)
+
+.rel.ctors
+ *(.rel.ctors)
+
+.rela.ctors
+ *(.rela.ctors)
+
+.rel.dtors
+ *(.rel.dtors)
+
+.rela.dtors
+ *(.rela.dtors)
+
+.rel.got
+ *(.rel.got)
+
+.rela.got
+ *(.rela.got)
+
+.rel.bss
+ *(.rel.bss)
+
+.rela.bss
+ *(.rela.bss)
+
+.rel.plt
+ *(.rel.plt)
+
+.rela.plt
+ *(.rela.plt)
+
+.text           0x00000000     0x3d42
+ *(.vectors)
+ .vectors       0x00000000       0x54 D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+                0x00000000                __vectors
+                0x00000000                __vector_default
+                0x00000054                __ctors_start = .
+ *(.ctors)
+                0x00000054                __ctors_end = .
+                0x00000054                __dtors_start = .
+ *(.dtors)
+                0x00000054                __dtors_end = .
+ *(.progmem.gcc*)
+ *(.progmem*)
+ .progmem.data  0x00000054       0x46 video/video.o
+                0x00000054                _PAL
+ .progmem.data  0x0000009a       0x2d pacman/misc.o
+ .progmem.data  0x000000c7        0xd pacman/highscore.o
+ .progmem.data  0x000000d4       0x6c pacman/scene.o
+ .progmem.data  0x00000140     0x10b1 pacman/pacman.o
+                0x00000362                graphics
+                0x0000017c                sound_eat_ghost
+                0x0000019d                START_POSITION
+                0x00000192                sound_fruit
+                0x00000170                sound_level_done
+                0x000001c0                pacman_board
+                0x000001b8                PACMAN_ICO
+                0x00000140                level_data
+                0x00000176                sound_bonus
+                0x00000182                sound_dot
+                0x00000164                sound_die
+                0x000011f2                . = ALIGN (0x2)
+ *fill*         0x000011f1        0x1 00
+ *(.init0)
+ *(.init1)
+ *(.init2)
+ .init2         0x000011f2        0xc D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+ *(.init3)
+ *(.init4)
+ .init4         0x000011fe       0x16 D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_copy_data.o)
+                0x000011fe                __do_copy_data
+ .init4         0x00001214       0x10 D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_clear_bss.o)
+                0x00001214                __do_clear_bss
+ *(.init5)
+ *(.init6)
+ *(.init7)
+ *(.init8)
+ *(.init9)
+ .init9         0x00001224        0x4 D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+ *(.text)
+ .text          0x00001228        0x4 D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+                0x00001228                __vector_1
+                0x00001228                __vector_12
+                0x00001228                __bad_interrupt
+                0x00001228                __vector_6
+                0x00001228                __vector_3
+                0x00001228                __vector_11
+                0x00001228                __vector_13
+                0x00001228                __vector_17
+                0x00001228                __vector_19
+                0x00001228                __vector_7
+                0x00001228                __vector_5
+                0x00001228                __vector_4
+                0x00001228                __vector_9
+                0x00001228                __vector_2
+                0x00001228                __vector_15
+                0x00001228                __vector_14
+                0x00001228                __vector_10
+                0x00001228                __vector_16
+                0x00001228                __vector_18
+                0x00001228                __vector_20
+ .text          0x0000122c      0x12e video/mode0.o
+                0x0000122c                mode0
+ .text          0x0000135a      0x200 video/video.o
+                0x0000135a                sound_play
+                0x0000136c                sync
+                0x0000137a                __vector_8
+                0x00001512                video_init
+ .text          0x0000155a      0x784 video/sprite.o
+                0x0000158e                sprite_clear
+                0x000015e8                sprite_put
+                0x0000155a                sprite_init
+ .text          0x00001cde      0x260 pacman/misc.o
+                0x00001d5e                key_init
+                0x00001d6c                key_wait_timeout
+                0x00001d16                utoa10
+                0x00001da6                boot_test
+                0x00001cde                misc_rand
+ .text          0x00001f3e      0x5e6 pacman/highscore.o
+                0x00002402                highscore_view
+                0x00001f3e                highscore_reset
+                0x00002174                highscore_enter
+ .text          0x00002524      0x2a8 pacman/scene.o
+                0x00002524                scene_intro
+ .text          0x000027cc     0x13ba pacman/pacman.o
+                0x000027cc                pacman_flash_text
+                0x00002e68                main
+                0x0000283c                pacman_ghost_AI
+ .text          0x00003b86       0x1a D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(memcpy_P.o)
+                0x00003b86                memcpy_P
+ .text          0x00003ba0       0x12 D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(strlen_P.o)
+                0x00003ba0                strlen_P
+ .text          0x00003bb2       0x1a D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(memcpy.o)
+                0x00003bb2                memcpy
+ .text          0x00003bcc       0x14 D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(memset.o)
+                0x00003bcc                memset
+                0x00003be0                . = ALIGN (0x2)
+ *(.text.*)
+ .text.libgcc   0x00003be0       0x3e D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_mulsi3.o)
+                0x00003be0                __mulsi3
+ .text.libgcc   0x00003c1e       0x18 D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_udivmodqi4.o)
+                0x00003c1e                __udivmodqi4
+ .text.libgcc   0x00003c36       0x28 D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_udivmodhi4.o)
+                0x00003c36                __udivmodhi4
+ .text.libgcc   0x00003c5e       0x26 D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_divmodhi4.o)
+                0x00003c5e                __divmodhi4
+                0x00003c5e                _div
+ .text.libgcc   0x00003c84       0x38 D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_prologue.o)
+                0x00003c84                __prologue_saves__
+ .text.libgcc   0x00003cbc       0x36 D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_epilogue.o)
+                0x00003cbc                __epilogue_restores__
+ .text.eeprom   0x00003cf2        0xa D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_rblk.1C1D1E.o)
+                0x00003cf2                __eeprom_read_block_1C1D1E
+ .text.eeprom   0x00003cfc        0xa D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_rw.1C1D1E.o)
+                0x00003cfc                __eeprom_read_word_1C1D1E
+ .text.eeprom   0x00003d06        0xa D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_ww.1C1D1E.o)
+                0x00003d06                __eeprom_write_word_1C1D1E
+ .text.eeprom   0x00003d10        0xa D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_wblk.1C1D1E.o)
+                0x00003d10                __eeprom_write_block_1C1D1E
+ .text.eeprom   0x00003d1a       0x10 D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_rb.1C1D1E.o)
+                0x00003d1a                __eeprom_read_byte_1C1D1E
+ .text.eeprom   0x00003d2a       0x18 D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_wb.1C1D1E.o)
+                0x00003d2a                __eeprom_write_byte_1C1D1E
+                0x00003d42                . = ALIGN (0x2)
+ *(.fini9)
+ *(.fini8)
+ *(.fini7)
+ *(.fini6)
+ *(.fini5)
+ *(.fini4)
+ *(.fini3)
+ *(.fini2)
+ *(.fini1)
+ *(.fini0)
+                0x00003d42                _etext = .
+
+.data           0x00800060        0x2 load address 0x00003d42
+                0x00800060                PROVIDE (__data_start, .)
+ *(.data)
+ .data          0x00800060        0x2 pacman/misc.o
+ *(.gnu.linkonce.d*)
+                0x00800062                . = ALIGN (0x2)
+                0x00800062                _edata = .
+                0x00800062                PROVIDE (__data_end, .)
+
+.bss            0x00800062      0x393
+                0x00800062                PROVIDE (__bss_start, .)
+ *(.bss)
+ .bss           0x00800062        0x2 video/mode0.o
+ .bss           0x00800064        0x5 video/video.o
+ *(COMMON)
+ COMMON         0x00800069        0x8 video/video.o
+                0x00800069                snd_file
+                0x0080006b                gmode
+                0x0080006d                snd_dur
+                0x0080006e                wsync
+                0x0080006f                monitor
+ COMMON         0x00800071       0x26 video/sprite.o
+                0x00800071                _pgmp
+                0x00800073                _scrp
+                0x00800075                s_blk
+                0x0080007f                _ramp
+                0x00800081                s_x
+                0x0080008b                __ramp
+                0x0080008d                s_y
+ COMMON         0x00800097      0x35e pacman/pacman.o
+                0x00800097                sprites
+                0x00800227                screen
+                0x008003ef                move
+                0x008003f4                dots_left
+                0x008003f5                PROVIDE (__bss_end, .)
+                0x00003d42                __data_load_start = LOADADDR (.data)
+                0x00003d44                __data_load_end = (__data_load_start + SIZEOF (.data))
+
+.noinit         0x008003f5        0x0
+                0x008003f5                PROVIDE (__noinit_start, .)
+ *(.noinit*)
+                0x008003f5                PROVIDE (__noinit_end, .)
+                0x008003f5                _end = .
+                0x008003f5                PROVIDE (__heap_start, .)
+
+.eeprom         0x00810000        0x0
+ *(.eeprom*)
+                0x00810000                __eeprom_end = .
+
+.stab           0x00000000      0x36c
+ *(.stab)
+ .stab          0x00000000      0x36c D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+
+.stabstr        0x00000000       0x84
+ *(.stabstr)
+ .stabstr       0x00000000       0x84 D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+
+.stab.excl
+ *(.stab.excl)
+
+.stab.exclstr
+ *(.stab.exclstr)
+
+.stab.index
+ *(.stab.index)
+
+.stab.indexstr
+ *(.stab.indexstr)
+
+.comment
+ *(.comment)
+
+.debug
+ *(.debug)
+
+.line
+ *(.line)
+
+.debug_srcinfo
+ *(.debug_srcinfo)
+
+.debug_sfnames
+ *(.debug_sfnames)
+
+.debug_aranges
+ *(.debug_aranges)
+
+.debug_pubnames
+ *(.debug_pubnames)
+
+.debug_info
+ *(.debug_info)
+ *(.gnu.linkonce.wi.*)
+
+.debug_abbrev
+ *(.debug_abbrev)
+
+.debug_line
+ *(.debug_line)
+
+.debug_frame
+ *(.debug_frame)
+
+.debug_str
+ *(.debug_str)
+
+.debug_loc
+ *(.debug_loc)
+
+.debug_macinfo
+ *(.debug_macinfo)
+OUTPUT(pacman-atmega16.elf elf32-avr)
+
+Cross Reference Table
+
+Symbol                                            File
+PACMAN_ICO                                        pacman/pacman.o
+START_POSITION                                    pacman/pacman.o
+_PAL                                              video/video.o
+                                                  pacman/pacman.o
+__bad_interrupt                                   D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__bss_end                                         D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_clear_bss.o)
+__bss_start                                       D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_clear_bss.o)
+__data_end                                        D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_copy_data.o)
+__data_load_start                                 D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_copy_data.o)
+__data_start                                      D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_copy_data.o)
+__divmodhi4                                       D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_divmodhi4.o)
+                                                  pacman/pacman.o
+__do_clear_bss                                    D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_clear_bss.o)
+                                                  pacman/pacman.o
+                                                  pacman/scene.o
+                                                  pacman/highscore.o
+                                                  pacman/misc.o
+                                                  video/sprite.o
+                                                  video/video.o
+__do_copy_data                                    D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_copy_data.o)
+                                                  pacman/pacman.o
+                                                  pacman/scene.o
+                                                  pacman/highscore.o
+                                                  pacman/misc.o
+                                                  video/sprite.o
+                                                  video/video.o
+__eeprom_read_block_1C1D1E                        D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_rblk.1C1D1E.o)
+                                                  pacman/highscore.o
+__eeprom_read_byte_1C1D1E                         D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_rb.1C1D1E.o)
+                                                  D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_rw.1C1D1E.o)
+                                                  D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_rblk.1C1D1E.o)
+__eeprom_read_word_1C1D1E                         D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_rw.1C1D1E.o)
+                                                  pacman/misc.o
+__eeprom_write_block_1C1D1E                       D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_wblk.1C1D1E.o)
+                                                  pacman/highscore.o
+__eeprom_write_byte_1C1D1E                        D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_wb.1C1D1E.o)
+                                                  D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_wblk.1C1D1E.o)
+                                                  D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_ww.1C1D1E.o)
+__eeprom_write_word_1C1D1E                        D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(ee_ww.1C1D1E.o)
+                                                  pacman/misc.o
+__epilogue_restores__                             D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_epilogue.o)
+                                                  pacman/pacman.o
+                                                  pacman/scene.o
+                                                  pacman/highscore.o
+__heap_end                                        D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__init                                            D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__mulsi3                                          D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_mulsi3.o)
+                                                  pacman/misc.o
+__prologue_saves__                                D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_prologue.o)
+                                                  pacman/pacman.o
+                                                  pacman/scene.o
+                                                  pacman/highscore.o
+__ramp                                            pacman/pacman.o
+                                                  pacman/scene.o
+                                                  pacman/highscore.o
+                                                  pacman/misc.o
+                                                  video/sprite.o
+                                                  video/mode0.o
+__stack                                           D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+                                                  pacman/pacman.o
+__udivmodhi4                                      D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_udivmodhi4.o)
+                                                  D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_divmodhi4.o)
+                                                  pacman/misc.o
+__udivmodqi4                                      D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_udivmodqi4.o)
+                                                  pacman/pacman.o
+                                                  video/sprite.o
+__vector_1                                        D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vector_10                                       D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vector_11                                       D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vector_12                                       D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vector_13                                       D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vector_14                                       D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vector_15                                       D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vector_16                                       D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vector_17                                       D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vector_18                                       D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vector_19                                       D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vector_2                                        D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vector_20                                       D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vector_3                                        D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vector_4                                        D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vector_5                                        D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vector_6                                        D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vector_7                                        D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vector_8                                        video/video.o
+                                                  D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vector_9                                        D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vector_default                                  D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+__vectors                                         D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+_div                                              D:/Program Files/WinAVR/lib/gcc/avr/3.4.5/avr5\libgcc.a(_divmodhi4.o)
+_pgmp                                             pacman/pacman.o
+                                                  pacman/scene.o
+                                                  pacman/highscore.o
+                                                  pacman/misc.o
+                                                  video/sprite.o
+                                                  video/mode0.o
+_ramp                                             pacman/pacman.o
+                                                  pacman/scene.o
+                                                  pacman/highscore.o
+                                                  pacman/misc.o
+                                                  video/sprite.o
+_scrp                                             pacman/pacman.o
+                                                  pacman/scene.o
+                                                  pacman/highscore.o
+                                                  pacman/misc.o
+                                                  video/sprite.o
+                                                  video/mode0.o
+boot_test                                         pacman/misc.o
+                                                  pacman/pacman.o
+dots_left                                         pacman/pacman.o
+gmode                                             video/video.o
+graphics                                          pacman/pacman.o
+highscore_enter                                   pacman/highscore.o
+                                                  pacman/pacman.o
+highscore_reset                                   pacman/highscore.o
+                                                  pacman/pacman.o
+highscore_view                                    pacman/highscore.o
+                                                  pacman/scene.o
+key_init                                          pacman/misc.o
+                                                  pacman/pacman.o
+key_wait_timeout                                  pacman/misc.o
+                                                  pacman/pacman.o
+                                                  pacman/scene.o
+level_data                                        pacman/pacman.o
+main                                              pacman/pacman.o
+                                                  D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5/crtm16.o
+memcpy                                            D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(memcpy.o)
+                                                  pacman/pacman.o
+                                                  pacman/highscore.o
+memcpy_P                                          D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(memcpy_P.o)
+                                                  pacman/pacman.o
+                                                  pacman/scene.o
+                                                  pacman/highscore.o
+                                                  pacman/misc.o
+memset                                            D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(memset.o)
+                                                  pacman/pacman.o
+                                                  pacman/scene.o
+                                                  pacman/highscore.o
+                                                  pacman/misc.o
+misc_rand                                         pacman/misc.o
+                                                  pacman/pacman.o
+mode0                                             video/mode0.o
+                                                  pacman/pacman.o
+monitor                                           video/video.o
+move                                              pacman/pacman.o
+pacman_board                                      pacman/pacman.o
+pacman_flash_text                                 pacman/pacman.o
+pacman_ghost_AI                                   pacman/pacman.o
+s_blk                                             video/sprite.o
+s_x                                               video/sprite.o
+s_y                                               video/sprite.o
+scene_intro                                       pacman/scene.o
+                                                  pacman/pacman.o
+screen                                            pacman/pacman.o
+snd_dur                                           video/video.o
+snd_file                                          video/video.o
+sound_bonus                                       pacman/pacman.o
+sound_die                                         pacman/pacman.o
+sound_dot                                         pacman/pacman.o
+sound_eat_ghost                                   pacman/pacman.o
+sound_fruit                                       pacman/pacman.o
+sound_level_done                                  pacman/pacman.o
+sound_play                                        video/video.o
+                                                  pacman/pacman.o
+sprite_clear                                      video/sprite.o
+                                                  pacman/pacman.o
+                                                  pacman/scene.o
+sprite_init                                       video/sprite.o
+                                                  pacman/pacman.o
+                                                  pacman/scene.o
+sprite_put                                        video/sprite.o
+                                                  pacman/pacman.o
+                                                  pacman/scene.o
+sprites                                           pacman/pacman.o
+strlen_P                                          D:/Program Files/WinAVR/bin/../lib/gcc/avr/3.4.5/../../../../avr/lib/avr5\libc.a(strlen_P.o)
+                                                  pacman/pacman.o
+                                                  pacman/scene.o
+                                                  pacman/highscore.o
+                                                  pacman/misc.o
+sync                                              video/video.o
+                                                  pacman/pacman.o
+                                                  pacman/scene.o
+                                                  pacman/highscore.o
+                                                  pacman/misc.o
+utoa10                                            pacman/misc.o
+                                                  pacman/pacman.o
+                                                  pacman/highscore.o
+video_init                                        video/video.o
+                                                  pacman/pacman.o
+wsync                                             pacman/pacman.o
+                                                  pacman/scene.o
+                                                  pacman/highscore.o
+                                                  pacman/misc.o
+                                                  video/sprite.o
+                                                  video/video.o

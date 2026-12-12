@@ -33,8 +33,13 @@ export const OUTPUT = {
    * network): the timeline's `wave` holds the levels, the slot count, the period and where a period starts.
    */
   levelWave: 8,
+  /** AVGA RGB stream; the low two code bits carry the two raw sync pin states. */
+  avgaRgb: 16,
 } as const
 export type OutputCode = number
+
+/** Whether an output code carries packed RGB and sync states for the AVGA monitor. */
+export const isAvgaRgbOutput = (code: OutputCode) => (code & 0xf0) === OUTPUT.avgaRgb
 
 /** Most steps a `levelWave` period has. */
 export const MAX_WAVE_SLOTS = 8

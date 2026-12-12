@@ -1,0 +1,4 @@
+* Flash test
+* Extra life each 2000p
+* Remove #define __SFR_OFFSET 0
+* Fix div, mod

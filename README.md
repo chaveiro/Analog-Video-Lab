@@ -72,7 +72,7 @@ appears in the lab with no code change:
 - The board output stage, the video standard, the audio path and the buttons are replaceable drivers
   (`web/src/drivers/board/`, `web/src/drivers/video/` with `pal/palStandard.ts`, `web/src/drivers/audio/`,
   `web/src/drivers/keymap/`), named by each board
-  (`board.json`: board `mux-4051`, `dac-phasor`, `dac-avr-ntsc` or `resistor-sum`; video `pal`, or `ntsc` on the AVR NTSC board; audio `spectralInversion-cv11` on the CV11,
+  (`board.json`: board `mux-4051`, `dac-phasor`, `dac-avr-ntsc`, `dac-avga` or `resistor-sum`; video `pal`, `ntsc` on the AVR NTSC board, or `avga` RGB monitor; audio `spectralInversion-cv11` on the CV11,
   `spectralInversion-v6` on the V5 / V6, `r2rDac-phasor` on the Phasor and the AVR TV Game; keymap `buttons-to-gnd` on the AVR TV Game,
   whose buttons the keyboard plays as a virtual joystick), and the MCU models are profiles
   (AT90S1200, ATmega88, ATmega16, ATmega168), so another standard (NTSC was added this way), another board or another AVR can be added without
@@ -114,9 +114,9 @@ This repository is a **technical and historical preservation** of the design. It
 
 | | |
 |---|---|
-| `firmware/` | Firmware, one folder per firmware (V41 encoder + decoder, overlay, CV11, Phasor, AVR NTSC, AVR TV Game), each with a README and a `firmware.json`: see [firmware/README.md](firmware/README.md). |
-| `hardware/` | Boards, one folder per board (V41, V5, V6, CV11, Phasor, AVR NTSC, AVR TV Game), each with a README, its design files and a `board.json` for the hardware emulator: see [hardware/README.md](hardware/README.md). |
-| `web/` | **Analog Video Lab** – browser app (React, TypeScript, avr8js) running both firmwares on PAL video. |
+| `firmware/` | Firmware, one folder per firmware (V41 encoder + decoder, overlay, CV11, Phasor, AVR NTSC, AVR TV Game, AVGA demos and games), each with a README and a `firmware.json`: see [firmware/README.md](firmware/README.md). |
+| `hardware/` | Boards, one folder per board (V41, V5, V6, CV11, Phasor, AVR NTSC, AVR TV Game, AVGA RGB), each with a README, its design files and a `board.json` for the hardware emulator: see [hardware/README.md](hardware/README.md). |
+| `web/` | **Analog Video Lab** – browser app (React, TypeScript, avr8js) for PAL/NTSC composite and AVGA RGB monitor output. |
 | `web/public/config/sources.json` | Lab source presets: test cards, links and M3U playlists. |
 | `deployment/` | Docker image, compose file, run and publish scripts for the lab. |
 
@@ -141,6 +141,8 @@ The boards ([hardware/README.md](hardware/README.md)) can run several firmwares,
   draws a monochrome PAL text screen with two resistors, on its own [board](hardware/avr-tv-game/README.md); its
   joypad is played from the keyboard. Its *Tetris with music* version adds Game Boy style music and sound effects on
   a 5-bit DAC added to the board.
+* **[AVGA demos and games](firmware/avga/README.md)** – the AVGA VGA tutorial, two PAL Pacman images, and SuperMario on
+  one ATmega168 RGBI board; the RGB monitor detects sync timing and is distinct from a PAL composite TV.
 
 ## Status – read this
 

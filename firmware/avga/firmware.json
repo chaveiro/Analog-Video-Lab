@@ -1,0 +1,93 @@
+{
+  "$schema": "../firmware.schema.json",
+  "name": "AVGA games",
+  "description": "Four ATmega168 HEX images for the schematic-based AVGA RGBI board: the AVGA 0.22 VGA tutorial (25 MHz), two PAL Pacman images, and the PAL SuperMario image (19.6608 MHz). Each gets its own dynamically synchronized AVGA monitor screen.",
+  "firmware": [
+    {
+      "id": "avga-tutorial",
+      "name": "Tutorial",
+      "board": "avga",
+      "input": "none",
+      "output": "tv1",
+      "outputName": "AVGA CRT",
+      "mcu": "ATmega168",
+      "clockHz": 25000000,
+      "pins": {
+        "PB1": "vsync",
+        "PB2": "sync",
+        "PD4": "rgbBlue",
+        "PD5": "rgbGreen",
+        "PD6": "rgbRed",
+        "PD7": "rgbIntensity"
+      },
+      "hex": "AVGA/AVGA_release_022/bin/tutorial.hex",
+      "eeprom": null
+    },
+    {
+      "id": "avga-pacman",
+      "name": "Pacman",
+      "board": "avga",
+      "input": "none",
+      "output": "tv2",
+      "outputName": "AVGA CRT",
+      "mcu": "ATmega168",
+      "clockHz": 19660800,
+      "pins": {
+        "PB2": "sync",
+        "PD4": "rgbBlue",
+        "PD5": "rgbGreen",
+        "PD6": "rgbRed",
+        "PD7": "rgbIntensity",
+        "PC0": "buttonSpare",
+        "PC1": "buttonFire",
+        "PC2": "buttonLeft",
+        "PC3": "buttonUp",
+        "PC4": "buttonDown",
+        "PC5": "buttonRight"
+      },
+      "keymap": {
+        "PC0": "right",
+        "PC1": "left",
+        "PC2": "up",
+        "PC3": "down",
+        "PC4": "select",
+        "PC5": "start"
+      },
+      "hex": "Pacman/pacman.hex",
+      "eeprom": null
+    },
+    {
+      "id": "avga-super-mario",
+      "name": "SuperMario",
+      "board": "avga",
+      "input": "none",
+      "output": "tv4",
+      "outputName": "AVGA CRT",
+      "mcu": "ATmega168",
+      "clockHz": 19660800,
+      "pins": {
+        "PB2": "sync",
+        "PD4": "rgbBlue",
+        "PD5": "rgbGreen",
+        "PD6": "rgbRed",
+        "PD7": "rgbIntensity",
+        "PC0": "buttonSpare",
+        "PC1": "buttonFire",
+        "PC2": "buttonLeft",
+        "PC3": "buttonUp",
+        "PC4": "buttonDown",
+        "PC5": "buttonRight"
+      },
+      "keymap": {
+        "PC0": "select",
+        "PC1": "a",
+        "PC2": "left",
+        "PC3": "up",
+        "PC4": "down",
+        "PC5": "right"
+      },
+      "hex": "SuperMario/AVR_Mario/bin/AVGA_demo.hex",
+      "eeprom": null
+    }
+  ]
+}

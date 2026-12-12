@@ -12,6 +12,7 @@ import { createMuxRenderer } from './muxRenderer'
 import { createMuxSync } from './muxSync'
 import { createSyncSeparator } from './syncSeparator'
 import { createVerticalHold } from './verticalHold'
+import { isAvgaRgbOutput } from '../../board/boardOutput'
 
 /**
  * Video driver of a composite standard: the signal model (scope, board inputs) and the TV screens: board chains on
@@ -33,6 +34,11 @@ export function createCompositeDriver(standard: CompositeStandard): CompositeVid
 
   function drawFrame(ctx: FrameContext, chain: OutputChain, source: SourceInput, displayMode: DisplayMode, colorMode: ColorMode, key: string,
     decoding: TvDecoding = 'exact'): ReceiverLock | null {
+    if (chain.some((timeline) => timeline.codes.some(isAvgaRgbOutput))) {
+      ctx.fillStyle = '#000'
+      ctx.fillRect(0, 0, raster.width, raster.height)
+      return { vertical: false, notes: ['AVGA RGB is not a PAL or NTSC composite signal.'] }
+    }
     const generator = lastGeneratorStage(chain)
     let head: ReceiverHead
     if (generator >= 0) head = { generator }

@@ -1,0 +1,180 @@
+#
+# Makefile rules to build AVR applications
+# Copyright (C) Albert Seward
+#
+# File          : Makefile.rules
+# Author(s)     : Albert Seward alse7905@student.uu.se
+# Last modified : 2005-01-16
+#
+
+# Define programs and commands.
+SHELL    = sh
+CC       = avr-gcc
+OBJCOPY  = avr-objcopy
+OBJDUMP  = avr-objdump
+SIZE     = avr-size
+AVRDUDE  = avrdude
+RM       = rm -f
+COPY     = cp
+MKDIR    = mkdir
+SED      = sed
+ECHO     = echo -e
+FIND     = find
+
+ifneq ("$(VERBOSE)", "1")
+ Q = @
+ P = @
+ # Do not print "Entering directory ..."
+ MAKEFLAGS += --no-print-directory 
+else
+ P = @\#
+endif
+ 
+FORMAT_SHORT = $(subst binary,r,$(subst srec,s,$(subst ihex,i,$(FORMAT))))
+
+AVRDUDE_WRITE_FLASH = -U flash:w:$(TARGET).flash:$(FORMAT_SHORT)
+AVRDUDE_WRITE_EEPROM = -U eeprom:w:$(TARGET).eeprom:$(FORMAT_SHORT)
+
+AVRDUDE_FLAGS += -p $(MCU) -P $(AVRDUDE_PORT) -c $(AVRDUDE_PROGRAMMER)
+
+# FLASHSIZE = $(SIZE) --target=$(FORMAT) $(TARGET).flash
+
+# Define all object files
+OBJ = $(addsuffix .o,$(basename $(SRC)))
+
+# Define all dependencies files
+# A bit ugly, but who cares
+DEPNAME = .deps
+DEPFILES = $(join $(dir $(OBJ)), $(addprefix $(DEPNAME)/, $(notdir $(OBJ:%.o=%.d))))
+
+CLEANFILES = \
+$(TARGET).elf $(TARGET).map $(TARGET).flash $(TARGET).eeprom \
+$(TARGET).sym $(TARGET).lss $(OBJ) upload.log
+
+# Standard options
+CFLAGS += -mmcu=$(MCU) -I. $(patsubst %,-I%,$(EXTRAINCDIRS)) $(DEFS)
+ASFLAGS += -mmcu=$(MCU) -I.  $(DEFS) # -x assembler-with-cpp -Wa,-gstabs
+LDFLAGS += -Wl,-Map=$(TARGET).map,--cref $(LIBS)
+
+# Default target.
+default: $(OBJ) $(TARGET).elf $(TARGET).flash $(TARGET).hex $(TARGET).eeprom
+	@$(ECHO) "Done. Now try 'make upload'.\n"
+
+debug: $(TARGET).elf $(TARGET).lss $(TARGET).sym $(TARGET).map
+
+# Display size of file.
+size:
+	@if [ -f $(TARGET).elf ]; then $(SIZE) -A $(TARGET).elf; \
+	else $(ECHO) "No target exist. Try 'make $(TARGET).elf'"; fi
+
+# Program the device.
+upload: $(TARGET).flash $(TARGET).eeprom
+	$(P) $(ECHO) "AVRDUDE\t$^ -> $@"
+	$(Q) $(AVRDUDE) $(AVRDUDE_FLAGS) $(AVRDUDE_WRITE_FLASH) \
+	$(AVRDUDE_WRITE_EEPROM) 2>upload.log || cat upload.log
+
+
+# Final output files .flash and .eeprom
+%.flash: %.elf
+	$(P) $(ECHO) "OBJCOPY\t$^ -> $@"
+	$(Q) $(OBJCOPY) -O $(FORMAT) -R .eeprom $< $@
+
+%.hex: %.elf
+	$(P) $(ECHO) "OBJCOPY\t$^ -> $@"
+	$(Q) $(OBJCOPY) -O ihex -R .eeprom $< $@
+
+
+%.eeprom: %.elf
+	$(P) $(ECHO) "OBJCOPY\t$^ -> $@"
+	$(Q) $(OBJCOPY) -j .eeprom --set-section-flags=.eeprom="alloc,load" \
+	--change-section-lma .eeprom=0 -O $(FORMAT) $< $@
+
+eeprom.save:
+	$(P) $(ECHO) "AVRDUDE\t$^ -> $@"
+	$(Q) $(AVRDUDE) $(AVRDUDE_FLAGS) -U eeprom:r:$@:$(FORMAT_SHORT)
+
+eeprom-restore:
+	$(P) $(ECHO) "AVRDUDE\t$^ -> $@"
+	$(Q) $(AVRDUDE) $(AVRDUDE_FLAGS) -U eeprom:w:eeprom.save:$(FORMAT_SHORT)
+
+
+# Extended listing
+%.lss: %.elf
+	$(P) $(ECHO) "OBJDUMP\t$^ -> $@"
+	$(Q) $(OBJDUMP) -h -S $< > $@
+
+# Symbol table
+%.sym: %.elf
+	$(P) $(ECHO) "NM\t$^ -> $@"
+	$(Q) avr-nm -n $< > $@
+
+# The mighty ELF and its memory map
+%.elf %.map: $(OBJ)
+	$(P) $(ECHO) "CC\t$^ -> $@"
+	$(Q) $(CC) $(CFLAGS) $(OBJ) -o $@ $(LDFLAGS)
+
+
+# Standard targets
+#
+# Note about dependencies:
+#
+# GNU make User's Manual way of handling auto-dependencies has some flaws:
+#
+# - Efficiency. Although it only re-examine changed files it still will re-exec
+#   make if anything changes, which could be slow for large build systems.
+#
+# - If you remove or rename a prerequisite file (ie a C .h file), make will
+#   stop with a fatal error, complaining that the target doesn't exist:
+#   make: *** No rule to make target bar.h', needed by foo.d'.  Stop
+#
+# This implemention solves those problems. Credits to Tom Tromey for the idea.
+#
+# // Albert Seward
+#
+
+depdir = $(@D)/$(DEPNAME)
+depfile = $(subst .o,.d,$(depdir)/$(notdir $@))
+
+
+%.o : %.c
+	$(P) $(ECHO) "CC\t$< -> $@"
+	$(Q) $(CC) -MD -c $(CFLAGS) $< -o $@
+	$(Q) if [ ! -d $(depdir) ]; then $(MKDIR) $(depdir); fi  
+	$(Q) $(COPY) $*.d $(depfile)
+	$(Q) $(SED) -e 's/#.*//' -e 's/^[^:]*: *//' -e 's/ *\\$$//' \
+        -e '/^$$/ d' -e 's/$$/ :/' < $*.d >> $(depfile)
+	$(Q) $(RM) $*.d 	     
+
+%.s : %.c
+	$(P) $(ECHO) "CC\t$< -> $@"
+	$(Q) $(CC) -S $(CFLAGS) $< -o $@
+	
+%.o : %.S
+	$(P) $(ECHO) "CC\t$< -> $@"
+	$(Q) $(CC) -MD -c $(ASFLAGS) $< -o $@ -D__ASM__
+	$(Q) if [ ! -d $(depdir) ]; then $(MKDIR) $(depdir); fi  
+	$(Q) $(COPY) $*.d $(depfile)
+	$(Q) $(SED) -e 's/#.*//' -e 's/^[^:]*: *//' -e 's/ *\\$$//' \
+        -e '/^$$/ d' -e 's/$$/ :/' < $*.d >> $(depfile)
+	$(Q) $(RM) $*.d 	     
+
+
+# GNU make User's Manual way of handling auto-dependencies now obsolete.
+#
+# %.d: %.c
+#	$(P) $(ECHO) "DEP\t$^ -> $@"
+#	$(Q) $(SHELL) -ec '$(CC) -M $(CFLAGS) $< | sed "s/$*.o/& $@/g" > $@'
+
+clean: 
+	$(P) $(ECHO) "RM\t$(CLEANFILES)"
+	$(Q) -$(RM) $(CLEANFILES)
+	$(Q) ($(FIND) . -name '$(DEPNAME)' \
+	-exec $(RM) -r {} \; 2>/dev/null;  true)
+
+ifneq (${MAKECMDGOALS},clean)
+ -include $(DEPFILES)
+endif
+
+.PHONY : all clean sweep upload size eeprom.save
+
+# EOF

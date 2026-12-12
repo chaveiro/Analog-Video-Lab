@@ -15,6 +15,7 @@ import { MAX_WAVE_SLOTS, OUTPUT, levelPairAt, levelWaveAt, type OutputCode } fro
  *   and the frame position where a period starts; zeros otherwise;
  * - `clock`: the board's CPU clock (source cycles per CPU cycle and the frame position of a cycle start), which a
  *   receiver can sample the signal on;
+ * - AVGA timelines use `OUTPUT.avgaRgb` codes: packed RGB24 is in `levels`, and the two low code bits carry raw sync;
  * - `generator`: the output never depends on the board's video input (it makes the whole signal);
  * - `seam`: the frame position where the snapshot ends (the frame is a circular buffer of the last frame of
  *   signal: just before the seam is the newest data, just after it the oldest).

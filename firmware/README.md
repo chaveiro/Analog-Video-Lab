@@ -1,7 +1,7 @@
 # Firmware
 
 Firmware for the boards in [`hardware/`](../hardware/README.md) (AVR + 4051 analog multiplexer, the Phasor's
-DACs, the AVR NTSC's or the AVR TV Game's resistor network). One folder per
+DACs, the AVR NTSC's or the AVR TV Game's resistor network, or the AVGA RGBI DAC). One folder per
 firmware, each with its `README.md` (the only document for that firmware), a `firmware.json` manifest, its
 sources and tools when it has them, and its built HEX files. The lab loads every `firmware.json` at build time and
 runs any of them when its MCU model and its boards' drivers are
@@ -15,6 +15,7 @@ runs any of them when its MCU model and its boards' drivers are
 | [`phasor/`](phasor/README.md) | Phasor | Linus Åkesson's demo (Breakpoint 2010): an ATmega88 at 17.73447 MHz makes a colour PAL picture and music with no video input. The author's original images, sources and schematic, kept as released; how it works; the EEPROM converter. |
 | [`avr-ntsc/`](avr-ntsc/README.md) | AVR NTSC | Sagar G V's ntsc-avr (2014): an ATmega16 at 14.31818 MHz and a 74LS195 ring counter draw a colour NTSC palette with no video input. The author's image (avr-gcc), source, schematic, figures and photos, kept as released; how it works. |
 | [`avr-tv-game/`](avr-tv-game/README.md) | AVR TV Game | Ben Ryves's Tetris and Snake (2009): an ATmega168 at 20 MHz draws a monochrome PAL text screen with two resistors, with no video input, and reads a six-button joypad (`keymap`: played from the keyboard in the lab). The author's image (avr-gcc), sources and circuit, kept as released; how it works, the controls. Tetris with music (`src-tetris-music/`): a copy with a Game Boy style four-voice sound engine on the board's added 5-bit DAC, Korobeiniki, Bach's Menuet BWV 814 and an original tune, sound effects, PAL sync timing; its build tool. |
+| [`avga/`](avga/README.md) | AVGA RGB | Four supplied ATmega168 images on the same board: AVGA 0.22 VGA tutorial, two PAL Pacman variants, and PAL SuperMario; dynamic RGB monitor and inferred virtual controls. |
 
 Each folder has a `firmware.json` manifest ([schema](firmware.schema.json)): the firmware name and description
 and, per program (`firmware`, one AVR emulator each), the name shown in the UI, the board it runs on (`board`, the

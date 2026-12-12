@@ -1,0 +1,30 @@
+{
+  "$schema": "../board.schema.json",
+  "id": "avga",
+  "name": "AVGA RGB",
+  "description": "AVGA one-chip game console (cxem.net/mc/mc87.php, after avga.prometheus4.com): an ATmega168 at 19.6608 MHz with a 4-bit RGBI resistor DAC on PD4-PD7 and Timer1 OC1B sync on PB2 (net SYNC), read from firmware/avga/AVGA/avga.png. PB1 carries the separate vertical sync of the VGA modes (AVGA config_hw.h; not on the schematic); six buttons to GND on PC0-PC5. A generic RGB monitor recovers line and field timing from the sync pins; PAL and VGA timings are accepted.",
+  "boardDriver": "dac-avga",
+  "videoDriver": "avga",
+  "audioDriver": "none",
+  "keymapDriver": "buttons-to-gnd",
+  "video": {
+    "input": "none: the board generates its own RGB picture and sync",
+    "output": "RGB plus sync to the AVGA monitor / SCART RGB input"
+  },
+  "pins": [
+    { "pin": 15, "port": "PB1", "signal": "vsync", "dir": "out", "description": "Separate vertical sync of the VGA modes (AVGA 0.22 config_hw.h VIDEO_VSYNC_PIN); not drawn on the m168 schematic" },
+    { "pin": 16, "port": "PB2", "signal": "sync", "dir": "out", "description": "SYNC net: Timer1 OC1B through the R11 1k / R12 1k divider to SCART pin 20; composite sync (PAL) or horizontal sync (VGA)" },
+    { "pin": 6, "port": "PD4", "signal": "rgbBlue", "dir": "out", "description": "Blue DAC bit (2.2 kΩ branch R2 to the B node)" },
+    { "pin": 11, "port": "PD5", "signal": "rgbGreen", "dir": "out", "description": "Green DAC bit (2.2 kΩ branch R3 to the G node)" },
+    { "pin": 12, "port": "PD6", "signal": "rgbRed", "dir": "out", "description": "Red DAC bit (2.2 kΩ branch R4 to the R node)" },
+    { "pin": 13, "port": "PD7", "signal": "rgbIntensity", "dir": "out", "description": "Shared intensity bit: one line into the three 3.3 kΩ branches (R5-R7) to the R, G and B nodes" },
+    { "pin": 23, "port": "PC0", "signal": "buttonSpare", "dir": "in", "description": "Sixth button to GND (pull-up on); not assigned in SuperMario's input.h" },
+    { "pin": 24, "port": "PC1", "signal": "buttonFire", "dir": "in", "description": "Fire button to GND (pull-up on); SuperMario input.h KEY_FIRE" },
+    { "pin": 25, "port": "PC2", "signal": "buttonLeft", "dir": "in", "description": "Left button to GND (pull-up on); SuperMario input.h KEY_LEFT" },
+    { "pin": 26, "port": "PC3", "signal": "buttonUp", "dir": "in", "description": "Up button to GND (pull-up on); SuperMario input.h KEY_UP" },
+    { "pin": 27, "port": "PC4", "signal": "buttonDown", "dir": "in", "description": "Down button to GND (pull-up on); SuperMario input.h KEY_DOWN" },
+    { "pin": 28, "port": "PC5", "signal": "buttonRight", "dir": "in", "description": "Right button to GND (pull-up on); SuperMario input.h KEY_RIGHT" },
+    { "pin": 9, "port": "XTAL1", "signal": "crystalIn", "dir": "clock", "description": "Crystal input; firmware-specific clock frequency" },
+    { "pin": 10, "port": "XTAL2", "signal": "crystalOut", "dir": "clock", "description": "Crystal output; firmware-specific clock frequency" }
+  ]
+}

@@ -52,8 +52,8 @@ A `firmware.json` / `board.json` pair runs with no code change when it only uses
 | firmware.json `mcu` | `AT90S1200`, `ATmega88`, `ATmega16`, `ATmega168` | `emulator/mcu.ts` |
 | firmware.json `input` | `source` (the Source TV picture), `none` (the board makes its own video), `tv1`..`tv5` (the program driving that screen), another program's id | `lab/labConfig.ts` |
 | firmware.json `output` | `tv1`..`tv5`, one per program, 1–5 programs | `lab/labConfig.ts` |
-| board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-phasor` (PORTD nibble DACs alternated by Timer1; makes its own composite), `dac-avr-ntsc` (PORTA-direction luma ladder and ring-counter colour phases, OC1A sync; makes its own composite), `resistor-sum` (pins through their series resistors `ohms` into 75R; makes its own composite) | `drivers/board/boardDrivers.ts` |
-| board.json `videoDriver` | `pal`, `ntsc` (NTSC-M: the AVR NTSC board); `vga` is named but not implemented yet (a board naming it cannot load) | `drivers/video/videoDrivers.ts` |
+| board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-phasor` (PORTD nibble DACs alternated by Timer1; makes its own composite), `dac-avr-ntsc` (PORTA-direction luma ladder and ring-counter colour phases, OC1A sync; makes its own composite), `dac-avga` (RGBI resistor DAC, `sync` and `vsync` outputs), `resistor-sum` (pins through their series resistors `ohms` into 75R; makes its own composite) | `drivers/board/boardDrivers.ts` |
+| board.json `videoDriver` | `pal`, `ntsc` (NTSC-M: the AVR NTSC board), `avga` (RGB monitor with sync timing detection, no composite decoder); `vga` is named but not implemented yet (a board naming it cannot load) | `drivers/video/videoDrivers.ts` |
 | board.json `audioDriver` | `none`, `spectralInversion-cv11`, `spectralInversion-v6`, `r2rDac-phasor` (makes its own sound) | `drivers/audio/audioDrivers.ts` |
 | board.json `keymapDriver` | `none` (default), `buttons-to-gnd` (push-to-make buttons to GND, signals `button<Name>`) | `drivers/keymap/keymapDrivers.ts` |
 | firmware.json `keymap` / `keys` | ports of the board's buttons → joystick controls `up`, `down`, `left`, `right`, `a`, `b`, `start`, `select`; a control's key as a `KeyboardEvent.code` | `drivers/keymap/keymapDriver.ts` |
@@ -664,8 +664,8 @@ Which driver each manifest field selects, who looks it up, and where it runs:
 flowchart LR
   FW["firmware.json program<br/>mcu · clockHz · board · pins · keymap"] --> MCU["mcuProfile (emulator/mcu.ts)"]
   FW --> BJ["board.json<br/>boardDriver · videoDriver · audioDriver · keymapDriver · pins · mux"]
-  BJ --> BD["boardDriverNamed (drivers/board/boardDrivers.ts)<br/>mux-4051 · dac-phasor · dac-avr-ntsc · resistor-sum"]
-  BJ --> VD["videoDriverFor (drivers/video/videoDrivers.ts)<br/>pal · ntsc (vga planned)"]
+  BJ --> BD["boardDriverNamed (drivers/board/boardDrivers.ts)<br/>mux-4051 · dac-phasor · dac-avr-ntsc · dac-avga · resistor-sum"]
+  BJ --> VD["videoDriverFor (drivers/video/videoDrivers.ts)<br/>pal · ntsc · avga (vga planned)"]
   BJ --> AD["audioDriverNamed (drivers/audio/audioDrivers.ts)<br/>spectralInversion-cv11 / -v6 · r2rDac-phasor"]
   BJ --> KD["keymapDriverNamed (drivers/keymap/keymapDrivers.ts)<br/>buttons-to-gnd"]
   BJ --> WR["boardWiring (lab/wiring.ts) → BoardWiring"]
@@ -954,7 +954,9 @@ same hues; Q's narrower band is not modelled. Two things in the shared code are 
 for PAL: the composite receiver clamps on the back porch (blanking) and adds the standard's set-up for picture
 black, and counts picture lines from the line its field sync starts on (PAL 1, NTSC 4); its burst search window
 ends where the picture starts (NTSC's back porch is shorter than the 5 µs window). The AVR NTSC board runs on it, and
-the Source TV's **NTSC** encoder makes it from any source. `vga/vgaDriver.ts` is a placeholder (named, not implemented):
+the Source TV's **NTSC** encoder makes it from any source. AVGA uses a separate `VideoStandardDriver`: packed RGB is
+sampled directly while horizontal and vertical timing are recovered from its sync outputs; the composite TVs reject
+that output rather than interpreting it as PAL or NTSC. `vga/vgaDriver.ts` remains a placeholder (named, not implemented):
 VGA (RGB + H / V sync) needs a board output with several channels, its own renderer and scope channels.
 
 | Item | Value (ITU-R BT.1700 Part B, 625 PAL: [docs/BT.1700 PAL Specification.pdf](../docs/BT.1700%20PAL%20Specification.pdf)) |

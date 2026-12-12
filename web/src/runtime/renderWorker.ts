@@ -118,7 +118,7 @@ const sourceOf = ({ signal, driver }: RenderView): SourceInput | null => {
   if (converted?.of !== encoded || converted.driver !== driver) {
     converted = { of: encoded, driver, frame: encodedFrameFor(encoded.frame, compositeDriverFor(encoded.driver), compositeDriverFor(driver)) }
   }
-  return converted.frame && { pixels: null, encoded: converted.frame }
+  return { pixels: null, encoded: converted.frame }
 }
 
 const sendLock = (message: RenderLockMessage) => {

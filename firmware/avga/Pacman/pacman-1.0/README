@@ -1,0 +1,5 @@
+
+Disable PAL/NTSC autodetection and any flicker filters on your TV set.
+
+1) Edit Makefile and Makefile.rules
+2) type: make upload

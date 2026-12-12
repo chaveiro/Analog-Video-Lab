@@ -11,10 +11,11 @@ description: "Use when developing the Analog Video Lab web app (web/): a browser
   `firmware/*/firmware.json` (and the images they name) at build time and runs any of them. What a manifest may use
   is whatever the registries support:
   - MCU profiles (`emulator/mcu.ts`, firmware.json `mcu`): `AT90S1200`, `ATmega88`, `ATmega16`, `ATmega168`;
-  - board drivers (`drivers/board/boardDrivers.ts`, board.json `boardDriver`): `mux-4051`, `dac-phasor`, `dac-avr-ntsc`,
+  - board drivers (`drivers/board/boardDrivers.ts`, board.json `boardDriver`): `mux-4051`, `dac-phasor`, `dac-avr-ntsc`, `dac-avga` (RGBI outputs + raw sync pins),
     `resistor-sum` (pins through board.json pin `ohms` into 75R; `seriesResistors`: a handled pin without `ohms` warns);
-  - video drivers (`drivers/video/videoDrivers.ts`, `videoDriver`): `pal`, `ntsc` (the AVR NTSC board); `vga` is a
-    placeholder (`PLANNED_VIDEO_DRIVERS`: a board naming it gets the error "Video driver vga (...) is not implemented yet");
+  - video drivers (`drivers/video/videoDrivers.ts`, `videoDriver`): `pal`, `ntsc` (the AVR NTSC board), `avga` (RGB monitor
+    with recovered sync timing; RGB is not composite); `vga` is a placeholder (`PLANNED_VIDEO_DRIVERS`: a board naming it gets
+    the error "Video driver vga (...) is not implemented yet");
   - audio drivers (`drivers/audio/audioDrivers.ts`, `audioDriver`): `none`, `spectralInversion-cv11`,
     `spectralInversion-v6`, `r2rDac-phasor`;
   - keymap drivers (`drivers/keymap/keymapDrivers.ts`, board.json `keymapDriver`, default `none`): `buttons-to-gnd`

@@ -22,6 +22,7 @@
     "input": {
       "type": "string",
       "pattern": "^[a-z0-9-]+$",
+      "examples": ["source", "none", "tv1", "another-program-id"],
       "description": "Video input: source (the Original picture), none (a board that makes its own video, e.g. the Phasor), a TV screen tv1..tv5 (the output of the program that drives it) or the id of another firmware entry in the same manifest."
     },
     "output": {

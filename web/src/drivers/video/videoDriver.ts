@@ -6,7 +6,8 @@
  * loads media: the app samples the source (`videoSource.ts` player, files converted by `media.ts`, still images such
  * as test cards via `sourceRaster.ts`) at the driver's raster geometry, and hands it over as RGBA pixels. The scope,
  * the TV screens and the boards' inputs talk only to a driver; a board.json picks it by name (`videoDriver`, the
- * registry in `videoDrivers.ts`). Composite standards (PAL, NTSC) are data for `composite/compositeDriver.ts`.
+ *  registry in `videoDrivers.ts`). Composite standards (PAL, NTSC) are data for `composite/compositeDriver.ts`; AVGA
+ *  is a non-composite RGB monitor with dynamically detected sync timing.
  *
  * The driver never sees MCU ports: board drivers turn port writes into output codes (`drivers/board/boardOutput.ts`),
  * recorded as output timelines (`drivers/board/outputTimeline.ts`), and make the board inputs (comparators) from the
