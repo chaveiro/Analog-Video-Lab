@@ -81,6 +81,9 @@ export interface VideoStandardDriver {
 
   /** The composite signal model (scope, board video inputs); absent for standards without one (e.g. VGA). */
   readonly composite?: CompositeSignalModel
+  /** A composite standard whose signal a PAL-compatible output of this one can be seen as: its scope, raw view and TV
+   *  screens (AVGA's PAL-timed images as PAL luma). */
+  readonly compositeView?: CompositeVideoDriver
 
   // Source raster
   /** Normalized (0..1) source-raster point shown at (line, u), or null outside the picture. */
@@ -152,8 +155,9 @@ export type CompositeVideoDriver = VideoStandardDriver & { readonly composite: C
 export const isCompositeDriver = (driver: VideoStandardDriver): driver is CompositeVideoDriver => driver.composite !== undefined
 
 /** TV receiver lock of a drawn frame: `vertical` = the field sync holds the picture; `notes` = where the signal departs
- *  from the standard's tolerances (empty: standard); `format` = the mode a monitor detected (replaces the driver's label). */
-export type ReceiverLock = { vertical: boolean; notes: readonly string[]; format?: string }
+ *  from the standard's tolerances (empty: standard); `format` = the mode a monitor detected (replaces the driver's label);
+ *  `compositeView` = the signal is also usable as composite (the Raw / TV toggle of a driver with a `compositeView`). */
+export type ReceiverLock = { vertical: boolean; notes: readonly string[]; format?: string; compositeView?: boolean }
 
 /** A video driver a board.json may name that is not written yet: boards naming it cannot load. */
 export type PlannedVideoDriver = { readonly description: string }

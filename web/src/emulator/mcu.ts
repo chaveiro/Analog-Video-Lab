@@ -55,6 +55,13 @@ export type Timer1Profile = {
   interrupts?: { tifr: number; timsk: number; compareA: TimerInterrupt; compareB: TimerInterrupt; overflow: TimerInterrupt }
 }
 
+/**
+ * 8-bit Timer2's OC2B pin as a sound source (AVGA): CTC (WGM 2: TOP = OCR2A) with OC2B toggling on the compare match
+ * (COM2B = 1) while the pin is an output, prescaler from the CS bits. Registers are data addresses. It only runs
+ * where a board's audio driver reads the OC2B pin; the pin level is not seen by the video output or the keymap.
+ */
+export type Timer2Profile = { tccrA: number; tccrB: number; ocrA: number; ocrB: number; outputB: string }
+
 export type McuProfile = {
   name: string
   flashWords: number
@@ -81,6 +88,7 @@ export type McuProfile = {
   eearMask: number
   timer0: Timer0Profile
   timer1?: Timer1Profile
+  timer2?: Timer2Profile
   /** SLEEP stops the CPU (idle: the timers run on) when `mask` is set in `register`, until an interrupt; waking takes
    *  `wakeCycles` more. Without it SLEEP does nothing. */
   sleep?: { register: number; mask: number; wakeCycles: number }
@@ -141,6 +149,7 @@ const ATMEGA88: McuProfile = {
     ctc: { register: 0x44, mask: 0x03, value: 0x02, ocr: 0x47, compare: { vector: 14, mask: 0x02 } },
   },
   timer1: { tccrA: 0x80, tccrB: 0x81, tcnt: 0x84, icr: 0x86, ocrA: 0x88, ocrB: 0x8a, outputA: 'PB1', outputB: 'PB2' },
+  timer2: { tccrA: 0xb0, tccrB: 0xb1, ocrA: 0xb3, ocrB: 0xb4, outputB: 'PD3' },
   watchdogBaseMs: 16,
   interruptExtraCycles: 2,
   eepromReadStallCycles: 4,
@@ -196,7 +205,7 @@ const ATMEGA16: McuProfile = {
 /**
  * ATmega168: the ATmega88 with 8K words flash and two-word vectors (TIMER1_COMPA 0x16, TIMER1_COMPB 0x18, TIMER1_OVF
  * 0x1A, TIMER0_COMPA 0x1C, TIMER0_OVF 0x20), Timer1 interrupts in TIMSK1 / TIFR1, sleep enable SMCR.SE (idle: the CPU
- * halts 4 cycles on waking). Timer2 is not modelled.
+ * halts 4 cycles on waking). Timer2 only as the OC2B sound pin (`timer2`: ATmega88 / 168).
  */
 const ATMEGA168: McuProfile = {
   ...ATMEGA88,

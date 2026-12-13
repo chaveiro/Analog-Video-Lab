@@ -37,8 +37,8 @@ generic profile or driver, never as a special case.
 | firmware.json `input` | `source`, `none` (board makes its own video), `tv1`..`tv5`, another program id |
 | firmware.json `output` | `tv1`..`tv5`, unique; 1–5 programs |
 | board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-avr-ntsc` (PORTA-direction luma ladder + 74LS195 ring-counter colour phases gated by DDRA, OC1A sync; generator; `levelWave`), `dac-phasor` (PORTD nibble DACs alternated by Timer1 OC1A / OC1B; generator), `dac-avga` (RGBI resistor DAC and two sync outputs) (`drivers/board/boardDrivers.ts`) |
-| board.json `videoDriver` | `pal`, `ntsc` (NTSC-M: avr-ntsc), `avga` (RGB monitor with sync timing detection, no composite decoder) (`drivers/video/videoDrivers.ts`); `vga` named but not implemented (loading fails with a clear error) |
-| board.json `audioDriver` | `none`, `spectralInversion-cv11`, `spectralInversion-v6`, `r2rDac-phasor` (generator) (`drivers/audio/audioDrivers.ts`) |
+| board.json `videoDriver` | `pal`, `ntsc` (NTSC-M: avr-ntsc), `avga` (RGB monitor with sync / resolution detection; PAL-timed images also give a luma-only composite view: `compositeView`, Raw view, scope, chaining) (`drivers/video/videoDrivers.ts`); `vga` named but not implemented (loading fails with a clear error) |
+| board.json `audioDriver` | `none`, `spectralInversion-cv11`, `spectralInversion-v6`, `r2rDac-phasor` (generator; Phasor, AVR TV Game, AVGA: a Timer2 OC2B pin on PD3 = `audioDac5` works too) (`drivers/audio/audioDrivers.ts`) |
 | board.json `keymapDriver` | `none` (default), `buttons-to-gnd` (push-to-make to GND, pins `button<Name>` dir in, pull-up = PORTx bit) (`drivers/keymap/keymapDrivers.ts`) |
 | firmware.json `keymap` / `keys` | port of a board button → joystick control (`up down left right a b start select`); `keys`: control → `KeyboardEvent.code` (default arrows, KeyZ, KeyX, Enter, ShiftRight) |
 | board.json pin `ohms` | series resistor into the video output, required on the pins `resistor-sum` handles (`syncOut`, `videoOut`) |
@@ -53,7 +53,7 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
 - **New MCU model** → a profile in `emulator/mcu.ts`: flash words, SRAM, EEPROM size (+ `eearh`), `ioEnd`,
   ports (PIN / DDR / PORT data addresses, bit count), comparator pins, I/O addresses (ACSR, EECR / EEDR / EEAR,
   WDTCR, SREG), Timer0 (counter, clock-select register / mask, TIFR / TIMSK, overflow vector + mask, optional CTC
-  register / mask / value / OCR / compare vector), optional Timer1 (registers, OC1A / OC1B pins), watchdog base,
+  register / mask / value / OCR / compare vector), optional Timer1 (registers, OC1A / OC1B pins), optional Timer2 (`timer2`: only the OC2B pin as a sound source: CTC, toggle on OCR2B), watchdog base,
   interrupt extra cycles, EEPROM read stall. Peripherals the profile cannot describe yet are added to
   `avrBoard.ts` generically (keyed by the profile), not per firmware.
 - **New output stage** (how MCU pins become video) → a board driver in `drivers/board/` implementing
@@ -95,11 +95,13 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
   `buttons-to-gnd`; 5-bit R-2R sound DAC on PB1-PB5 = `audioDac1`-`audioDac5` of `r2rDac-phasor` (added for Tetris
   with music; full schematic `hardware/avr-tv-game/schematic.svg`); no video input; monochrome PAL), `avga`
   (ATmega168 4-bit RGBI resistor DAC PD4-PD7 = B, G, R, I; `sync` = OC1B on PB2, `vsync` on PB1 for VGA modes; RGB monitor recovers timing; cxem.net/mc/mc87.php; PB1 and buttons are taken from config_hw.h / sources, beyond the
-  supplied schematic). AVGA firmware includes the AVGA 0.22 VGA tutorial (25 MHz), PAL Pacman, SuperMario, and a registered Pacman 2 image
-  whose inferred ATmega16 pinout is incompatible with the AVGA board. The PAL AVGA images are built for
+  supplied schematic). AVGA firmware includes the AVGA 0.22 VGA tutorial (25 MHz), PAL Pacman and SuperMario (Timer2 OC2B sound on PD3 = `audioDac5` of `r2rDac-phasor`);
+  `pacman2.hex` (inferred ATmega16 pinout, incompatible) is in the folder but not registered. The PAL AVGA images are built for
   19.6608 MHz (Timer1 `ICR1` = 1258: a 64 µs line); learn a HEX image's clock from its measured line period, not
   from a source's `F_CPU`. The AVGA monitor draws the newest field the snapshot holds whole, each line from its own
-  line-sync pulse (interlaced field markers sit half a line off the grid).
+  line-sync pulse (interlaced field markers sit half a line off the grid; the extra half-line pulse of the second field is not a picture
+  line). Its PAL view retimes the 64.04 µs lines to the lab's 64 µs about the seam (`avgaRetimed`, applied to the AVGA stage
+  and every stage after it): scaling about the frame start put the buffer's hole inside the vertical sync.
 - Equivalent wiring: a firmware's mux select pins are accepted on another board when every mux signal of its own
   board has the same port value there (V41 firmware on V5 / V6).
 - Signal names are per circuit, not per meaning: similar names on different boards may be different controls

@@ -12,8 +12,9 @@ import { PanelBar, PanelHeading } from './PanelHeading'
 export type ScopeCursor = { line: number; u: number }
 
 /** One trace: the source (`chain` = []) or a TV screen's signal (the output timelines from the source to it);
- *  `audio`: the panel has sound (a firmware audio driver on its path). */
-export type ScopeTrace = { id: string; label: string; color: string; chain: OutputChain; valid: boolean; audio?: boolean }
+ *  `audio`: the panel has sound (a firmware audio driver on its path);
+ *  `optional`: drawn only when switched on in the menu (AVGA's colour and sync channels). */
+export type ScopeTrace = { id: string; label: string; color: string; chain: OutputChain; valid: boolean; audio?: boolean; optional?: boolean }
 
 /** The latest audio of a trace's panel, or null (no audio graph, or the audio context is suspended). */
 export type ReadAudio = (id: string) => ScopeAudio | null
@@ -508,6 +509,9 @@ export function ScopePanel({ driver, traces, pixels, signal, foreign, onCursor, 
 }) {
   /** Traces switched off in the left menu. */
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
+  /** Optional traces switched on in the left menu. */
+  const [enabled, setEnabled] = useState<ReadonlySet<string>>(new Set())
+  const isOn = (trace: ScopeTrace) => (trace.optional ? enabled.has(trace.id) : !hidden.has(trace.id))
   /** Left menu "Show": the video traces, and the audio band under the video. */
   const [showVideo, setShowVideo] = useState(true)
   const [showAudio, setShowAudio] = useState(false)
@@ -531,10 +535,11 @@ export function ScopePanel({ driver, traces, pixels, signal, foreign, onCursor, 
     return () => window.removeEventListener('keydown', onKey)
   }, [maximized])
 
-  const shown = useMemo(() => traces.filter((trace) => trace.valid && !hidden.has(trace.id)), [traces, hidden])
-  const toggle = (id: string, on: boolean) => setHidden((current) => {
+  const shown = useMemo(() => traces.filter((trace) => trace.valid && (trace.optional ? enabled.has(trace.id) : !hidden.has(trace.id))), [traces, hidden, enabled])
+  const toggle = (trace: ScopeTrace, on: boolean) => (trace.optional ? setEnabled : setHidden)((current) => {
+    const { id } = trace
     const next = new Set(current)
-    if (on) next.delete(id); else next.add(id)
+    if (on === Boolean(trace.optional)) next.add(id); else next.delete(id)
     return next
   })
   const hasAudio = readAudio !== null && traces.some((trace) => trace.audio)
@@ -578,7 +583,7 @@ export function ScopePanel({ driver, traces, pixels, signal, foreign, onCursor, 
         <div className="tab-group">
           <span>Traces</span>
           {traces.map((trace) => <label className="check" key={trace.id} title={trace.valid ? undefined : 'No valid video yet'}>
-            <input type="checkbox" checked={!hidden.has(trace.id)} onChange={(event) => toggle(trace.id, event.target.checked)} />
+            <input type="checkbox" checked={isOn(trace)} onChange={(event) => toggle(trace, event.target.checked)} />
             <i style={{ background: trace.color }} />{trace.label}
           </label>)}
         </div>

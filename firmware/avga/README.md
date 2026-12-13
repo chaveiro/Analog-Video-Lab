@@ -26,22 +26,23 @@ are not fed to the Source TV or to composite-TV screens.
 No build tool is supplied for these images. The HEX files are kept as received. The Mario HEX is
 `SuperMario/AVR_Mario/bin/AVGA_demo.hex`; the path `SuperMario/AVR_Mario` is its source folder, not a HEX file.
 
-Pacman controls: arrows move, right Shift inserts a coin, Enter starts. SuperMario controls: arrows move, Z fires,
-right Shift starts.
+Keys (both programs): arrows move, Z is fire (A), right Shift is select.
 
 In the emulator the tutorial shows its alignment screen (four corner crosses, "Please, adjust XPOS, YPOS to fit!").
 SuperMario shows a red, then black intro for about 1.5 s, then its title screen
 ("PRESS ANY KEY TO START"). Pacman, with erased EEPROM, prints `EEPROM FAIL` on its first boot (it then writes its
 magic word and resets the high scores, `pacman/misc.c`) and waits for any key. The buttons are PC0–PC5 to GND (the article's board has six, from an old AT
 keyboard); each program's assignment comes from its source (`SuperMario/AVR_Mario/input.h`,
-`Pacman/pacman-1.0/pacman/misc.h`). Every image also plays sound on PD3 (OC2B), which the board definition does not
-model.
+`Pacman/pacman-1.0/pacman/misc.h`).
 
-**Pacman 2 is registered but incompatible with this AVGA board.** Its target is inferred as ATmega16 from its I/O
-behavior: it drives the pixels on PORTA, PD4 (OC1B sync) and PD7 (OC2 sound), as the ATmega16 "AVRmario" board of
-`SuperMario/config_hw.h` does, not this board's PD4–PD7 RGBI DAC and PB2 sync. It
-therefore has no usable sync or picture on this board. Its PC0–PC5 inputs are mapped to the same virtual buttons as
-Pacman, based on the input-port behavior; it is not presented as a working AVGA program.
+`Pacman/pacman2.hex` is in the folder but not registered: its target is inferred as ATmega16 from its I/O behaviour
+(pixels on PORTA, PD4 OC1B sync, PD7 OC2 sound, as the "AVRmario" board of `SuperMario/config_hw.h`), not this board's
+PD4–PD7 RGBI DAC and PB2 sync, so it has no usable sync or picture here.
+
+Sound: Pacman and SuperMario play a square wave from Timer2 OC2B on PD3 (CTC, TOP = OCR2A, toggle on OCR2B). The lab
+models it through the `r2rDac-phasor` audio driver (the pin is its MSB `audioDac5`; see the board README), so clicking an
+AVGA screen (or its speaker button) plays it, as for any board that makes its own sound. The tutorial never starts
+Timer2 (its PD3 writes are pixel data) and stays silent.
 
 ## Manifest
 
@@ -49,14 +50,12 @@ Pacman, based on the input-port behavior; it is not presented as a working AVGA 
 |---|---|---|---|---|
 | Tutorial | `avga` | ATmega168 / 25 MHz | VGA 640x480@60 Hz, RGB + H / V sync | `AVGA/AVGA_release_022/bin/tutorial.hex` |
 | Pacman | `avga` | ATmega168 / 19.6608 MHz | PAL, RGB + sync | `Pacman/pacman.hex` |
-| Pacman 2 (incompatible) | `avga` | ATmega16 / 16 MHz | Undetermined; incompatible pinout; PC0–PC5 mapped like Pacman | `Pacman/pacman2.hex` |
 | SuperMario | `avga` | ATmega168 / 19.6608 MHz | PAL, RGB + sync | `SuperMario/AVR_Mario/bin/AVGA_demo.hex` |
 
-All four use `input: none`, each is assigned its own screen (`tv1`–`tv4`), and each has erased EEPROM (`eeprom: null`).
-All three working images map `PB2` to `sync` and `PD4`–`PD7` to `rgbBlue`, `rgbGreen`, `rgbRed` and
+All three use `input: none`, each has its own screen (`tv1`, `tv2`, `tv4`), and each has erased EEPROM (`eeprom: null`).
+All map `PB2` to `sync` and `PD4`–`PD7` to `rgbBlue`, `rgbGreen`, `rgbRed` and
 `rgbIntensity`; the tutorial also maps `PB1` to `vsync` (VGA vertical sync; the PAL images make composite sync on PB2
-alone). Pacman maps `PC0`–`PC5` to right, left, up, down, select (coin) and start. SuperMario maps them to select, A
-(fire), left, up, down and right. The board names the buttons after SuperMario's `input.h` (PC0 `buttonSpare`, PC1
-`buttonFire`, PC2 `buttonLeft`, PC3 `buttonUp`, PC4 `buttonDown`, PC5 `buttonRight`); each keymap follows its own
-program's source, so Pacman's Right control presses PC0 (`buttonSpare`). Pacman 2 maps PC0–PC5 to these buttons and to the
-same controls as Pacman; its video output remains incompatible with the AVGA schematic.
+alone). Pacman and SuperMario map `PC0`–`PC5` to select, A (fire), left, up, down and right (keys: right Shift, Z, the
+arrows); the board names the buttons after SuperMario's `input.h` (PC0 `buttonSpare`, PC1 `buttonFire`, PC2
+`buttonLeft`, PC3 `buttonUp`, PC4 `buttonDown`, PC5 `buttonRight`), and each keymap is the program's own assignment. Both also
+map `PD3` to `audioDac5` (Timer2 OC2B sound, `r2rDac-phasor`); the tutorial leaves it unused.

@@ -1,9 +1,10 @@
-import { isAvgaRgbOutput, OUTPUT } from '../../board/boardOutput'
+import { isAvgaRgbOutput } from '../../board/avgaOutput'
+import { OUTPUT } from '../../board/boardOutput'
 import { switchIndexAt, type OutputChain, type OutputTimeline } from '../../board/outputTimeline'
 import type { ColorMode, DisplayMode, FrameContext, ReceiverLock, SourceInput, TvDecoding, VideoStandardDriver } from '../videoDriver'
+import { palDriver } from '../pal/palDriver'
+import { FRAME_CYCLES, avgaPalCompatible, SYNC_BITS, TICKS_PER_SECOND, median, orderedTimeline, syncCandidate, syncPulses, type OrderedTimeline, type SyncCandidate } from './avgaSync'
 
-const TICKS_PER_SECOND = 10_000_000
-const FRAME_CYCLES = 400_000
 const WIDTH = 640
 const HEIGHT = 480
 // Raster sizes of the common PC / PAL modes: the monitor measures the active lines and takes the nearest one.
@@ -17,78 +18,6 @@ const MODES = [
   { width: 768, height: 576 },
 ] as const
 const RGB_MASK = 0xf0
-const SYNC_BITS = [1, 2] as const
-
-type Pulse = { start: number; width: number }
-type SyncCandidate = { bit: number; pulses: Pulse[]; period: number; width: number }
-type OrderedTimeline = Pick<OutputTimeline, 'at' | 'codes' | 'levels'>
-
-const median = (values: readonly number[]) => {
-  if (!values.length) return 0
-  const sorted = [...values].sort((a, b) => a - b)
-  const middle = sorted.length >> 1
-  return sorted.length & 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
-}
-
-function orderedTimeline(timeline: OutputTimeline): OrderedTimeline {
-  const { at, codes } = timeline
-  if (!codes.length) return { at, codes, levels: timeline.levels }
-
-  const seam = timeline.seam ?? FRAME_CYCLES
-  const before = switchIndexAt(at, seam)
-  const firstIndex = before < 0 ? codes.length - 1 : before
-  let count = 1
-  for (let index = before + 1; index < at.length; index++) count++
-  for (let index = 0; index < at.length && at[index] < seam; index++) count++
-
-  const orderedAt = new Float64Array(count)
-  const orderedCodes = new Uint8Array(count)
-  const orderedLevels = new Float32Array(count)
-  let destination = 0
-  const append = (time: number, index: number) => {
-    orderedAt[destination] = time
-    orderedCodes[destination] = codes[index]
-    orderedLevels[destination] = timeline.levels[index]
-    destination++
-  }
-
-  append(seam - FRAME_CYCLES, firstIndex)
-  for (let index = before + 1; index < at.length; index++) append(at[index] - FRAME_CYCLES, index)
-  for (let index = 0; index < at.length && at[index] < seam; index++) append(at[index], index)
-  return { at: orderedAt, codes: orderedCodes, levels: orderedLevels }
-}
-
-function syncPulses(timeline: OrderedTimeline, bit: number): Pulse[] {
-  const { at, codes } = timeline
-  if (!codes.length) return []
-  const pulses: Pulse[] = []
-  let high = (codes[0] & bit) !== 0
-  let start = 0
-  let low = false
-  for (let index = 1; index < codes.length; index++) {
-    const nextHigh = (codes[index] & bit) !== 0
-    if (high && !nextHigh) {
-      start = at[index]
-      low = true
-    } else if (!high && nextHigh && low) {
-      const width = at[index] - start
-      if (width > 0) pulses.push({ start, width })
-      low = false
-    }
-    high = nextHigh
-  }
-  return pulses
-}
-
-function syncCandidate(timeline: OrderedTimeline, bit: number): SyncCandidate | null {
-  const pulses = syncPulses(timeline, bit)
-  const periods = pulses.slice(1).map((pulse, index) => pulse.start - pulses[index].start).filter((period) => period > 0)
-  const period = median(periods)
-  const width = median(pulses.map((pulse) => pulse.width))
-  return pulses.length >= 3 && period >= 50 && period <= 2000 && width > 0
-    ? { bit, pulses, period, width }
-    : null
-}
 
 function rgbTimeline(chain: OutputChain): OutputTimeline | null {
   const timeline = chain[chain.length - 1]
@@ -161,8 +90,11 @@ function drawMonitorFrame(ctx: FrameContext, timeline: OutputTimeline): Receiver
   // Lines are counted in line-sync pulses from the field's vertical sync, as the firmware counts them: interlaced
   // fields put their vertical sync half a line off the line grid, and a line found by time alone would move by a line
   // from one field to the next. Composite sync has about 5 lines of broad and equalizing pulses (other widths) first.
+  // A pulse half a line after the previous one is the odd field's offset line, not a line of the picture: counting it
+  // would move that field's picture down a line.
   const lineSyncs = horizontal.pulses
-    .filter((pulse) => pulse.width >= horizontal.width * 0.7 && pulse.width <= horizontal.width * 1.5)
+    .filter((pulse, index, all) => pulse.width >= horizontal.width * 0.7 && pulse.width <= horizontal.width * 1.5
+      && (index === 0 || pulse.start - all[index - 1].start >= period * 0.75))
     .map((pulse) => pulse.start)
   let firstSync = 0
   while (firstSync < lineSyncs.length && lineSyncs[firstSync] < fieldStart) firstSync++
@@ -216,13 +148,23 @@ export const avgaDriver: VideoStandardDriver = {
     if (u < 0 || u > 1) return null
     return { x: u, y: displayMode === 'tv' ? (line - 23) / 576 : (line - 1) / 625 }
   },
-  drawFrame(ctx, chain, _source: SourceInput, _displayMode: DisplayMode, _colorMode: ColorMode, _key: string, _decoding?: TvDecoding) {
+  compositeView: palDriver,
+  drawFrame(ctx, chain, source: SourceInput, displayMode: DisplayMode, colorMode: ColorMode, key: string, decoding?: TvDecoding) {
     const timeline = rgbTimeline(chain)
     if (!timeline) {
       black(ctx)
       return { vertical: false, notes: ['This monitor accepts AVGA RGB and sync, not PAL composite video.'] }
     }
-    return drawMonitorFrame(ctx, timeline)
+    const compositeView = avgaPalCompatible(timeline, palDriver.lineCycles)
+    if (displayMode === 'raw' && compositeView) {
+      // The raw signal is the composite view's (every line of the PAL-timed luma and sync).
+      ctx.canvas.width = palDriver.rasterWidth
+      ctx.canvas.height = palDriver.rasterHeight
+      const lock = palDriver.drawFrame(ctx, chain, source, displayMode, colorMode, key, decoding)
+      // The raw view has no lock of its own, but the Raw / TV toggle must stay.
+      return { vertical: true, notes: [], ...lock, compositeView }
+    }
+    return { ...drawMonitorFrame(ctx, timeline), compositeView }
   },
 }
 

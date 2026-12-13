@@ -4,6 +4,7 @@ import { DEFAULT_UI_RATE, uiRateFps, uiRateOf, type UiRate } from '../lab/uiRate
 import { foreignSource } from '../drivers/video/foreignSource'
 import { DEFAULT_VIDEO_DRIVER, videoDriverFor } from '../drivers/video/videoDrivers'
 import { isCompositeDriver } from '../drivers/video/videoDriver'
+import { AVGA_CHANNELS, avgaChannelChain } from '../drivers/video/avga/avgaChannels'
 import { chainTimelines, generatedPath, SOURCE } from '../lab/labConfig'
 import { DEFAULT_FIRMWARE, firmwareEntry } from '../lab/manifests'
 import { useLabRuntime } from '../lab/useLabRuntime'
@@ -117,6 +118,8 @@ function App() {
    *  screens, the scope and the UI refresh rate use it. */
   const driverName = loaded?.lab.videoDriver ?? sourceView.encoder ?? DEFAULT_VIDEO_DRIVER
   const driver = videoDriverFor(driverName)
+  /** The scope's standard: the lab's, or the composite view of a standard without one (AVGA's PAL-compatible output). */
+  const scopeDriver = isCompositeDriver(driver) ? driver : driver.compositeView
   /** The source's standard: the Source TV encoder's (chosen on its own; the boards get its signal whatever their
    *  standard), else the boards' (signal model). The source is sampled on its raster. */
   const sourceDriverName = sourceView.encoder ?? driverName
@@ -228,15 +231,25 @@ function App() {
    *  signal of every TV screen (the mux chain from the source to it); none while the scope is closed. */
   const traces = useMemo((): ScopeTrace[] => scopeOpen ? [
     ...(sourceActive ? [{ id: SOURCE, label: 'Source TV', color: '#dce7e4', chain: [], valid: true, audio: sourceVideo !== null }] : []),
-    ...screens.map((program, index) => ({
-      id: program.id,
-      label: program.title,
-      color: TRACE_COLORS[index % TRACE_COLORS.length],
-      chain: chainTimelines(snapshot, program, driverName),
-      valid: snapshot?.boards[program.id]?.valid ?? false,
-      audio: (sourceVideo !== null || makesSoundPath(loaded?.lab, program)) && withAudio.has(program.id),
-    })),
-  ] : [], [scopeOpen, sourceActive, screens, snapshot, sourceVideo, withAudio, loaded?.lab, driverName])
+    ...screens.flatMap((program, index) => {
+      const chain = chainTimelines(snapshot, program, driverName)
+      const valid = snapshot?.boards[program.id]?.valid ?? false
+      const levels = scopeDriver?.composite.levels
+      // An AVGA program also has its RGB and sync channels (switched on in the scope's menu).
+      const channels = levels ? AVGA_CHANNELS.flatMap((channel) => {
+        const channelChain = avgaChannelChain(chain, channel.id, levels)
+        return channelChain ? [{ id: `${program.id}:${channel.id}`, label: `${program.title} ${channel.label}`, color: channel.color, chain: channelChain, valid, optional: true }] : []
+      }) : []
+      return [{
+        id: program.id,
+        label: program.title,
+        color: TRACE_COLORS[index % TRACE_COLORS.length],
+        chain,
+        valid,
+        audio: (sourceVideo !== null || makesSoundPath(loaded?.lab, program)) && withAudio.has(program.id),
+      }, ...channels]
+    }),
+  ] : [], [scopeOpen, sourceActive, screens, snapshot, sourceVideo, withAudio, loaded?.lab, driverName, scopeDriver])
 
   const menuItems: MenuItem[] = [
     { label: 'Firmware Loader', icon: <ChipIcon mark="load" className="menu-icon" />, checked: firmwareOpen, onSelect: () => setFirmwareOpen((open) => !open) },
@@ -290,8 +303,8 @@ function App() {
       lab={loaded?.lab ?? null} driver={driver} snapshot={snapshot} running={running} onToggle={lab.toggle} onReset={lab.reset}
       uiRate={uiRate} onUiRateChange={setUiRate} droppedFrames={lab.droppedFrames} onCpuStats={setCpuStats} />,
 
-    scope: scopeOpen && isCompositeDriver(driver) && <ScopePanel key="scope" {...chrome('scope', 'page-panel scope-panel', () => { setScopeOpen(false); setScopeCursor(null) })}
-      driver={driver} traces={traces} pixels={sourcePixels} signal={sourceSignal} foreign={foreign} onCursor={setScopeCursor} readAudio={readAudio} onShowAudio={setScopeAudio} />,
+    scope: scopeOpen && scopeDriver && <ScopePanel key="scope" {...chrome('scope', 'page-panel scope-panel', () => { setScopeOpen(false); setScopeCursor(null) })}
+      driver={scopeDriver} traces={traces} pixels={sourcePixels} signal={sourceSignal} foreign={foreign} onCursor={setScopeCursor} readAudio={readAudio} onShowAudio={setScopeAudio} />,
   }
   /** The gap before shown section `slot`: a line shows where the dragged section can go. */
   const dropSlotLine = (slot: number) => <div key={`slot-${slot}`} aria-hidden="true" {...sections.dropSlotProps(slot)} />

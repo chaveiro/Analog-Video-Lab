@@ -1,3 +1,4 @@
+import { isAvgaRgbOutput } from '../../board/avgaOutput'
 import { OUTPUT, fixedVoltage, isFixedOutput, isInvertingOutput, mirroredVoltage, type OutputCode } from '../../board/boardOutput'
 import { chainOutputAt, type OutputChain } from '../../board/outputTimeline'
 import { clamp } from '../../../core/math'
@@ -73,7 +74,7 @@ export function createCompositeSignal(timing: CompositeTiming, raster: Composite
   function stageSample(input: SignalSample, code: OutputCode, level: number, u: number): SignalSample {
     if (isFixedOutput(code)) {
       const voltage = fixedVoltage(code, level, levels)
-      return code === OUTPUT.sync ? sample('sync-tip', 'sync', voltage) : sample(lineZone(u), code === OUTPUT.black ? 'black' : dcLevel(voltage), voltage)
+      return code === OUTPUT.sync || (isAvgaRgbOutput(code) && voltage === levels.syncTip) ? sample('sync-tip', 'sync', voltage) : sample(lineZone(u), code === OUTPUT.black ? 'black' : dcLevel(voltage), voltage)
     }
     if (!isInvertingOutput(code)) return input
     return sample(input.zone, INVERTED_LEVEL[input.level], mirroredVoltage(input.voltage, levels))

@@ -53,8 +53,8 @@ A `firmware.json` / `board.json` pair runs with no code change when it only uses
 | firmware.json `input` | `source` (the Source TV picture), `none` (the board makes its own video), `tv1`..`tv5` (the program driving that screen), another program's id | `lab/labConfig.ts` |
 | firmware.json `output` | `tv1`..`tv5`, one per program, 1–5 programs | `lab/labConfig.ts` |
 | board.json `boardDriver` | `mux-4051` (select lines pick one of the `mux` inputs), `dac-phasor` (PORTD nibble DACs alternated by Timer1; makes its own composite), `dac-avr-ntsc` (PORTA-direction luma ladder and ring-counter colour phases, OC1A sync; makes its own composite), `dac-avga` (RGBI resistor DAC, `sync` and `vsync` outputs), `resistor-sum` (pins through their series resistors `ohms` into 75R; makes its own composite) | `drivers/board/boardDrivers.ts` |
-| board.json `videoDriver` | `pal`, `ntsc` (NTSC-M: the AVR NTSC board), `avga` (RGB monitor with sync timing detection, no composite decoder); `vga` is named but not implemented yet (a board naming it cannot load) | `drivers/video/videoDrivers.ts` |
-| board.json `audioDriver` | `none`, `spectralInversion-cv11`, `spectralInversion-v6`, `r2rDac-phasor` (makes its own sound) | `drivers/audio/audioDrivers.ts` |
+| board.json `videoDriver` | `pal`, `ntsc` (NTSC-M: the AVR NTSC board), `avga` (RGB monitor that recovers line / field timing and the resolution from the sync pins; PAL-timed images also have a luma-only composite view, see below); `vga` is named but not implemented yet (a board naming it cannot load) | `drivers/video/videoDrivers.ts` |
+| board.json `audioDriver` | `none`, `spectralInversion-cv11`, `spectralInversion-v6`, `r2rDac-phasor` (makes its own sound: Phasor, AVR TV Game, AVGA) | `drivers/audio/audioDrivers.ts` |
 | board.json `keymapDriver` | `none` (default), `buttons-to-gnd` (push-to-make buttons to GND, signals `button<Name>`) | `drivers/keymap/keymapDrivers.ts` |
 | firmware.json `keymap` / `keys` | ports of the board's buttons → joystick controls `up`, `down`, `left`, `right`, `a`, `b`, `start`, `select`; a control's key as a `KeyboardEvent.code` | `drivers/keymap/keymapDriver.ts` |
 | board.json mux input `signal` | `video`, `black`, `invertedBurst`, `invertedVideo`, `sync`, `levelDac` (+ `dac`) | `drivers/board/mux4051.ts` (output codes: `drivers/board/boardOutput.ts`) |
@@ -150,7 +150,7 @@ Load Firmware):
   reload with **Auto-start emulators** the same panel (e.g. *Decoded*) is
   heard again (browsers keep audio paused until the first click on the page; while a screen should be heard, a
   pulsing **🔇 Click to enable sound** button in the toolbar, left of the run button, shows it until any click or key press on the page). ☰ **Sound** stays the master switch (switching a panel's audio on
-  turns it on). Boards without audio (V41,
+  turns it on); clicking the screen of a muted panel unmutes it too (the others mute; only the button mutes). Boards without audio (V41,
   overlay) shows no button and the Source TV is always heard (also after an audio firmware muted it).
 - Per panel: **TV / Raw** (visible picture, or all 625 lines including sync, burst and VBI, interlaced) and
   **Color / B&W**; on a TV screen whose signal a board makes (a generator board on its path: Phasor, AVR NTSC, AVR TV
@@ -816,6 +816,7 @@ of its MCU profile (`emulator/mcu.ts`, keyed by firmware.json `mcu`: AT90S1200, 
 | EEPROM | Profile size (64 / 512 bytes) via `EEAR` (`EEARH` on the ATmega88 / ATmega16 / ATmega168) / `EECR` / `EEDR`; a read stalls the CPU 4 cycles. |
 | Timer0 | Counts at CK when its clock select = 1; overflow raises the overflow interrupt; in CTC mode (ATmega88 `TCCR0A` WGM = 2, ATmega16 `TCCR0` WGM01) it counts 0..`OCR0A` and raises the compare-match interrupt as it clears. A `TCNT0` write wins over the count of the writing instruction. |
 | Timer1 | ATmega88 / ATmega16 / ATmega168: fast PWM modes 14 / 15 at CK give the OC1A / OC1B waveforms (period, high time, inversion, phase) from the registers (16-bit writes through TEMP); a `TCNT1` write sets the phase from the end of the store; an `ICR1` write keeps the count; OCR1A / OCR1B written while the PWM runs take effect at BOTTOM (double buffered). Normal mode (0) and CTC (4, TOP = OCR1A written at once, the count goes on) count too, with no pin outputs; a `TCCR1B` write switching between them keeps the count, and `TCNT1` reads give it (the AVR TV Game's jitter correction). Where the profile lists them (ATmega16, ATmega168), the compare-A / B and overflow interrupts are raised at their cycle (no overflow in CTC): the next Timer1 event (an enabled interrupt, a buffered value, an edge of a pin the board driver follows) is scheduled and handled once the CPU reaches it. No per-cycle work: board drivers read the waveform. |
+| Timer2 | Only the OC2B pin as a sound source, where a board's audio driver reads that pin (profile `timer2`, ATmega88 / 168: AVGA PD3): CTC (WGM 2, TOP = OCR2A) with OC2B toggling at OCR2B (COM2B = 1) while DDRD makes it an output, prescaler 1 / 8 / 32 / 64 / 128 / 256 / 1024 from the CS bits; the toggles are recorded at their exact times as the audio control (periods under 64 cycles are not sound). PORT writes to that pin are not sound. No Timer2 interrupts, counter reads or other modes. |
 | Interrupts | 4-cycle response (avr8js charges 2, 2 added); one more instruction runs after `SEI` / `RETI`. |
 | Sleep | Where the profile has it (ATmega16 `MCUCR.SE`, ATmega168 `SMCR.SE`): `SLEEP` halts the CPU (idle) while the timers run on, in steps up to the next timer event; an interrupt wakes it 4 cycles later (then the 4-cycle response). |
 | Hardware stack | AT90S1200: profile depth (3 return addresses); a 4th `RCALL` / interrupt drops the oldest (counted as overflow). |
@@ -857,10 +858,10 @@ drivers by the board.json `audioDriver` name (`none` = no audio switching):
   (IC6A) copy into the R39 / C23 low-pass (one copy always connected, no hold); SOM_DIR sends that (mono, both
   outputs) or the direct SCART audio (stereo). The IC6B stage (gain 25 as drawn) is not modelled.
 - `rcCharge.ts`: the RC charge both use, integrated exactly between control changes.
-- `r2rDac-phasor.ts` (driver `r2rDac-phasor`; Phasor, AVR TV Game): a *generator* (`generator: true`): the 6-bit PORTC DAC
+- `r2rDac-phasor.ts` (driver `r2rDac-phasor`; Phasor, AVR TV Game, AVGA): a *generator* (`generator: true`): the 6-bit PORTC DAC
   (`audioDac0`..`5` as six control bits, VCC · n / 64) through the 10 µF coupling capacitor (a 1.4 Hz high-pass
   into an assumed 10K input); it ignores its input, the DAC's full range is ±1. The AVR TV Game's added 5-bit
-  ladder (PB1–PB5) is its upper five bits, `audioDac1`..`5`, with `audioDac0` not wired: VCC · n / 32.
+  ladder (PB1–PB5) is its upper five bits, `audioDac1`..`5`, with `audioDac0` not wired: VCC · n / 32. AVGA wires only PD3 (Timer2 OC2B, `audioDac5`, the MSB): a 0 / 2.5 V square wave.
 
 Each board snapshot carries its audio driver's controls over the
 frame (`BoardSnapshot.audio`, one
@@ -955,8 +956,16 @@ for PAL: the composite receiver clamps on the back porch (blanking) and adds the
 black, and counts picture lines from the line its field sync starts on (PAL 1, NTSC 4); its burst search window
 ends where the picture starts (NTSC's back porch is shorter than the 5 µs window). The AVR NTSC board runs on it, and
 the Source TV's **NTSC** encoder makes it from any source. AVGA uses a separate `VideoStandardDriver`: packed RGB is
-sampled directly while horizontal and vertical timing are recovered from its sync outputs; the composite TVs reject
-that output rather than interpreting it as PAL or NTSC. `vga/vgaDriver.ts` remains a placeholder (named, not implemented):
+sampled directly while horizontal and vertical timing are recovered from its sync outputs. The raster follows the
+measured lines (the nearest standard height, the width from the line time: 384×288 for the PAL images, 640×480 for the
+VGA tutorial) and the detected format is the screen's label (`ReceiverLock.format`). A VGA signal is rejected by the composite
+TVs ("not a PAL or NTSC composite signal"), but a PAL-timed one (64 µs lines, within 3 %) is also a composite signal: its
+luma (the RGBI levels, `avgaOutput.ts`; no colour subcarrier) can be chained to a PAL board or the overlay, read in the scope
+and seen on the screen's **Raw** view (`ReceiverLock.compositeView` shows the TV / Raw button only then). Its line is 64.04
+µs, not 64.00, so the composite stage is retimed (`avgaRetimed`: the time axis scaled about the seam so the frame buffer's
+unavoidable hole is not in the middle of the vertical sync) before a receiver lays its lines on a fixed grid. The monitor does
+not count the extra half-line pulse of the second field as a picture line. The scope can add the R, G, B, sync and
+vertical-sync pins as optional traces. `vga/vgaDriver.ts` remains a placeholder (named, not implemented):
 VGA (RGB + H / V sync) needs a board output with several channels, its own renderer and scope channels.
 
 | Item | Value (ITU-R BT.1700 Part B, 625 PAL: [docs/BT.1700 PAL Specification.pdf](../docs/BT.1700%20PAL%20Specification.pdf)) |
@@ -1180,6 +1189,8 @@ web/
    │  │  ├─ outputTimeline.ts output timelines / chains and their lookups
    │  │  ├─ mux4051.ts       4051 boards: mux input names, select lines → output code / DC level, board inputs
    │  │  ├─ dacPhasor.ts     Phasor: PORTD nibble DACs alternated by Timer1 OC1A / OC1B
+   │  │  ├─ dacAvga.ts       AVGA: RGBI resistor DAC and the sync pins as raw RGB output codes
+   │  │  ├─ avgaOutput.ts    AVGA output vocabulary (code, luma of the RGBI levels, voltage as composite)
    │  │  ├─ dacAvrNtsc.ts    AVR NTSC: luma ladder, ring-counter colour phases gated by DDRA, OC1A sync (level waves)
    │  │  ├─ resistorSum.ts   AVR TV Game: pins through their series resistors (board.json ohms) into 75R
    │  │  └─ boardDrivers.ts  registry
@@ -1191,6 +1202,8 @@ web/
    │  │  │                   lock, mux renderer, model and exact receivers)
    │  │  ├─ pal/             palStandard.ts (every PAL number), palDriver.ts
    │  │  ├─ ntsc/            ntscStandard.ts (every NTSC-M number), ntscDriver.ts
+   │  │  ├─ avga/            avgaDriver.ts (RGB monitor, multiscan raster, format label, Raw view), avgaSync.ts (sync pulses,
+   │  │  │                   PAL-compatibility, retiming for the composite view), avgaChannels.ts (R/G/B/sync scope traces)
    │  │  └─ vga/             placeholder (not implemented)
    │  ├─ audio/
    │  │  ├─ audioDriver.ts   audio driver contract

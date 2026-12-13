@@ -2,13 +2,16 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { audioDriverNamed } from '../src/drivers/audio/audioDrivers.ts'
-import { isAvgaRgbOutput, OUTPUT } from '../src/drivers/board/boardOutput.ts'
+import { isAvgaRgbOutput } from '../src/drivers/board/avgaOutput.ts'
+import { OUTPUT } from '../src/drivers/board/boardOutput.ts'
+import { controlIndex } from '../src/drivers/keymap/keymapDriver.ts'
 import { mcuProfile } from '../src/emulator/mcu.ts'
 import { createLabRuntime, type RuntimeProgram } from '../src/runtime/labRuntime.ts'
 import { boardWiring } from '../src/lab/wiring.ts'
 import { NO_SOURCE } from '../src/drivers/video/videoDriver.ts'
 import { avgaDriver } from '../src/drivers/video/avga/avgaDriver.ts'
 import { palDriver } from '../src/drivers/video/pal/palDriver.ts'
+import { avgaChannelChain } from '../src/drivers/video/avga/avgaChannels.ts'
 
 const ROOT = join(import.meta.dirname, '..', '..')
 const firmware = JSON.parse(readFileSync(join(ROOT, 'firmware/avga/firmware.json'), 'utf8'))
@@ -29,6 +32,8 @@ function canvas() {
   }
 }
 
+const runtimes: Record<string, ReturnType<typeof createLabRuntime>> = {}
+const timelines: Record<string, ReturnType<ReturnType<typeof createLabRuntime>['snapshot']>['boards'][string]['timeline']> = {}
 for (const entry of firmware.firmware) {
   const mcu = mcuProfile(entry.mcu)
   assert.ok(mcu, `${entry.id}: MCU profile exists`)
@@ -43,10 +48,13 @@ for (const entry of firmware.firmware) {
     startPhase: 0,
     chain: [],
     videoDriver: 'avga',
+    keymap: Object.entries(entry.keymap ?? {}).map(([port, control]) => ({ port: port[1], bit: Number(port[2]), control: controlIndex(control as string) })),
   }
   const runtime = createLabRuntime([program], avgaDriver)
+  runtimes[entry.id] = runtime
   runtime.step(avgaDriver.frameCycles, NO_SOURCE)
   const timeline = runtime.snapshot().boards[entry.id].timeline
+  timelines[entry.id] = timeline
   const target = canvas()
   const lock = avgaDriver.drawFrame(target.context, [timeline], NO_SOURCE, 'tv', 'color', entry.id)
   assert.ok(timeline.codes.some(isAvgaRgbOutput), `${entry.id}: emits AVGA RGB`)
@@ -136,3 +144,67 @@ const palCanvas = canvas()
 const rejected = palDriver.drawFrame(palCanvas.context, [incompatible], NO_SOURCE, 'tv', 'color', 'avga-on-pal')
 assert.equal(rejected?.vertical, false)
 assert.match(rejected?.notes.join(' ') ?? '', /not a PAL or NTSC composite signal/)
+
+// PAL-compatible sync (the 64 us images) is also a composite signal: luma on PAL screens, raw view and scope; the VGA
+// tutorial is not.
+for (const [id, compatible] of [['avga-pacman', true], ['avga-super-mario', true], ['avga-tutorial', false]] as const) {
+  const view = canvas()
+  const lock = palDriver.drawFrame(view.context, [timelines[id]], NO_SOURCE, 'tv', 'bw', `pal-${id}`, 'exact')
+  assert.equal(lock?.vertical, compatible, `${id}: PAL screen lock`)
+  // Mario is still on its black start screen after one frame.
+  if (id === 'avga-pacman') assert.equal(new Set(view.pixels()).size > 8, true, `${id}: PAL screen shows the picture`)
+  if (!compatible) assert.match(lock?.notes.join(' ') ?? '', /not a PAL or NTSC composite signal/)
+}
+const syncLevel = palDriver.composite.signalAt([timelines['avga-pacman']], 1, 0.03, null, 'model').voltage
+assert.ok(syncLevel < 0.1 || syncLevel > 0.2, 'scope reads AVGA composite voltages')
+const levels = palDriver.composite.levels
+const green = avgaChannelChain([timelines['avga-pacman']], 'green', levels)
+assert.ok(green && green[0].levels.every((volts) => volts >= levels.black - 1e-6 && volts <= levels.peakWhite + 1e-6), 'channel trace on the picture scale')
+assert.equal(avgaChannelChain([incompatible], 'red', levels)?.length, 1)
+assert.equal(avgaChannelChain([{ at: new Float64Array(0), codes: new Uint8Array(0), levels: new Float32Array(0) }], 'red', levels), null)
+
+// The picture neither hops a line (the odd field's offset line is not a picture line) nor loses the PAL vertical lock
+// (the retimed frame's hole sits at the buffer's seam) whichever frame position the snapshot ends at.
+for (const id of ['avga-pacman', 'avga-super-mario']) {
+  const runtime = runtimes[id]
+  for (let frame = 0; frame < 150; frame++) runtime.step(avgaDriver.frameCycles, NO_SOURCE)
+  const firstRows = new Set<number>()
+  for (let snapshot = 0; snapshot < 10; snapshot++) {
+    runtime.step(avgaDriver.frameCycles * 0.37, NO_SOURCE)
+    const timeline = runtime.snapshot().boards[id].timeline
+    const monitor = canvas()
+    avgaDriver.drawFrame(monitor.context, [timeline], NO_SOURCE, 'tv', 'color', `${id}-hop`)
+    const { width, height } = monitor.context.canvas
+    const pixels = monitor.pixels()
+    let first = 0
+    while (first < height && pixels.subarray(first * width * 4, (first + 1) * width * 4).every((value, index) => index % 4 === 3 || value === 0)) first++
+    firstRows.add(first)
+    const view = canvas()
+    assert.equal(palDriver.drawFrame(view.context, [timeline], NO_SOURCE, 'tv', 'bw', `${id}-seam`, 'exact')?.vertical, true, `${id}: PAL lock at snapshot ${snapshot}`)
+  }
+  assert.equal(firstRows.size, 1, `${id}: first picture row does not hop (${[...firstRows]})`)
+}
+
+// Sound: Timer2 OC2B (PD3) is a square wave on the audio control; the tutorial never starts it (its PORTD writes to PD3
+// are video data, not sound). Coin / start presses make Pacman and Mario play tones (a melody: the median note lands in the audible range).
+for (const [id, plays] of [['avga-pacman', true], ['avga-super-mario', true], ['avga-tutorial', false]] as const) {
+  const runtime = runtimes[id]
+  const select = 1 << controlIndex('select')
+  const fire = 1 << controlIndex('a')
+  let events = 0
+  let period = 0
+  for (let frame = 0; frame < 300; frame++) {
+    runtime.setControls(frame >= 100 && frame < 110 ? select : frame >= 150 && frame < 160 ? fire : frame >= 200 && frame < 210 ? select | fire : 0)
+    runtime.step(avgaDriver.frameCycles, NO_SOURCE)
+    if (frame % 10 !== 9) continue
+    const audio = runtime.snapshot().boards[id].audio
+    if (audio && audio.at.length > events) {
+      events = audio.at.length
+      const rises = Array.from(audio.at).filter((_, index) => audio.values[index] && !audio.values[index - 1])
+      const spacings = rises.slice(1).map((time, index) => time - rises[index]).sort((a, b) => a - b)
+      period = spacings[spacings.length >> 1] ?? 0
+    }
+  }
+  if (!plays) assert.ok(events <= 1, `${id}: no sound`)
+  else assert.ok(events > 20 && 1e7 / period > 200 && 1e7 / period < 5000, `${id}: Timer2 tone ${(1e7 / period).toFixed(0)} Hz`)
+}

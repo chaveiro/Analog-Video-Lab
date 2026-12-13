@@ -674,12 +674,63 @@ export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Boa
   // Audio driver controls (one bit each), recorded when they change.
   const audioEvents: { cycle: number; value: number }[] = []
   let audioValue = -1
-  const recordAudio = () => {
+
+  // Timer2 OC2B as a sound control (a square wave): only where the audio driver reads that pin. That pin is then the
+  // sound output only: PORT writes to it (video data on a shared port, at MHz rates) are not sound.
+  const timer2 = profile.timer2
+  const oc2b = timer2 ? resolve(parsePortPin(timer2.outputB)) : null
+  const oc2bControl = oc2b ? audioControls.findIndex((bit) => bit && bit.index === oc2b.index && bit.mask === oc2b.mask) : -1
+  const t2Prescalers = [0, 1, 8, 32, 64, 128, 256, 1024]
+  /** CTC counter: it was at 0 at CPU cycle `t2Origin`; toggles are recorded up to CPU cycle `t2Done`. */
+  let t2Origin = 0
+  let t2Done = 0
+  let t2Level = false
+  const t2Prescale = () => (timer2 ? t2Prescalers[data[timer2.tccrB] & 0x07] : 0)
+  const t2Toggling = () => timer2 !== undefined && (data[timer2.tccrA] & 0x33) === 0x12 && (data[timer2.tccrB] & 0x08) === 0 && t2Prescale() > 0
+  const t2Driven = () => oc2b !== null && (data[portDefs[oc2b.index].ddr] & oc2b.mask) !== 0
+  const audioWord = () => {
     let value = 0
-    for (let index = 0; index < audioControls.length; index++) if (bitHigh(audioControls[index])) value |= 1 << index
+    for (let index = 0; index < audioControls.length; index++) {
+      const high = index !== oc2bControl ? bitHigh(audioControls[index]) : t2Driven() && t2Toggling() && t2Level
+      if (high) value |= 1 << index
+    }
+    return value
+  }
+  const recordAudio = (cycle = st.time) => {
+    const value = audioWord()
     if (value === audioValue) return
     audioValue = value
-    audioEvents.push({ cycle: st.time, value })
+    audioEvents.push({ cycle, value })
+  }
+  /** Record the OC2B toggles up to CPU cycle `upTo` (a period under 64 cycles is not sound: no events). */
+  const flushTimer2 = (upTo: number) => {
+    if (oc2bControl < 0 || !timer2 || upTo <= t2Done) return
+    if (t2Toggling()) {
+      const top = data[timer2.ocrA]
+      const compare = data[timer2.ocrB]
+      const step = t2Prescale()
+      const period = (top + 1) * step
+      if (compare <= top && period >= 64) {
+        let toggle = t2Origin + compare * step + Math.max(0, Math.floor((t2Done - t2Origin - compare * step) / period) + 1) * period
+        for (; toggle <= upTo; toggle += period) {
+          t2Level = !t2Level
+          recordAudio(st.time + (toggle - st.timeCycle) * st.clockScale)
+        }
+      }
+    }
+    t2Done = upTo
+  }
+  /** Timer2 registers change: toggles so far are recorded, then the counter carries on under the new settings. */
+  const timer2Changed = (apply: () => void) => {
+    flushTimer2(st.timeCycle)
+    const step = t2Prescale()
+    const count = t2Toggling() ? Math.floor((st.timeCycle - t2Origin) / step) % (data[timer2!.ocrA] + 1) : 0
+    apply()
+    const next = t2Prescale()
+    t2Origin = st.timeCycle - count * next
+    t2Done = st.timeCycle
+    if (!t2Toggling()) t2Level = false
+    recordAudio()
   }
 
   /** A port write; `changed`: the bits it changed (the output is taken only when a watched one did). */
@@ -745,6 +796,8 @@ export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Boa
     // Every port is written low.
     st.portWrites += ports.length
     if (output.active) record()
+    t2Origin = t2Done = cpu.cycles
+    t2Level = false
     if (hasAudio) recordAudio()
     st.stackDepth = 0
     st.watchdogStart = st.time
@@ -762,12 +815,15 @@ export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Boa
     cpu.readHooks[port.port] = () => ports[index]
     // Pin directions, where the board output depends on them (pins switched between driven and hi-Z).
     const ddrMask = watchedDdrs?.[index] ?? 0
-    if (ddrMask) {
+    const soundPin = oc2bControl >= 0 && oc2b?.index === index
+    if (ddrMask || soundPin) {
       cpu.writeHooks[port.ddr] = (value) => {
+        if (soundPin) flushTimer2(st.timeCycle)
         const changed = data[port.ddr] ^ value
         data[port.ddr] = value & 0xff
         st.portWrites++
         if (output.active && (changed & ddrMask) !== 0) record()
+        if (soundPin && (changed & oc2b!.mask) !== 0) recordAudio()
         return true
       }
     }
@@ -888,6 +944,11 @@ export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Boa
       return true
     }
   }
+  if (timer2 && oc2bControl >= 0) {
+    for (const register of [timer2.tccrA, timer2.tccrB, timer2.ocrA, timer2.ocrB]) {
+      cpu.writeHooks[register] = (value) => { timer2Changed(() => { data[register] = value }); return true }
+    }
+  }
   cpu.readHooks[io.acsr] = () => (data[io.acsr] & ~ACO) | (comparator && comparator(inputVoltage()) ? ACO : 0)
   cpu.onWatchdogReset = () => { st.watchdogStart = st.time }
   st.reset = reset
@@ -927,6 +988,7 @@ export function createBoard(config: BoardConfig, axis: VideoStandardDriver): Boa
         st.watchdogStart += pausedFor
       }
       while (st.time < until) stepInstruction(st)
+      flushTimer2(cpu.cycles)
     },
     feedInput(stage, writes) { input.feed(stage, writes, toOwn) },
     setInputStages(stages, feedsNow) {

@@ -5,15 +5,20 @@
   "description": "AVGA one-chip game console (cxem.net/mc/mc87.php, after avga.prometheus4.com): an ATmega168 at 19.6608 MHz with a 4-bit RGBI resistor DAC on PD4-PD7 and Timer1 OC1B sync on PB2 (net SYNC), read from firmware/avga/AVGA/avga.png. PB1 carries the separate vertical sync of the VGA modes (AVGA config_hw.h; not on the schematic); six buttons to GND on PC0-PC5. A generic RGB monitor recovers line and field timing from the sync pins; PAL and VGA timings are accepted.",
   "boardDriver": "dac-avga",
   "videoDriver": "avga",
-  "audioDriver": "none",
+  "audioDriver": "r2rDac-phasor",
   "keymapDriver": "buttons-to-gnd",
   "video": {
     "input": "none: the board generates its own RGB picture and sync",
     "output": "RGB plus sync to the AVGA monitor / SCART RGB input"
   },
+  "audio": {
+    "input": "none: the firmware makes the sound",
+    "output": "Timer2 OC2B (PD3) square wave through a capacitor and a resistor divider to the audio input"
+  },
   "pins": [
     { "pin": 15, "port": "PB1", "signal": "vsync", "dir": "out", "description": "Separate vertical sync of the VGA modes (AVGA 0.22 config_hw.h VIDEO_VSYNC_PIN); not drawn on the m168 schematic" },
     { "pin": 16, "port": "PB2", "signal": "sync", "dir": "out", "description": "SYNC net: Timer1 OC1B through the R11 1k / R12 1k divider to SCART pin 20; composite sync (PAL) or horizontal sync (VGA)" },
+    { "pin": 5, "port": "PD3", "signal": "audioDac5", "dir": "out", "description": "Sound: Timer2 OC2B square wave through a capacitor and resistor divider to the audio input (article text; not on the schematic picture). Read by r2rDac-phasor as its MSB: a 0 / 2.5 V square" },
     { "pin": 6, "port": "PD4", "signal": "rgbBlue", "dir": "out", "description": "Blue DAC bit (2.2 kΩ branch R2 to the B node)" },
     { "pin": 11, "port": "PD5", "signal": "rgbGreen", "dir": "out", "description": "Green DAC bit (2.2 kΩ branch R3 to the G node)" },
     { "pin": 12, "port": "PD6", "signal": "rgbRed", "dir": "out", "description": "Red DAC bit (2.2 kΩ branch R4 to the R node)" },

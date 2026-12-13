@@ -53,7 +53,7 @@ export type RenderTimelinesMessage = {
 
 /** Render worker → UI, when it changes: TV vertical lock (null in raw view, where no receiver is modelled) and where
  *  the signal departs from the standard's tolerances (TV view; empty: standard). */
-export type RenderLockMessage = { type: 'lock'; vertical: boolean | null; notes: readonly string[]; format?: string }
+export type RenderLockMessage = { type: 'lock'; vertical: boolean | null; notes: readonly string[]; format?: string; compositeView?: boolean }
 /** Render worker → UI, every second: frames drawn per second (0 while nothing new arrives or off screen). */
 export type RenderFpsMessage = { type: 'fps'; fps: number }
 export type RenderReply = RenderLockMessage | RenderFpsMessage
@@ -121,7 +121,7 @@ const sourceOf = ({ signal, driver }: RenderView): SourceInput | null => {
   return { pixels: null, encoded: converted.frame }
 }
 
-const lockKey = (message: RenderLockMessage) => `${message.format ?? ''}\n${message.notes.join('\n')}`
+const lockKey = (message: RenderLockMessage) => `${message.format ?? ''}\n${message.compositeView ? 1 : 0}\n${message.notes.join('\n')}`
 const sendLock = (message: RenderLockMessage) => {
   clearTimeout(lockTimer)
   lockTimer = undefined
@@ -161,7 +161,7 @@ const scheduleDraw = () => {
     const chain = view.chain.map((id) => views?.[id]?.[standard] ?? timelines?.[id] ?? EMPTY_TIMELINE)
     const lock = videoDriverFor(view.driver).drawFrame(context, chain, source, view.displayMode, view.colorMode, view.screen, view.decoding)
     frames++
-    reportLock({ type: 'lock', vertical: lock?.vertical ?? null, notes: lock?.notes ?? [], format: lock?.format })
+    reportLock({ type: 'lock', vertical: lock?.vertical ?? null, notes: lock?.notes ?? [], format: lock?.format, compositeView: lock?.compositeView })
     clearTimeout(rollTimer)
     rollTimer = lock?.vertical === false ? setTimeout(scheduleDraw, ROLL_REDRAW_MS) : undefined
   }, 0)

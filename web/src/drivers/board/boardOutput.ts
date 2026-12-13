@@ -5,6 +5,8 @@
  * (`StageLevels`).
  */
 
+import { AVGA_RGB_CODE, avgaCompositeVoltage, isAvgaRgbOutput } from './avgaOutput'
+
 /** Output codes. The first six are 4051 inputs a board.json can wire (`mux4051.ts` maps their names). */
 export const OUTPUT = {
   /** The board's video input, passed through. */
@@ -33,13 +35,10 @@ export const OUTPUT = {
    * network): the timeline's `wave` holds the levels, the slot count, the period and where a period starts.
    */
   levelWave: 8,
-  /** AVGA RGB stream; the low two code bits carry the two raw sync pin states. */
-  avgaRgb: 16,
+  /** AVGA RGB stream (`avgaOutput.ts`). */
+  avgaRgb: AVGA_RGB_CODE,
 } as const
 export type OutputCode = number
-
-/** Whether an output code carries packed RGB and sync states for the AVGA monitor. */
-export const isAvgaRgbOutput = (code: OutputCode) => (code & 0xf0) === OUTPUT.avgaRgb
 
 /** Most steps a `levelWave` period has. */
 export const MAX_WAVE_SLOTS = 8
@@ -68,10 +67,10 @@ export type StageLevels = Pick<VideoLevels, 'syncTip' | 'black' | 'peakWhite'>
 /** A stage that mirrors its input (the inverting path). */
 export const isInvertingOutput = (code: OutputCode) => code === OUTPUT.invertedVideo || code === OUTPUT.invertedBurst
 /** A stage whose output does not depend on its input: sync, black or a board DC level. */
-export const isFixedOutput = (code: OutputCode) => code === OUTPUT.sync || code === OUTPUT.black || code === OUTPUT.levelDac
+export const isFixedOutput = (code: OutputCode) => code === OUTPUT.sync || code === OUTPUT.black || code === OUTPUT.levelDac || isAvgaRgbOutput(code)
 /** Volts of a fixed stage; `level` is the board DC level of `levelDac`. */
 export const fixedVoltage = (code: OutputCode, level: number, levels: StageLevels) =>
-  code === OUTPUT.sync ? levels.syncTip : code === OUTPUT.black ? levels.black : level
+  code === OUTPUT.sync ? levels.syncTip : code === OUTPUT.black ? levels.black : isAvgaRgbOutput(code) ? avgaCompositeVoltage(code, level, levels) : level
 /** The inverting path's output for `voltage`: black ↔ peak white. */
 export const mirroredVoltage = (voltage: number, levels: StageLevels) => levels.black + levels.peakWhite - voltage
 

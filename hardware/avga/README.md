@@ -17,6 +17,7 @@ nothing was measured.
 
 | Physical pin | Port | Signal | Circuit |
 |---:|---|---|---|
+| 5 | PD3 | `audioDac5` | Sound: Timer2 OC2B square wave (see below) |
 | 6 | PD4 | `rgbBlue` | Blue bit: 2.2 kΩ to the B node |
 | 11 | PD5 | `rgbGreen` | Green bit: 2.2 kΩ to the G node |
 | 12 | PD6 | `rgbRed` | Red bit: 2.2 kΩ to the R node |
@@ -59,9 +60,26 @@ reads the same pins its own way: Pacman's PC0–PC5 are right, left, up, down, c
 program's `keymap` in `firmware.json` follows its own source.
 
 Sound is a square wave from Timer2 OC2B (PD3, pin 5), which the article connects through a capacitor and a resistor
-divider to the audio input. The firmware drives it, but it is not in `board.json`: the lab has no audio driver for it.
+divider to the audio input. In `board.json` it is pin PD3, signal `audioDac5`, read by the existing `r2rDac-phasor`
+audio driver as its MSB (a 0 / 2.5 V square, the driver's 10 µF coupling takes the DC away); the capacitor and divider
+values are not on the schematic picture, so the level and filtering are assumptions. The emulator models the OC2B pin
+only for this use (`Timer2Profile`: CTC, TOP = OCR2A, toggle on OCR2B, prescaler from the CS bits, pin output
+enabled by DDRD): PORTD writes to PD3 are video data in the tutorial and are not sound. The audio is a generator: no
+audio input.
 The board has no video input and no mux.
 
 The article's other build, Slime2k's SMD "AVRmario" board (`firmware/avga/SuperMario/`), is wired differently: an
 ATmega16 with the pixels on PORTA, line sync on PD4 (OC1B) and vertical sync on PD5 (`SuperMario/config_hw.h`). It is
-not modelled; firmware built for it (Pacman 2) does not run on this board.
+not modelled; firmware built for it (`Pacman/pacman2.hex`, not registered) does not run on this board.
+
+## PAL-compatible composite view
+
+When PB2 (composite sync) has a line time within 3 % of PAL's 64 µs, the same signal is also offered as a PAL
+composite: luma (Rec. 601 of the RGB) on PB2's sync, black-and-white. The Pacman and Mario images qualify; the
+640×480 tutorial (31.4 kHz) does not and stays an RGB monitor only. The RGB monitor is unchanged.
+
+- Raw view: the screen's Raw toggle shows the PAL decoding of that signal.
+- Scope: a composite trace, plus optional Red / Green / Blue / Sync / VSync channel traces (off by default, enabled
+  in the scope's trace menu).
+- Chain: a downstream TV or board receives the derived composite like any PAL board output (lines are retimed to
+  exactly 64 µs). Emulator-only; not tested in a browser.

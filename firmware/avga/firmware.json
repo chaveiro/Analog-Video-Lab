@@ -1,7 +1,7 @@
 {
   "$schema": "../firmware.schema.json",
   "name": "AVGA games",
-  "description": "Four ATmega168 HEX images for the schematic-based AVGA RGBI board: the AVGA 0.22 VGA tutorial (25 MHz), two PAL Pacman images, and the PAL SuperMario image (19.6608 MHz). Each gets its own dynamically synchronized AVGA monitor screen.",
+  "description": "Three ATmega168 HEX images for the schematic-based AVGA RGBI board: the AVGA 0.22 VGA tutorial (25 MHz), PAL Pacman and PAL SuperMario (19.6608 MHz). Each gets its own dynamically synchronized AVGA monitor screen, with the Timer2 sound of Pacman and SuperMario.",
   "firmware": [
     {
       "id": "avga-tutorial",
@@ -34,6 +34,7 @@
       "clockHz": 19660800,
       "pins": {
         "PB2": "sync",
+        "PD3": "audioDac5",
         "PD4": "rgbBlue",
         "PD5": "rgbGreen",
         "PD6": "rgbRed",
@@ -46,12 +47,12 @@
         "PC5": "buttonRight"
       },
       "keymap": {
-        "PC0": "right",
-        "PC1": "left",
-        "PC2": "up",
-        "PC3": "down",
-        "PC4": "select",
-        "PC5": "start"
+        "PC0": "select",
+        "PC1": "a",
+        "PC2": "left",
+        "PC3": "up",
+        "PC4": "down",
+        "PC5": "right"
       },
       "hex": "Pacman/pacman.hex",
       "eeprom": null
@@ -67,6 +68,7 @@
       "clockHz": 19660800,
       "pins": {
         "PB2": "sync",
+        "PD3": "audioDac5",
         "PD4": "rgbBlue",
         "PD5": "rgbGreen",
         "PD6": "rgbRed",

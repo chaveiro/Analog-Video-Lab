@@ -7,7 +7,7 @@ multiplexer (select pins and the signal and code of each input) when the board h
 the board's circuits (`boardDriver`: `mux-4051` on the 4051 boards, `dac-phasor` on the Phasor, `dac-avr-ntsc` on the AVR NTSC,
 `dac-avga` on AVGA, `resistor-sum` on the AVR TV Game;
 `videoDriver`: `pal`, `ntsc` on the AVR NTSC, `avga` on AVGA; `audioDriver`: `spectralInversion-cv11` on the CV11, `spectralInversion-v6` on the V5 / V6,
-`r2rDac-phasor` on the Phasor and the AVR TV Game (its added 5-bit DAC), `none` on the V41, AVR NTSC and AVGA; `keymapDriver`: `buttons-to-gnd` on
+`r2rDac-phasor` on the Phasor, the AVR TV Game (its added 5-bit DAC) and AVGA (the Timer2 OC2B square wave on PD3), `none` on the V41 and AVR NTSC; `keymapDriver`: `buttons-to-gnd` on
 the AVR TV Game and AVGA, whose buttons the keyboard plays, `none` (the default) elsewhere). Firmware manifests (`firmware/*/firmware.json`)
 name the board of each program (`"board": "v41"`) and map the ports they use to its signal names; the MCU model and clock
 come from the firmware.

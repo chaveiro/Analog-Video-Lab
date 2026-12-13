@@ -66,11 +66,13 @@ function SourceVideo({ onVideo, onSize, hidden }: { onVideo: (video: HTMLVideoEl
 
 /** Compact per-panel view toggles: raw signal ↔ TV picture, the screen shape, B&W ↔ colour and, on a screen whose
  *  signal a board generates, Model ↔ the standard's receiver. Each button shows the current mode. */
-function PanelViewToggles({ title, view, driver, generated, onChange, aspect, onAspect }: {
+function PanelViewToggles({ title, view, driver, generated, compositeView, onChange, aspect, onAspect }: {
   title: string
   view: PanelView
   driver: VideoStandardDriver
   generated: boolean
+  /** The signal of a monitor driver is also usable as composite (its Raw view). */
+  compositeView: boolean
   onChange: (view: PanelView) => void
   aspect: ScreenAspect
   onAspect: (aspect: ScreenAspect) => void
@@ -79,7 +81,7 @@ function PanelViewToggles({ title, view, driver, generated, onChange, aspect, on
   const color = view.colorMode === 'color'
   const model = view.decoding === 'model'
   return <div className="panel-view" role="group" aria-label={`${title} view`}>
-    {driver.composite && <button title={raw ? `Raw ${driver.name} signal (all lines) — click for TV picture` : 'TV picture (visible lines) — click for raw signal'} onClick={() => onChange({ ...view, displayMode: raw ? 'tv' : 'raw' })}>{raw ? 'Raw' : 'TV'}</button>}
+    {(driver.composite || (driver.compositeView && compositeView)) && <button title={raw ? `Raw ${driver.name} signal (all lines) — click for TV picture` : 'TV picture (visible lines) — click for raw signal'} onClick={() => onChange({ ...view, displayMode: raw ? 'tv' : 'raw' })}>{raw ? 'Raw' : 'TV'}</button>}
     <AspectButton aspect={aspect} onChange={onAspect} />
     {driver.composite && <button title={color ? 'Colour — click for black and white' : 'Black and white — click for colour'} onClick={() => onChange({ ...view, colorMode: color ? 'bw' : 'color' })}>{color ? 'Color' : 'B&W'}</button>}
     {generated && driver.composite && <button aria-pressed={!model} title={model
@@ -89,7 +91,8 @@ function PanelViewToggles({ title, view, driver, generated, onChange, aspect, on
   </div>
 }
 
-/** A panel's sound: heard or muted (shown only when the firmware handles audio on this panel's path). */
+/** A panel's sound: heard or muted (shown only when the firmware handles audio on this panel's path). Clicking the
+ *  screen of a muted panel unmutes it (the others mute); the button mutes. */
 export type PanelAudio = { on: boolean; onToggle: () => void }
 
 /** Source TV toggles: the screen shape, then the source standard button (cycles the signal model of the boards'
@@ -188,7 +191,7 @@ const NO_SIGNAL_DELAY_MS = 10000
  * picture rolls under a countdown (`onSync`: the panel's warning sign turns orange, then red when it runs out; the
  * picture keeps rendering, so a lock shows at once).
  */
-function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, colorMode, decoding, signal, onConnect, onEncoder, onFps, onNotes, onFormat, onSync }: {
+function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, colorMode, decoding, signal, onConnect, onEncoder, onFps, onNotes, onFormat, onCompositeView, onSync }: {
   screen: TvScreen
   title: string
   driver: VideoStandardDriver
@@ -209,6 +212,8 @@ function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, 
   onNotes: (notes: readonly string[]) => void
   /** The mode a monitor detected (undefined: the driver's label). */
   onFormat: (format: string | undefined) => void
+  /** Whether a monitor's signal is also usable as composite (its Raw view), on each change. */
+  onCompositeView: (usable: boolean) => void
   /** The vertical hold, on each change. */
   onSync: (sync: SyncState) => void
 }) {
@@ -233,6 +238,7 @@ function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, 
     /** The notes last reported, joined: the panel re-renders only when they change, not on every frame. */
     let notesKey = ''
     let formatSeen: string | undefined
+    let compositeSeen = false
     /** Vertical lock lost (the panel re-renders only when that changes; the countdown has its own clock). */
     let lost = false
     worker.onmessage = ({ data }: MessageEvent<RenderReply>) => {
@@ -249,6 +255,10 @@ function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, 
       if (data.format !== formatSeen) {
         formatSeen = data.format
         onFormat(data.format)
+      }
+      if (Boolean(data.compositeView) !== compositeSeen) {
+        compositeSeen = !compositeSeen
+        onCompositeView(compositeSeen)
       }
       const key = data.notes.join('\n')
       if (key !== notesKey) {
@@ -280,8 +290,9 @@ function ScreenCanvas({ screen, title, driver, driverName, pixels, displayMode, 
       onFps(null)
       onNotes([])
       onFormat(undefined)
+      onCompositeView(false)
     }
-  }, [screen.id, title, driver, onConnect, onEncoder, onFps, onNotes, onFormat])
+  }, [screen.id, title, driver, onConnect, onEncoder, onFps, onNotes, onFormat, onCompositeView])
 
   useEffect(() => {
     // An encoder signal: the render worker draws the encoder's frames, not the raster (no copy for it).
@@ -428,6 +439,7 @@ export function VideoPanel({
   /** Where the TV screen's signal departs from the standard's tolerances (empty: standard), and its window. */
   const [notes, setNotes] = useState<readonly string[]>([])
   const [detectedFormat, setDetectedFormat] = useState<string | undefined>()
+  const [compositeOk, setCompositeOk] = useState(false)
   const [notesOpen, setNotesOpen] = useState(false)
   /** The TV's vertical hold (`locked` while not drawing), and the warning sign it gives with the notes. */
   const [sync, setSync] = useState<SyncState>('locked')
@@ -460,7 +472,7 @@ export function VideoPanel({
     </>} tools={<>
       {!selecting && <>
         {level && <button className={`panel-warning ${level}`} aria-label={`${title}: ${warningSummary(sync, notes, driver)}`} title={`${warningSummary(sync, notes, driver)} — click for details`} onClick={() => setNotesOpen(true)}><WarningIcon /></button>}
-        {view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} generated={generated} onChange={onViewChange} aspect={aspect} onAspect={setAspect} />}
+        {view && onViewChange && <PanelViewToggles title={title} view={view} driver={driver} generated={generated} compositeView={compositeOk} onChange={onViewChange} aspect={aspect} onAspect={setAspect} />}
         {onSourceViewChange && <SourceViewToggles view={sourceView} driver={driver} onChange={onSourceViewChange} aspect={aspect} onAspect={setAspect} />}
         {audio && <AudioToggle title={title} audio={audio} />}
         {run && <RunButton title={title} run={run} />}
@@ -468,14 +480,14 @@ export function VideoPanel({
     </>}>
       <span className="panel-title">{grip && <span className="row-grip" aria-label="Move the video row" {...grip} title="Drag to move the video row up or down">⠿</span>}<TvIcon className="panel-icon" /><span>{title}</span></span>
     </PanelBar></header>
-    <div className="screen" ref={screenRef} onDoubleClick={document.fullscreenEnabled ? toggleFullscreen : undefined}>
+    <div className="screen" ref={screenRef} onClick={() => { if (audio && !audio.on) audio.onToggle() }} onDoubleClick={document.fullscreenEnabled ? toggleFullscreen : undefined}>
       {/* Over the top of the picture; a double-click in it is no full screen request. */}
       {selecting && <div className="source-menu" role="group" aria-label="Select source" onDoubleClick={(event) => event.stopPropagation()}>
         <span className="source-menu-title">Choose a media for the source TV:</span>
         {sourceMenu?.content}
       </div>}
       {encodedSource && <ScreenCanvas screen={SOURCE_SCREEN} title={title} driver={driver} driverName={driverName} pixels={pixels}
-        displayMode={SOURCE_TV_VIEW.displayMode} colorMode={SOURCE_TV_VIEW.colorMode} decoding={SOURCE_TV_VIEW.decoding} signal={signal} onEncoder={onConnectEncoder} onFps={setScreenFps} onNotes={setNotes} onFormat={setDetectedFormat} onSync={setSync} />}
+        displayMode={SOURCE_TV_VIEW.displayMode} colorMode={SOURCE_TV_VIEW.colorMode} decoding={SOURCE_TV_VIEW.decoding} signal={signal} onEncoder={onConnectEncoder} onFps={setScreenFps} onNotes={setNotes} onFormat={setDetectedFormat} onCompositeView={setCompositeOk} onSync={setSync} />}
       {isOriginal && stillUrl
         ? <div className="bitmap-source" hidden={encodedSource}><img src={stillUrl} alt={sourceLabel} onLoad={(event) => onMediaSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} /></div>
         : isOriginal && sourceUrl && onSourceVideo
@@ -484,7 +496,7 @@ export function VideoPanel({
             ? <div className="no-signal"><b>NO SOURCE</b><span>Open the source menu to pick a preset, enter a link or open a video</span></div>
             : valid && screen && view && onConnectRenderer
             ? <ScreenCanvas screen={screen} title={title} driver={driver} driverName={driverName} pixels={pixels} displayMode={view.displayMode} colorMode={view.colorMode}
-              decoding={view.decoding} signal={signal} onConnect={onConnectRenderer} onEncoder={onConnectEncoder} onFps={setScreenFps} onNotes={setNotes} onFormat={setDetectedFormat} onSync={setSync} />
+              decoding={view.decoding} signal={signal} onConnect={onConnectRenderer} onEncoder={onConnectEncoder} onFps={setScreenFps} onNotes={setNotes} onFormat={setDetectedFormat} onCompositeView={setCompositeOk} onSync={setSync} />
             : <div className="no-signal"><b>STANDBY</b><span>{idleHint}</span></div>}
 
       {(isOriginal || valid) && rasterCursor && <RasterCursor point={rasterCursor} ratio={ASPECT_RATIO[aspect]} />}
