@@ -36,14 +36,10 @@
       "additionalProperties": false,
       "properties": {
         "id": { "type": "string", "pattern": "^(?!(source|none|tv[1-5])$)[a-z0-9-]+$", "description": "Stable id (EEPROM editor, worker messages, screen keys); not one of the input names source, none, tv1..tv5." },
-        "name": { "type": "string", "description": "Name of the emulated firmware shown in the UI (run buttons, CPU stats, Flash / EEPROM tabs)." },
+        "name": { "type": "string", "description": "Name of the emulated firmware shown in the UI (run buttons, CPU stats, Flash / EEPROM tabs, and the title of its TV screen and scope trace)." },
         "board": { "type": "string", "pattern": "^[a-z0-9-]+$", "description": "Id of the board it runs on by default (hardware/<board>/board.json, which fixes pin wiring and the mux); the UI can run it on another board." },
         "input": { "$ref": "#/$defs/input" },
         "output": { "$ref": "#/$defs/output" },
-        "outputName": {
-          "type": "string",
-          "description": "Title of its TV screen and scope trace, e.g. Encoded, Decoded, Overlay (default: name)."
-        },
         "mcu": {
           "type": "string",
           "description": "8-bit AVR part as in the source's .device directive (e.g. AT90S1200). Sizes, I/O map and timing come from the emulator's profile for this model."

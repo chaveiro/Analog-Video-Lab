@@ -10,6 +10,7 @@ import { createLabRuntime, type RuntimeProgram } from '../src/runtime/labRuntime
 import { boardWiring } from '../src/lab/wiring.ts'
 import { NO_SOURCE } from '../src/drivers/video/videoDriver.ts'
 import { avgaDriver } from '../src/drivers/video/avga/avgaDriver.ts'
+import { ntscDriver } from '../src/drivers/video/ntsc/ntscDriver.ts'
 import { palDriver } from '../src/drivers/video/pal/palDriver.ts'
 import { avgaChannelChain } from '../src/drivers/video/avga/avgaChannels.ts'
 
@@ -75,19 +76,31 @@ for (const entry of firmware.firmware) {
   assert.match(lock?.format ?? '', new RegExp(`^AVGA ${expected[0]}×${expected[1]} · `))
 }
 
-function syntheticTimeline(seam: number) {
-  // Two interlaced fields per 625-line frame: the second field's vertical sync sits half a line off the line grid.
+function syntheticTimeline(seam: number, lineTicks = 640, frameLines = 625, composite = false) {
+  // Two interlaced fields per frame: the second field's vertical sync sits half a line off the line grid.
   const updates: { time: number; mask: number; value: number; level?: number }[] = []
   const colors = [0xff0000, 0x00ff00, 0x0000ff, 0xffff00]
-  for (let line = 0; line < 625; line++) {
-    const start = line * 640
-    const fieldLine = Math.floor((start % 200_000) / 640)
+  const field = (frameLines / 2) * lineTicks
+  for (let line = 0; line * lineTicks < 400_000; line++) {
+    const start = line * lineTicks
+    const fieldLine = Math.floor((start % field) / lineTicks)
+    // Composite sync: 3 lines of equalizing, 3 of broad, 3 of equalizing half-line pulses open each field.
+    if (composite && fieldLine < 9) continue
     updates.push({ time: start, mask: 2, value: 0, level: colors[(fieldLine >> 6) % colors.length] })
     updates.push({ time: start + 40, mask: 2, value: 2 })
   }
-  for (const field of [0, 200_000]) {
-    updates.push({ time: field, mask: 1, value: 0 })
-    updates.push({ time: field + 3100, mask: 1, value: 1 })
+  if (composite) {
+    for (let start = 0; start < 400_000; start += field) {
+      for (let half = 0; half < 18; half++) {
+        const width = half >= 6 && half < 12 ? lineTicks / 2 - 47 : 24
+        updates.push({ time: start + half * (lineTicks / 2), mask: 2, value: 0 })
+        updates.push({ time: start + half * (lineTicks / 2) + width, mask: 2, value: 2 })
+      }
+    }
+  }
+  for (let start = 0; start < 400_000; start += field) {
+    updates.push({ time: start, mask: 1, value: 0 })
+    updates.push({ time: start + 3100, mask: 1, value: 1 })
   }
   updates.sort((left, right) => left.time - right.time)
 
@@ -134,6 +147,21 @@ for (const seam of [200_000, 399_000]) {
   for (let index = 0; index < reference.length; index++) if (shiftedPixels[index] !== reference[index]) differing++
   assert.equal(differing, 0, `AVGA raster is stable at seam ${seam}`)
 }
+
+// An NTSC-timed signal (63.6 us lines, 525-line frame): measured as such, with the composite view (Raw / TV).
+// (Its buffer is one pass of the pattern: seam at the end, so the newest frame of signal is continuous.)
+const ntscSignal = syntheticTimeline(399_999, 636, 525, true)
+const ntscCanvas = canvas()
+const ntscLock = avgaDriver.drawFrame(ntscCanvas.context, [ntscSignal], NO_SOURCE, 'tv', 'color', 'avga-ntsc')
+assert.equal(ntscLock?.compositeView, true)
+assert.equal(ntscLock?.vertical, true)
+assert.match(ntscLock?.format ?? '', /^AVGA 320×\d+ · 15\.7 kHz/)
+const ntscView = canvas()
+assert.equal(avgaDriver.drawFrame(ntscView.context, [ntscSignal], NO_SOURCE, 'raw', 'color', 'avga-ntsc-raw')?.compositeView, true)
+assert.equal(ntscView.context.canvas.width, ntscDriver.rasterWidth)
+const ntscTv = canvas()
+const ntscOnTv = ntscDriver.drawFrame(ntscTv.context, [ntscSignal], NO_SOURCE, 'tv', 'bw', 'ntsc-avga', 'exact')
+assert.equal(ntscOnTv?.vertical, true, `NTSC-timed AVGA locks an NTSC screen: ${ntscOnTv?.notes.join(' ')}`)
 
 const incompatible = {
   at: new Float64Array([0]),

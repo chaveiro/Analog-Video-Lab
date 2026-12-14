@@ -72,14 +72,16 @@ The article's other build, Slime2k's SMD "AVRmario" board (`firmware/avga/SuperM
 ATmega16 with the pixels on PORTA, line sync on PD4 (OC1B) and vertical sync on PD5 (`SuperMario/config_hw.h`). It is
 not modelled; firmware built for it (`Pacman/pacman2.hex`, not registered) does not run on this board.
 
-## PAL-compatible composite view
+## PAL / NTSC composite view
 
-When PB2 (composite sync) has a line time within 3 % of PAL's 64 µs, the same signal is also offered as a PAL
-composite: luma (Rec. 601 of the RGB) on PB2's sync, black-and-white. The Pacman and Mario images qualify; the
+When PB2 (composite sync) has a line time within 3 % of PAL's 64 µs or NTSC's 63.56 µs (the nearer one wins), the
+same signal is also offered as a PAL or NTSC composite: luma (Rec. 601 of the RGB) on PB2's sync, black-and-white.
+The Pacman and Mario images qualify (PAL); the AVGA library's `NTSC` timing (none of the supplied images uses it; the
+NTSC path is tested with a synthetic signal) would give 320×240 fields. The
 640×480 tutorial (31.4 kHz) does not and stays an RGB monitor only. The RGB monitor is unchanged.
 
-- Raw view: the screen's Raw toggle shows the PAL decoding of that signal.
+- Raw view: the screen's Raw toggle shows the PAL / NTSC decoding of that signal.
 - Scope: a composite trace, plus optional Red / Green / Blue / Sync / VSync channel traces (off by default, enabled
   in the scope's trace menu).
-- Chain: a downstream TV or board receives the derived composite like any PAL board output (lines are retimed to
-  exactly 64 µs). Emulator-only; not tested in a browser.
+- Chain: a downstream TV or board receives the derived composite like any PAL / NTSC board output (lines are retimed to
+  exactly the standard's, and an NTSC frame is cut from the newest signal). Emulator-only; not tested in a browser.

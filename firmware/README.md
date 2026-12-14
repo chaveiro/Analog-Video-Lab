@@ -27,8 +27,7 @@ the lab's virtual joystick controls (`keymap`, e.g. `"PC0": "left"`; `keys` chan
 source (omitted when the firmware is only a HEX image), the flash HEX, the EEPROM HEX (or `null` = erased) and
 where its video input comes from and where its output goes (`input` / `output`: a screen of the web UI –
 `source` = the Source TV picture, `tv1`, `tv2` – or another program's id, e.g. the decoder's input is
-`encoder`, or `none` for a board that makes its own video; `outputName` names the TV screen it targets, e.g.
-Encoded). Paths are relative to the folder. V41
+`encoder`, or `none` for a board that makes its own video; its `name` titles the TV screen it targets). Paths are relative to the folder. V41
 firmware also runs on the V5 and V6 boards, which keep the V41 port functions.
 
 ## Build

@@ -33,7 +33,6 @@ export type FirmwareProgram = {
   board: string
   input: string
   output: string
-  outputName?: string
   mcu: string
   clockHz: number
   pins: Record<string, string>

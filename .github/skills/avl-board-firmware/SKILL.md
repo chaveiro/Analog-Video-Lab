@@ -100,7 +100,7 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
   19.6608 MHz (Timer1 `ICR1` = 1258: a 64 µs line); learn a HEX image's clock from its measured line period, not
   from a source's `F_CPU`. The AVGA monitor draws the newest field the snapshot holds whole, each line from its own
   line-sync pulse (interlaced field markers sit half a line off the grid; the extra half-line pulse of the second field is not a picture
-  line). Its PAL view retimes the 64.04 µs lines to the lab's 64 µs about the seam (`avgaRetimed`, applied to the AVGA stage
+  line). Its PAL / NTSC view (the standard whose line time PB2 has) retimes the 64.04 µs lines to the standard's (frame length too: NTSC's is cut from the newest signal) about the seam (`avgaRetimed`, applied to the AVGA stage
   and every stage after it): scaling about the frame start put the buffer's hole inside the vertical sync.
 - Equivalent wiring: a firmware's mux select pins are accepted on another board when every mux signal of its own
   board has the same port value there (V41 firmware on V5 / V6).
@@ -116,8 +116,8 @@ flags unhandled signals; unknown MCU / drivers / inputs are errors that block lo
 - Every firmware folder: `README.md` (the only document for that firmware: how it works, build, tools, sim, tests,
   status, and a `## Manifest` section with everything in firmware.json: per program board, MCU / clock,
   input -> output, files, mapped ports; the drivers are documented in the board's README), `firmware.json`:
-  `name`, `description`, `firmware` (1-5 programs) [{id (not source / none / tv1..tv5), name, board (default board
-  id), input, output, outputName (title of its TV screen and scope trace), mcu (== the source's `.device`), clockHz,
+  `name`, `description`, `firmware` (1-5 programs) [{id (not source / none / tv1..tv5), name (also its TV screen and scope trace title), board (default board
+  id), input, output, mcu (== the source's `.device`), clockHz,
   pins {port: board signal} (only the ports the program uses), asm (optional: omitted for HEX-only firmware or
   sources built with another toolchain), hex, eeprom (Intel HEX or null = erased)}]. Paths are relative to the
   folder and may be in subfolders (`firmware/flash.hex`); the lab bundles every `*.hex` / `*.eep` under the folder.

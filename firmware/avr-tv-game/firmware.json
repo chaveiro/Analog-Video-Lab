@@ -9,7 +9,6 @@
       "board": "avr-tv-game",
       "input": "none",
       "output": "tv1",
-      "outputName": "AVR TV Game",
       "mcu": "ATmega168",
       "clockHz": 20000000,
       "pins": {
@@ -39,7 +38,6 @@
       "board": "avr-tv-game",
       "input": "none",
       "output": "tv2",
-      "outputName": "AVR TV Game",
       "mcu": "ATmega168",
       "clockHz": 20000000,
       "pins": {

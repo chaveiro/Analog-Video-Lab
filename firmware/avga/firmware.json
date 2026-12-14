@@ -9,7 +9,6 @@
       "board": "avga",
       "input": "none",
       "output": "tv1",
-      "outputName": "AVGA CRT",
       "mcu": "ATmega168",
       "clockHz": 25000000,
       "pins": {
@@ -29,7 +28,6 @@
       "board": "avga",
       "input": "none",
       "output": "tv2",
-      "outputName": "AVGA CRT",
       "mcu": "ATmega168",
       "clockHz": 19660800,
       "pins": {
@@ -63,7 +61,6 @@
       "board": "avga",
       "input": "none",
       "output": "tv4",
-      "outputName": "AVGA CRT",
       "mcu": "ATmega168",
       "clockHz": 19660800,
       "pins": {

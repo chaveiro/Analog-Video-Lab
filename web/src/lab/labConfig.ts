@@ -178,7 +178,7 @@ export function resolveLab(entry: FirmwareEntry, overrides: BoardOverrides = {})
       keys,
       mcu,
       output: program.output,
-      title: program.outputName ?? program.name,
+      title: program.name,
       chain: chainOf(program) ?? [],
       wiring: board ? boardWiring(board, audio?.controls) : null,
       pins,

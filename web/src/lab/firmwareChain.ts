@@ -48,7 +48,6 @@ export function chainEntry(links: readonly ChainLink[]): { entry: FirmwareEntry;
         ...program,
         id,
         name: program.name + suffix,
-        outputName: program.outputName === undefined ? undefined : program.outputName + suffix,
         input,
         output: index === 0 ? program.output : shiftTv(program.output),
         folder: link.folder,

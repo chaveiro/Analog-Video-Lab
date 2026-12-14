@@ -81,7 +81,7 @@ slide away. The source is chosen in the Source TV (its **Select source** menu, b
 | Control | What it does |
 |---|---|
 | **TV button** (left) | Shows or hides the Source TV. |
-| **Screen buttons** (next to it, e.g. **Encoded**, **Decoded**) | One per TV screen of the loaded firmware, named as its panel: shows or hides that screen. |
+| **Screen buttons** (next to it, e.g. **Encoder**, **Decoder**) | One per TV screen of the loaded firmware, named as its panel: shows or hides that screen. |
 | **Load Firmware / Start Emulation / Reset Emulation** | Follows the context, with an icon for each (folder, ▶, ↺): with no firmware loaded it glows and opens the Firmware Loader as the first panel of the page (moved there if needed, expanded); with one loaded and nothing running (no auto-start) it glows too and starts every emulator; while any runs, resets them all (flash and EEPROM reload on the next start). Each TV's ▶ / ⏸ runs or pauses its own. |
 
 **Select source** (the Source TV's header button, an arrow into a screen, left of ⛶): opens a menu over the top of
@@ -131,8 +131,8 @@ Load Firmware):
     standard (TV screens, scope, UI refresh rate) follows the encoder picked. **Color / B&W** (left of it while an
     encoder is on) makes a colour or a black and white signal (Y' only, no burst: the TV's colour killer). A playing video source also has an
     **Audio / Muted** button: the Source TV panel's sound with an audio firmware, else the player's (☰ **Sound**).
-- **One TV screen per firmware program** (`tv1`..`tv5`, in screen order), titled from the program's `outputName`
-  (e.g. *Encoded* / *Decoded* for the V41 or CV11 encoder + decoder, *Overlay*, *Phasor*). Each picture is rebuilt only from
+- **One TV screen per firmware program** (`tv1`..`tv5`, in screen order), titled from the program's `name`
+  (e.g. *Encoder* / *Decoder* for the V41 or CV11 encoder + decoder, *Overlay*, *Phasor*). Each picture is rebuilt only from
   the mux switching of the boards on its signal path (from the source to that program), or, for a board that makes
   its own signal (the Phasor, the AVR NTSC, the AVR TV Game) and the screens after it, decoded from its composite by
   a colour TV receiver (the screen's **Model / PAL** or **Model / NTSC** button, below). It shows STANDBY
@@ -142,12 +142,12 @@ Load Firmware):
 - **Audio / Muted** (next to **Color / B&W**): when a board of the loaded firmware has an audio driver (CV11, V5,
   V6), the Source TV
   and every TV screen whose signal path has one get their own sound button. The source's audio follows the video
-  path: a TV screen plays it through the audio driver of every board on its path (scrambled on *Encoded*,
-  descrambled on *Decoded*). A board that makes its own sound (the Phasor's music) needs no source: its screen has
+  path: a TV screen plays it through the audio driver of every board on its path (scrambled on *Encoder*,
+  descrambled on *Decoder*). A board that makes its own sound (the Phasor's music) needs no source: its screen has
   a sound button and is the one heard by default. One panel is heard at a time: the Source TV at first, and unmuting another panel mutes
   the rest, so the sound is never doubled. The choice is remembered in this browser for that firmware (local storage
   `analog-video-lab:audible`; another firmware starts from its own default, e.g. the Phasor's music), so after a
-  reload with **Auto-start emulators** the same panel (e.g. *Decoded*) is
+  reload with **Auto-start emulators** the same panel (e.g. *Decoder*) is
   heard again (browsers keep audio paused until the first click on the page; while a screen should be heard, a
   pulsing **🔇 Click to enable sound** button in the toolbar, left of the run button, shows it until any click or key press on the page). ☰ **Sound** stays the master switch (switching a panel's audio on
   turns it on); clicking the screen of a muted panel unmutes it too (the others mute; only the button mutes). Boards without audio (V41,
@@ -170,7 +170,7 @@ Load Firmware):
   change; at least 40% of the window): in a wide cell (e.g. a single screen in a large window) it is narrowed to fit
   and centred.
 - **Showing and hiding the screens:** the TV button at the left of the toolbar shows or hides
-  the Source TV; right of it one TV button per screen of the loaded firmware, named as its panel (e.g. **Encoded**, **Decoded**)
+  the Source TV; right of it one TV button per screen of the loaded firmware, named as its panel (e.g. **Encoder**, **Decoder**)
   shows or hides that screen. A closed Source TV keeps playing hidden while a firmware takes the source as its
   video input (its player feeds the boards); otherwise it is unloaded (no player, no sampling) and its TV button
   loads it again. Shown or closed is remembered in this browser (a page link's `open` says it instead), so a page
@@ -231,11 +231,11 @@ Load Firmware):
     (local storage `analog-video-lab:firmware`).
   - **Add to chain** adds the selected firmware after the loaded one(s), on its chosen boards: its programs get
     the next TV screens (its `tv1` becomes the first free screen, and so on), its `source` input becomes the last TV
-    screen of the chain so far (e.g. the V41 *Decoded* screen feeds a chained CV11 encoder: source → TV1 → TV2 →
+    screen of the chain so far (e.g. the V41 *Decoder* screen feeds a chained CV11 encoder: source → TV1 → TV2 →
     TV3 → TV4), its other inputs follow the renumbering, and a firmware with no video input (the Phasor) just adds
     its screen. Boards of different standards may be chained (e.g. the AVR NTSC board feeding the overlay on a PAL
     V41; a warning says so): each board runs on its own standard and its screen shows its own, the boards downstream
-    get the signal as it is (a PAL board fed NTSC does not lock, as on real hardware). A program id already in the chain gets a number (`encoder-2`, screen *Encoded 2*), so the same
+    get the signal as it is (a PAL board fed NTSC does not lock, as on real hardware). A program id already in the chain gets a number (`encoder-2`, screen *Encoder 2*), so the same
     firmware can be chained again. With no firmware loaded it starts the chain: the firmware loads as it is, its
     `source` input fed by the Source TV. The button is off (its tooltip says why) when the
     chain would need more than the lab's emulators / TV screens (`MAX_EMULATORS`, 5) or has errors. Chaining does not reset the
@@ -390,8 +390,8 @@ Load Firmware):
 
 The signal travels through the same chain as on the real boards. Nothing downstream of the source is drawn
 from the source picture directly: every TV screen shows only the mux output selected by the firmware of the boards
-on its signal path. The example below is the default firmware, the V41 encoder (`source` → `tv1`, *Encoded*) and
-decoder (`encoder` → `tv2`, *Decoded*); any firmware.json chain of up to five programs works the same way.
+on its signal path. The example below is the default firmware, the V41 encoder (`source` → `tv1`, *Encoder*) and
+decoder (`encoder` → `tv2`, *Decoder*); any firmware.json chain of up to five programs works the same way.
 
 **X1 pin 20** is each board's video input: pin 20 (composite video in) of the input SCART connector X1 (see
 [hardware/v41/README.md](../hardware/v41/README.md)). The encoder receives the source there, the decoder the encoder's
@@ -752,7 +752,7 @@ flash / EEPROM images named in `firmware.json` (bundled as lazy chunks; there is
 `lab/labConfig.ts` resolves a firmware with the user's board choices:
 
 - **Programs:** 1 to 5, one emulator each. `output` is a TV screen `tv1`..`tv5` (one per program, titled from
-  `outputName`); `input` is `source`, `none` (a board that makes its own video, e.g. the Phasor), a TV screen (the
+  `name`); `input` is `source`, `none` (a board that makes its own video, e.g. the Phasor), a TV screen (the
   program driving it) or another program's id. Every program gets its **chain**: the programs upstream of it,
   source side first (V41: encoder `[]`, decoder `[encoder]`; Phasor `[]`).
 - **Board wiring** (`lab/wiring.ts`): a board always runs with its own `board.json` wiring – port bit → signal, the
@@ -959,10 +959,10 @@ the Source TV's **NTSC** encoder makes it from any source. AVGA uses a separate 
 sampled directly while horizontal and vertical timing are recovered from its sync outputs. The raster follows the
 measured lines (the nearest standard height, the width from the line time: 384×288 for the PAL images, 640×480 for the
 VGA tutorial) and the detected format is the screen's label (`ReceiverLock.format`). A VGA signal is rejected by the composite
-TVs ("not a PAL or NTSC composite signal"), but a PAL-timed one (64 µs lines, within 3 %) is also a composite signal: its
-luma (the RGBI levels, `avgaOutput.ts`; no colour subcarrier) can be chained to a PAL board or the overlay, read in the scope
+TVs ("not a PAL or NTSC composite signal"), but a PAL- or NTSC-timed one (64 / 63.56 µs lines, within 3 %) is also a composite signal: its
+luma (the RGBI levels, `avgaOutput.ts`; no colour subcarrier) can be chained to a PAL / NTSC board or the overlay, read in the scope
 and seen on the screen's **Raw** view (`ReceiverLock.compositeView` shows the TV / Raw button only then). Its line is 64.04
-µs, not 64.00, so the composite stage is retimed (`avgaRetimed`: the time axis scaled about the seam so the frame buffer's
+µs, not 64.00, so the composite stage is retimed to the receiving standard's line and frame (`avgaRetimed`: the time axis scaled about the seam so the frame buffer's
 unavoidable hole is not in the middle of the vertical sync) before a receiver lays its lines on a fixed grid. The monitor does
 not count the extra half-line pulse of the second field as a picture line. The scope can add the R, G, B, sync and
 vertical-sync pins as optional traces. `vga/vgaDriver.ts` remains a placeholder (named, not implemented):
@@ -996,7 +996,7 @@ The board wiring maps every channel to one, so the select port and codes are the
 | `levelPair` | – (board driver `dac-phasor`, not a board.json input) | two levels alternated by a timer (the timeline's `pair`: second level, period, duty, phase) |
 | `levelWave` | – (board driver `dac-avr-ntsc`, not a board.json input) | a periodic step wave, one level per slot (the timeline's `wave`: up to 8 levels, slot count, period, phase) |
 
-A screen's signal is the clean composite through the output stages of its chain, source side first (*Decoded*:
+A screen's signal is the clean composite through the output stages of its chain, source side first (*Decoder*:
 encoder, then decoder). Colour in the pictures is a visual model of how a TV decodes the inverting path: an odd
 number of inverting stages on the picture inverts luma and chroma (a negative); on the line's burst it turns the
 TV's colour reference half a turn, so chroma is decoded inverted (complementary hues, each channel 2·Y − channel);
@@ -1317,7 +1317,7 @@ web/
   - in TV view a line with a lost H sync is shifted: it reads a window of a full-line column table built once per
     view (`lineColumns` / `shiftedRow`, shift rounded to one column, < 0.1 µs) instead of recomputing its columns
     (two `sin` per column) every frame. With the V41 encoder v2 (blocks of lines with an early sync) nearly every
-    picture line of the Encoded screen is shifted or recapturing, and per-row recomputation took ~30 of ~60 ms per
+    picture line of the Encoder screen is shifted or recapturing, and per-row recomputation took ~30 of ~60 ms per
     frame. The flywheel recapture also snaps the offset to 0 below 0.005 µs so recovered lines use the unshifted
     table (the CV11 decoded screen drew a frame in ~60 ms instead of ~40 ms before that);
   - memoize large lists, such as the ~1000-entry preset dropdown.

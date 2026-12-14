@@ -13,7 +13,7 @@ import { createMuxSync } from './muxSync'
 import { createSyncSeparator } from './syncSeparator'
 import { createVerticalHold } from './verticalHold'
 import { isAvgaRgbOutput } from '../../board/avgaOutput'
-import { AVGA_LINE_TOLERANCE, avgaCompositeLineTicks, avgaRetimed } from '../avga/avgaSync'
+import { AVGA_LINE_TOLERANCE, TICKS_PER_SECOND, avgaCompositeLineTicks, avgaRetimed } from '../avga/avgaSync'
 
 /**
  * Video driver of a composite standard: the signal model (scope, board inputs) and the TV screens: board chains on
@@ -35,19 +35,19 @@ export function createCompositeDriver(standard: CompositeStandard): CompositeVid
 
   function drawFrame(ctx: FrameContext, chain: OutputChain, source: SourceInput, displayMode: DisplayMode, colorMode: ColorMode, key: string,
     decoding: TvDecoding = 'exact'): ReceiverLock | null {
-    // AVGA's RGB is seen as its luma on PB2's composite sync, when that has this standard's line time.
+    // AVGA's RGB is seen as its luma on PB2's composite sync, when that has this standard's line time (PAL 64 µs, NTSC 63.56 µs).
     // Its line time is made exact, as a TV's line flywheel does.
     for (let stage = 0; stage < chain.length; stage++) {
       if (!chain[stage].codes.some(isAvgaRgbOutput)) continue
       const period = avgaCompositeLineTicks(chain[stage])
-      if (period === null || Math.abs(period / timing.lineCycles - 1) > AVGA_LINE_TOLERANCE) {
+      if (period === null || Math.abs(period / (timing.lineUs * (TICKS_PER_SECOND / 1_000_000)) - 1) > AVGA_LINE_TOLERANCE) {
         ctx.fillStyle = '#000'
         ctx.fillRect(0, 0, raster.width, raster.height)
         return { vertical: false, notes: ['AVGA RGB is not a PAL or NTSC composite signal.'] }
       }
       // The boards after it (an overlay, a re-encoder) follow its lines: on the same time scale, or they would slide against it.
       const anchor = chain[stage].seam
-      chain = chain.map((timeline, index) => (index >= stage ? avgaRetimed(timeline, period, timing.lineCycles, anchor) : timeline))
+      chain = chain.map((timeline, index) => (index >= stage ? avgaRetimed(timeline, period, timing.lineCycles, timing.frameCycles, anchor) : timeline))
       break
     }
     const generator = lastGeneratorStage(chain)

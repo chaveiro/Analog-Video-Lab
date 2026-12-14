@@ -25,8 +25,8 @@ decoder's author was probably **Gremlins**, also the author of the [V41 decoder]
 
 | Program | Board | MCU, clock | Input → output | Flash / EEPROM |
 |---|---|---|---|---|
-| `encoder` (Encoder) | [`cv11`](../../hardware/cv11/README.md) | AT90S1200, 10 MHz | `source` → `tv1` (screen *Encoded*) | `cv11-encoder.hex` from `cv11-encoder.asm` / none (erased) |
-| `decoder` (Decoder) | [`cv11`](../../hardware/cv11/README.md) | AT90S1200, 10 MHz | `encoder` → `tv2` (screen *Decoded*) | `CV11f.hex` (original; source `CV11f.asm`) / none (erased) |
+| `encoder` (Encoder) | [`cv11`](../../hardware/cv11/README.md) | AT90S1200, 10 MHz | `source` → `tv1` (screen *Encoder*) | `cv11-encoder.hex` from `cv11-encoder.asm` / none (erased) |
+| `decoder` (Decoder) | [`cv11`](../../hardware/cv11/README.md) | AT90S1200, 10 MHz | `encoder` → `tv2` (screen *Decoder*) | `CV11f.hex` (original; source `CV11f.asm`) / none (erased) |
 
 Ports mapped to the board's signals (both programs): PB0 `syncComparatorPlus`, PB1 `syncComparatorMinus`, PB2
 `audioInverted`, PB3 `audioNormal`, PB4 `audioVolume`, PB6 `scartSwitch`, PD2 `muxA`, PD3 `muxB`, PD4 `muxC`, PD6
@@ -210,10 +210,10 @@ recorded): a 1 kHz tone (0.5) leaves the encoder only as its mirror image at 14.
 and the decoder as 1 kHz again at 0.38 (−2.4 dB), flat within 1 dB from 300 Hz to 10 kHz; the mirror image
 stays 26 dB below it at 1 kHz (13 dB at 10 kHz, where the encoder's samples settle least).
 
-In the browser lab: load *CV11 Encoder + Decoder* in the Firmware Loader panel and start the emulators. The *Encoded*
-screen shows the inverted picture and rolls (no equalizing pulses); *Decoded* shows the source. On the scope, zoom
-to lines 1–15 (or 309–320) to see the equalizing pulses on the Source TV trace missing from the Encoded one, and
+In the browser lab: load *CV11 Encoder + Decoder* in the Firmware Loader panel and start the emulators. The *Encoder*
+screen shows the inverted picture and rolls (no equalizing pulses); *Decoder* shows the source. On the scope, zoom
+to lines 1–15 (or 309–320) to see the equalizing pulses on the Source TV trace missing from the Encoder one, and
 the white, sync-free lines from line 14. With a video source, the **Audio / Muted** button of each panel switches
-its sound (one panel at a time: unmuting one mutes the others): *Encoded* plays the scrambled audio (spectrum
-inverted), *Decoded* the restored audio. After rebuilding
+its sound (one panel at a time: unmuting one mutes the others): *Encoder* plays the scrambled audio (spectrum
+inverted), *Decoder* the restored audio. After rebuilding
 the HEX, rebuild the lab and reload the page.

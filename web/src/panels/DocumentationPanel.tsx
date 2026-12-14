@@ -184,7 +184,7 @@ function DocHeader({ doc, onOpen }: { doc: Doc; onOpen: (path: string) => void }
         <dt>Board</dt><dd><FolderLinks folders={boardsOf(firmware).map(boardFolder)} onOpen={onOpen} /></dd>
         <dt>Emulators</dt>
         <dd>{firmware.firmware.map((program) => <div key={program.id}>
-          {program.name}: {program.input} → {program.output}{program.outputName ? ` (${program.outputName})` : ''} · {program.mcu}, {program.clockHz / 1e6} MHz · board {boardOf(boardFolder(program.board))?.name ?? program.board}
+          {program.name}: {program.input} → {program.output} · {program.mcu}, {program.clockHz / 1e6} MHz · board {boardOf(boardFolder(program.board))?.name ?? program.board}
         </div>)}</dd>
       </>}
       {!doc.path.endsWith('/README.md') && <><dt>Folder</dt><dd><FolderLinks folders={[doc.folder]} onOpen={onOpen} /></dd></>}

@@ -21,7 +21,8 @@ tutorial (`AVGA_release_022`, `main.c`: `video_init(VGA2)`, built with `F_CPU=25
 and no monitor locked to it. `AVGA/AVGA_demo.hex` is byte-identical to the SuperMario image and is not registered
 separately. The AVGA monitor is a generic RGB CRT receiver: it recovers sync from
 the board output rather than imposing PAL timing on every image. It is not a PAL composite TV, and these RGB streams
-are not fed to the Source TV or to composite-TV screens.
+are not fed to the Source TV or to composite-TV screens, except as luma when PB2's line time is PAL's or NTSC's
+(see the board README); the screen's format label then ends with `PAL-timed` / `NTSC-timed`.
 
 No build tool is supplied for these images. The HEX files are kept as received. The Mario HEX is
 `SuperMario/AVR_Mario/bin/AVGA_demo.hex`; the path `SuperMario/AVR_Mario` is its source folder, not a HEX file.
@@ -52,7 +53,7 @@ Timer2 (its PD3 writes are pixel data) and stays silent.
 | Pacman | `avga` | ATmega168 / 19.6608 MHz | PAL, RGB + sync | `Pacman/pacman.hex` |
 | SuperMario | `avga` | ATmega168 / 19.6608 MHz | PAL, RGB + sync | `SuperMario/AVR_Mario/bin/AVGA_demo.hex` |
 
-All three use `input: none`, each has its own screen (`tv1`, `tv2`, `tv4`), and each has erased EEPROM (`eeprom: null`).
+All three use `input: none`, each has its own screen (`tv1`, `tv2`, `tv4`, titled by the program name: Tutorial, Pacman, SuperMario), and each has erased EEPROM (`eeprom: null`).
 All map `PB2` to `sync` and `PD4`–`PD7` to `rgbBlue`, `rgbGreen`, `rgbRed` and
 `rgbIntensity`; the tutorial also maps `PB1` to `vsync` (VGA vertical sync; the PAL images make composite sync on PB2
 alone). Pacman and SuperMario map `PC0`–`PC5` to select, A (fire), left, up, down and right (keys: right Shift, Z, the

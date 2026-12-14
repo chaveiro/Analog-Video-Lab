@@ -25,8 +25,8 @@ driver are
 supported ([supported configurations](web/README.md#supported-configurations)), so a new board or firmware folder
 appears in the lab with no code change:
 
-- **Source TV** picture and **one TV screen per program** (e.g. *Encoded* / *Decoded* for the V41 encoder + decoder),
-  titled from `outputName`. The TV pictures are rebuilt only from the firmware's output (its mux switching, or the
+- **Source TV** picture and **one TV screen per program** (e.g. *Encoder* / *Decoder* for the V41 encoder + decoder),
+  titled from `name`. The TV pictures are rebuilt only from the firmware's output (its mux switching, or the
   DAC levels of a board that makes its own signal, such as the Phasor, decoded like a colour TV), never from the
   source picture. Each panel can show the TV picture or the raw signal (all 625 lines), in colour or B&W, and can be
   shown full screen or closed; the toolbar's TV buttons (Source TV on the left, TV1, TV2, … on the right) show or hide them.

@@ -9,7 +9,6 @@
       "board": "avr-ntsc",
       "input": "none",
       "output": "tv1",
-      "outputName": "AVR NTSC",
       "mcu": "ATmega16",
       "clockHz": 14318180,
       "pins": {

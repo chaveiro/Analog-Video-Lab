@@ -1,9 +1,10 @@
 import { isAvgaRgbOutput } from '../../board/avgaOutput'
 import { OUTPUT } from '../../board/boardOutput'
 import { switchIndexAt, type OutputChain, type OutputTimeline } from '../../board/outputTimeline'
-import type { ColorMode, DisplayMode, FrameContext, ReceiverLock, SourceInput, TvDecoding, VideoStandardDriver } from '../videoDriver'
+import type { ColorMode, CompositeVideoDriver, DisplayMode, FrameContext, ReceiverLock, SourceInput, TvDecoding, VideoStandardDriver } from '../videoDriver'
 import { palDriver } from '../pal/palDriver'
-import { FRAME_CYCLES, avgaPalCompatible, SYNC_BITS, TICKS_PER_SECOND, median, orderedTimeline, syncCandidate, syncPulses, type OrderedTimeline, type SyncCandidate } from './avgaSync'
+import { ntscDriver } from '../ntsc/ntscDriver'
+import { FRAME_CYCLES, avgaCompatible, avgaCompositeLineTicks, SYNC_BITS, TICKS_PER_SECOND, median, orderedTimeline, syncCandidate, syncPulses, type OrderedTimeline, type SyncCandidate } from './avgaSync'
 
 const WIDTH = 640
 const HEIGHT = 480
@@ -18,6 +19,17 @@ const MODES = [
   { width: 768, height: 576 },
 ] as const
 const RGB_MASK = 0xf0
+const COMPOSITE_STANDARDS: readonly CompositeVideoDriver[] = [palDriver, ntscDriver]
+
+/** The composite standard (PAL or NTSC) whose line time AVGA's PB2 sync has, if any (the nearest one). */
+function compositeStandardOf(timeline: OutputTimeline): CompositeVideoDriver | null {
+  const period = avgaCompositeLineTicks(timeline)
+  if (period === null) return null
+  const error = (standard: CompositeVideoDriver) => Math.abs(period / (standard.lineDurationUs * (TICKS_PER_SECOND / 1_000_000)) - 1)
+  const match = COMPOSITE_STANDARDS.filter((standard) => avgaCompatible(timeline, standard.lineDurationUs))
+    .sort((a, b) => error(a) - error(b))[0]
+  return match ?? null
+}
 
 function rgbTimeline(chain: OutputChain): OutputTimeline | null {
   const timeline = chain[chain.length - 1]
@@ -53,6 +65,7 @@ function drawMonitorFrame(ctx: FrameContext, timeline: OutputTimeline): Receiver
   const period = horizontal.period
   const lineUs = period / (TICKS_PER_SECOND / 1_000_000)
   const palLike = lineUs >= 45
+  const ntscLike = palLike && Math.abs(lineUs / ntscDriver.lineDurationUs - 1) < Math.abs(lineUs / palDriver.lineDurationUs - 1)
   const backPorch = (palLike ? 5.8 : 1.9) * (TICKS_PER_SECOND / 1_000_000)
   const activeWidth = (palLike ? 52 : 25.4) * (TICKS_PER_SECOND / 1_000_000)
   const otherBit = horizontal.bit === SYNC_BITS[0] ? SYNC_BITS[1] : SYNC_BITS[0]
@@ -69,10 +82,10 @@ function drawMonitorFrame(ctx: FrameContext, timeline: OutputTimeline): Receiver
   const markers = separateVsync ? otherPulses.map((pulse) => pulse.start) : compositeMarkers
   const vertical = markers.length > 0
 
-  // One field (PAL: 312.5 lines, each broad-pulse group starts one) or one VGA frame per vertical marker.
+  // One field (PAL: 312.5 lines, NTSC: 262.5, each broad-pulse group starts one) or one VGA frame per vertical marker.
   const markerSpacing = median(markers.slice(1).map((marker, index) => marker - markers[index]))
-  const fieldLines = markerSpacing > period * 100 ? markerSpacing / period : palLike ? 312.5 : 525
-  const firstActiveLine = palLike ? 23 : 35
+  const fieldLines = markerSpacing > period * 100 ? markerSpacing / period : ntscLike ? 262.5 : palLike ? 312.5 : 525
+  const firstActiveLine = ntscLike ? 21 : palLike ? 23 : 35
   const activeLines = Math.max(1, Math.floor(fieldLines) - firstActiveLine - 2)
   const mode = MODES.reduce((best, candidate) => (Math.abs(candidate.height - activeLines) < Math.abs(best.height - activeLines) ? candidate : best))
   const { width: rasterWidth, height: rasterHeight } = mode
@@ -155,16 +168,18 @@ export const avgaDriver: VideoStandardDriver = {
       black(ctx)
       return { vertical: false, notes: ['This monitor accepts AVGA RGB and sync, not PAL composite video.'] }
     }
-    const compositeView = avgaPalCompatible(timeline, palDriver.lineCycles)
-    if (displayMode === 'raw' && compositeView) {
-      // The raw signal is the composite view's (every line of the PAL-timed luma and sync).
-      ctx.canvas.width = palDriver.rasterWidth
-      ctx.canvas.height = palDriver.rasterHeight
-      const lock = palDriver.drawFrame(ctx, chain, source, displayMode, colorMode, key, decoding)
+    const standard = compositeStandardOf(timeline)
+    const compositeView = standard !== null
+    if (displayMode === 'raw' && standard) {
+      // The raw signal is the composite view's (every line of the PAL- or NTSC-timed luma and sync).
+      ctx.canvas.width = standard.rasterWidth
+      ctx.canvas.height = standard.rasterHeight
+      const lock = standard.drawFrame(ctx, chain, source, displayMode, colorMode, key, decoding)
       // The raw view has no lock of its own, but the Raw / TV toggle must stay.
       return { vertical: true, notes: [], ...lock, compositeView }
     }
-    return { ...drawMonitorFrame(ctx, timeline), compositeView }
+    const lock = drawMonitorFrame(ctx, timeline)
+    return { ...lock, ...(standard && lock.format ? { format: `${lock.format} · ${standard.name}` } : {}), compositeView }
   },
 }
 

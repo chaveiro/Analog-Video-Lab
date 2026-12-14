@@ -9,7 +9,6 @@
       "board": "phasor",
       "input": "none",
       "output": "tv1",
-      "outputName": "Phasor",
       "mcu": "ATmega88",
       "clockHz": 17734470,
       "pins": {
